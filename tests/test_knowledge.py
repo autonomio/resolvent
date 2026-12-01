@@ -14,6 +14,7 @@ from unittest import mock
 
 from scripts.build_knowledge import ROOT, build, compile_revision
 from scripts.model import CANONICAL_ROOTS, Invalid, family
+from scripts.query_knowledge import Knowledge
 from scripts.world_control import canonical_id
 from test_model import admitted, contribution, state_for, write_state
 
@@ -142,8 +143,14 @@ class KnowledgeTests(unittest.TestCase):
 
     def test_input_and_artifact_hashes_are_independently_verifiable(self):
         state = linked_state()
-        commit, package, manifest, _ = self.package(state)
+        commit, package, manifest, projection = self.package(state)
+        self.assertEqual((manifest['artifact_format_version'], manifest['schema_version']), ('1.0', '1.0'))
+        self.assertEqual(projection['format_version'], '1.0')
+        self.assertNotIn('multipart_manifests', projection)
         self.assertEqual(set(manifest['input_files']), set(state))
+        output = Path(self.temporary.name) / 'legacy'
+        build(self.repo, commit, output)
+        self.assertEqual(Knowledge(output).state, state)
         for path, expected in manifest['input_files'].items():
             contents = subprocess.check_output(['git', '-C', str(self.repo), 'show', f'{commit}:{path}'])
             self.assertEqual(hashlib.sha256(contents).hexdigest(), expected)

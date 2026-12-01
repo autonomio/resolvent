@@ -26,11 +26,6 @@ def part_path(manifest: str, index: int) -> str:
     return f'{manifest.removesuffix(".json")}.part-{index:02d}'
 
 
-def part_paths(manifest: str, count: int) -> set[str]:
-    fail(2 <= count <= MAX_PARTS, 'A multipart contribution needs 2 to 4 parts')
-    return {part_path(manifest, index) for index in range(1, count + 1)}
-
-
 def multipart_parts(paths: Iterable[str]) -> dict[str, set[str]]:
     runs: dict[str, set[str]] = {}
     for path in paths:
@@ -43,18 +38,25 @@ def checksum(value: object) -> bool:
     return isinstance(value, str) and SHA256.fullmatch(value) is not None
 
 
-def read_multipart(relative: str, manifest: dict, parts: set[str], read_part: Callable[[str], bytes]) -> dict:
-    """Decode a manifest using a reader that returns bounded bytes for each part file."""
+def manifest_parts(relative: str, manifest: dict) -> dict[str, str]:
+    """Return the manifest's required part paths and decoded checksums in order."""
     fail(MANIFEST.fullmatch(relative) is not None and
          set(manifest) == {'multipart_version', 'sha256', 'parts'} and
          type(manifest['multipart_version']) is int and manifest['multipart_version'] == 1 and
          checksum(manifest['sha256']) and isinstance(manifest['parts'], list),
          f'{relative}: invalid multipart manifest')
     checksums = manifest['parts']
-    fail(parts == part_paths(relative, len(checksums)), f'{relative}: missing or unexpected multipart files')
+    fail(2 <= len(checksums) <= MAX_PARTS, 'A multipart contribution needs 2 to 4 parts')
+    fail(all(checksum(value) for value in checksums), f'{relative}: invalid multipart checksum')
+    return {part_path(relative, index): value for index, value in enumerate(checksums, 1)}
+
+
+def read_multipart(relative: str, manifest: dict, parts: set[str], read_part: Callable[[str], bytes]) -> dict:
+    """Decode a manifest using a reader that returns bounded bytes for each part file."""
+    checksums = manifest_parts(relative, manifest)
+    fail(parts == checksums.keys(), f'{relative}: missing or unexpected multipart files')
     raw = bytearray()
-    for part, expected in zip(sorted(parts), checksums):
-        fail(checksum(expected), f'{relative}: invalid multipart checksum')
+    for part, expected in checksums.items():
         encoded = read_part(part)
         fail(len(encoded) <= MAX_FILE_BYTES, f'File exceeds the 10 MiB contribution limit: {part}')
         try:

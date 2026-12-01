@@ -12,7 +12,7 @@ import unittest
 from unittest import mock
 
 from scripts import compiler, world_control
-from scripts.build_knowledge import build
+from scripts.build_knowledge import build, json_bytes
 from scripts.model import MAX_FILE_BYTES, Invalid, digest, load_state
 from scripts.query_knowledge import Knowledge
 from test_model import ROOT
@@ -27,8 +27,8 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def write_multipart(path, raw, split=6 * 1024 * 1024):
-    chunks = (raw[:split], raw[split:])
+def write_multipart(path, raw, chunk_size=6 * 1024 * 1024):
+    chunks = [raw[offset:offset + chunk_size] for offset in range(0, len(raw), chunk_size)]
     parts = [path.with_suffix(f'.part-{i:02d}') for i in range(1, len(chunks) + 1)]
     for part, chunk in zip(parts, chunks):
         part.write_bytes(base64.b64encode(chunk))
@@ -96,7 +96,8 @@ class MultipartAdmissionTests(unittest.TestCase):
         self.assert_rejected(self.writer(self.case, '--verified', '--apply'), '10 MiB contribution limit')
         self.assertFalse((self.case / 'briefs').exists())
 
-        parts = write_multipart(self.path, self.oversized)
+        parts = write_multipart(self.path, self.oversized, chunk_size=4 * 1024 * 1024)
+        self.assertEqual(len(parts), 3)
         originals = {path: path.read_bytes() for path in [self.path, *parts]}
         self.assertTrue(all(len(contents) <= MAX_FILE_BYTES for contents in originals.values()))
         code, out, error = self.writer(self.case, '--verified')
@@ -130,7 +131,13 @@ class MultipartAdmissionTests(unittest.TestCase):
         git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'Fixture')
         package = self.directory / 'package'
         build(self.case, 'HEAD', package)
-        knowledge = Knowledge(package)
+        manifest_path = package / 'manifest.json'
+        manifest_bytes = manifest_path.read_bytes()
+        manifest = json.loads(manifest_bytes)
+        knowledge = Knowledge(package, sha256(manifest_bytes))
+        self.assertEqual((manifest['artifact_format_version'], manifest['schema_version']), ('1.1', '1.1'))
+        self.assertEqual(knowledge.knowledge['format_version'], '1.1')
+        self.assertEqual(knowledge.knowledge['multipart_manifests'], {self.relative: originals[self.path].decode('utf-8')})
         self.assertEqual(knowledge.state[self.relative], self.source)
         for path, contents in originals.items():
             self.assertEqual(knowledge.input_hashes[path.relative_to(self.case).as_posix()], sha256(contents))
@@ -140,6 +147,29 @@ class MultipartAdmissionTests(unittest.TestCase):
         knowledge.input_hashes[parts[0].relative_to(self.case).as_posix()] = '0' * 64
         with self.assertRaisesRegex(Invalid, 'differs from the pinned input-file hash'):
             knowledge.research_state(self.source['id'], **options)
+
+        manifest['artifact_format_version'] = manifest['schema_version'] = '1.0'
+        manifest_path.write_bytes(json_bytes(manifest))
+        with self.assertRaisesRegex(Invalid, 'format disagrees with its projection'):
+            Knowledge(package)
+
+        manifest['artifact_format_version'] = manifest['schema_version'] = '1.1'
+        del manifest['input_files'][parts[-1].relative_to(self.case).as_posix()]
+        manifest['input_tree_sha256'] = digest(manifest['input_files'])
+        manifest_path.write_bytes(json_bytes(manifest))
+        with self.assertRaisesRegex(Invalid, 'Input-tree manifest is inconsistent'):
+            Knowledge(package)
+
+        # Editing the embedded manifest to match the truncated inventory also fails.
+        original = json.loads(knowledge.knowledge['multipart_manifests'][self.relative])
+        original['parts'].pop()
+        knowledge.knowledge['multipart_manifests'][self.relative] = json_payload(original).decode('utf-8')
+        changed_knowledge = json_bytes(knowledge.knowledge)
+        (package / 'knowledge.json').write_bytes(changed_knowledge)
+        manifest['artifacts']['knowledge.json'] = {'sha256': sha256(changed_knowledge), 'bytes': len(changed_knowledge)}
+        manifest_path.write_bytes(json_bytes(manifest))
+        with self.assertRaisesRegex(Invalid, 'manifest differs from the recorded input-file hash'):
+            Knowledge(package)
 
     def test_parts_and_manifest_must_match_before_admission(self):
         parts = write_multipart(self.path, self.oversized)
@@ -216,7 +246,7 @@ class MultipartAdmissionTests(unittest.TestCase):
         changed_raw = self.oversized.replace(b'"synthetic_padding":"x', b'"synthetic_padding":"y', 1)
         write_multipart(self.path, changed_raw)
         self.assert_rejected(self.compiler(self.case), 'closure is stale')
-        write_multipart(self.path, self.oversized, split=6 * 1024 * 1024 + 1)
+        write_multipart(self.path, self.oversized, chunk_size=6 * 1024 * 1024 + 1)
         self.assert_succeeded(self.compiler(self.case))
         self.assert_rejected(self.compiler(self.case, accepted), 'Merged multipart provenance is immutable')
         write_multipart(self.path, self.oversized)
