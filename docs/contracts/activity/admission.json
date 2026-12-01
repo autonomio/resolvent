@@ -40,6 +40,11 @@
     "receipt": "method_metadata.verification version 1",
     "route": "source_material",
     "writer": "scripts/world_control.py RUN-ID --verified [--apply]",
+    "multipart": {
+      "manifest_version": 1,
+      "path": "input-artefacts/RUN-<id>.json",
+      "contract": "docs/AGENT_JOBS.md#multipart-verified-contributions"
+    },
     "review": "none; merge when CI passes",
     "hard_rules": [
       "off_unless_the_base_branch_resolvent_yaml_opts_in",

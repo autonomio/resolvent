@@ -86,6 +86,9 @@ Core 1.3.1 accepts each model or provenance data file up to and including
 committed Git snapshots and serialized admission/maintenance writes. Larger
 files fail before parsing or writing. Existing worlds adopt this limit through
 their normal core update; installing a plugin alone does not update that policy.
+A larger verified contribution can use the checksummed multipart storage
+introduced in core 1.10.0, with each part subject to the same file limit.
+[Multipart verified contributions](AGENT_JOBS.md#multipart-verified-contributions)
 
 ## Compiled knowledge packages
 
@@ -110,8 +113,10 @@ the output directory. It never writes canonical records or updates an existing
 package. The Python API is `scripts.build_knowledge.compile_revision(repo, revision)`
 for package bytes, or `build(repo, revision, output)` for the same files on disk.
 
-Format/schema **1.0** consists of two UTF-8 JSON files, with sorted object keys,
-two-space indentation and a final newline:
+Packages consist of two UTF-8 JSON files with sorted object keys, two-space
+indentation and a final newline. The compiler emits format/schema **1.0** for
+revisions with single-file inputs and **1.1** for revisions that include
+multipart inputs. The reader accepts both versions.
 
 - `knowledge.json`: `derived: true`, `format_version`, and `records` maps keyed by
   canonical ID under `claims`, `evidence`, `sources`, `graph`, and `questions`.
@@ -130,7 +135,13 @@ two-space indentation and a final newline:
   structural validation results, installed validation-policy file hashes and
   dependency versions, plus each artifact's byte length and SHA-256. Source data
   files include canonical records and provenance; ignored placeholders and data
-  READMEs are excluded. `input_tree_sha256` is SHA-256 of the `input_files` object
+  READMEs are excluded. In format 1.0, every `input_files` path has a corresponding
+  projected record. Format 1.1 also lists the multipart part files in `input_files`.
+  Its `knowledge.json` adds `multipart_manifests`, a map from each multipart run's
+  path to its original UTF-8 manifest text. The reader checks the manifest text
+  against its file hash and requires a hash entry for every part it declares.
+  The reconstructed contribution is in `provenance` at the run manifest path.
+  `input_tree_sha256` is SHA-256 of the `input_files` object
   encoded as UTF-8 JSON with sorted keys, separators `(',', ':')`, no ASCII escaping
   and no trailing newline. Policy hashes identify the installed compiler, schemas
   and requirements; schemas from a historical data revision do not replace them.

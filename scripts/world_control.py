@@ -21,6 +21,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from scripts.model import MAX_FILE_BYTES, Invalid, digest, fail, indexes, load_state, read_data, validate_state
+from scripts.multipart import part_path
 from scripts.temporal import merge_temporal, temporal_scope
 from scripts.model_operations import apply_operations, check_merges, equivalence_groups, model_digest
 
@@ -333,6 +334,8 @@ def main() -> int:
                 from scripts.verified_admission import plan_verified
                 changes = plan_verified(state, identity, root)
             else:
+                fail(not (root / part_path(f'input-artefacts/{identity}.json', 1)).is_file(),
+                     'Multipart contributions require mechanical admission with --verified')
                 planner = plan_maintenance if identity.startswith('M-') else plan_admission
                 changes = planner(state, identity, decisions, root)
             if args.apply:
