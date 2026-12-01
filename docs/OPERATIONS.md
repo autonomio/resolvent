@@ -86,6 +86,9 @@ Core 1.3.1 accepts each model or provenance data file up to and including
 committed Git snapshots and serialized admission/maintenance writes. Larger
 files fail before parsing or writing. Existing worlds adopt this limit through
 their normal core update; installing a plugin alone does not update that policy.
+A larger verified contribution can use the checksummed multipart storage
+introduced in core 1.10.0, with each part subject to the same file limit.
+[Multipart verified contributions](AGENT_JOBS.md#multipart-verified-contributions)
 
 ## Compiled knowledge packages
 
@@ -130,7 +133,9 @@ two-space indentation and a final newline:
   structural validation results, installed validation-policy file hashes and
   dependency versions, plus each artifact's byte length and SHA-256. Source data
   files include canonical records and provenance; ignored placeholders and data
-  READMEs are excluded. `input_tree_sha256` is SHA-256 of the `input_files` object
+  READMEs are excluded. For multipart submissions, the manifest and each part
+  have separate file hashes, and the reconstructed contribution appears in
+  `knowledge.json` at the run manifest path. `input_tree_sha256` is SHA-256 of the `input_files` object
   encoded as UTF-8 JSON with sorted keys, separators `(',', ':')`, no ASCII escaping
   and no trailing newline. Policy hashes identify the installed compiler, schemas
   and requirements; schemas from a historical data revision do not replace them.

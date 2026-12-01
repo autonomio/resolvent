@@ -101,7 +101,10 @@ def read_data(path: Path) -> dict:
         raise Invalid(f"Symlinks are not accepted: {path}")
     if path.stat().st_size > MAX_FILE_BYTES:
         raise Invalid(f"File exceeds the 10 MiB contribution limit: {path}")
-    raw = path.read_text(encoding="utf-8")
+    return parse_data(path.read_text(encoding="utf-8"), path)
+
+
+def parse_data(raw: str, path: Path) -> dict:
     try:
         if path.suffix == ".json":
             value = json.loads(raw, object_pairs_hook=unique_pairs,
@@ -128,11 +131,17 @@ def safe_relative(path: str) -> bool:
 def load_state(root: Path, unchanged: dict[str, dict] | None = None) -> dict[str, dict]:
     """Every data record under `root`, by path.
 
-    A record in `unchanged` stands for its path's file, which is then not parsed again. Pass only records parsed
-    from files with the same bytes. Every path is still walked and checked.
+    A record in `unchanged` stands for files already parsed from the same bytes, including any multipart
+    manifest and all its parts. Every path is still walked and checked.
     """
+    from scripts.multipart import multipart_parts, part_owner, read_multipart
+
+    def read_part(relative: str) -> bytes:
+        with (root / relative).open("rb") as handle:
+            return handle.read(MAX_FILE_BYTES + 1)
+
     unchanged = unchanged or {}
-    state: dict[str, dict] = {}
+    files = []
     for name in DATA_ROOTS:
         folder = root / name
         if folder.is_symlink():
@@ -144,10 +153,25 @@ def load_state(root: Path, unchanged: dict[str, dict] | None = None) -> dict[str
                 raise Invalid(f"Symlink in data: {path.relative_to(root)}")
             if not path.is_file() or path.name in (".gitkeep", "README.md"):
                 continue
-            if path.suffix not in (".yaml", ".json"):
-                raise Invalid(f"Unsupported data file: {path.relative_to(root)}")
             relative = path.relative_to(root).as_posix()
-            state[relative] = unchanged[relative] if relative in unchanged else read_data(path)
+            if path.suffix not in (".yaml", ".json") and part_owner(relative) is None:
+                raise Invalid(f"Unsupported data file: {relative}")
+            files.append(relative)
+    parts = multipart_parts(files)
+    state: dict[str, dict] = {}
+    for relative in files:
+        if part_owner(relative) is not None:
+            continue
+        if relative in unchanged:
+            state[relative] = unchanged[relative]
+            parts.pop(relative, None)
+            continue
+        path = root / relative
+        record = read_data(path)
+        if relative in parts or (relative.startswith("input-artefacts/") and "multipart_version" in record):
+            record = read_multipart(relative, record, parts.pop(relative, set()), read_part)
+        state[relative] = record
+    fail(not parts, f"Multipart parts without a run manifest: {', '.join(sorted(parts))}")
     return state
 
 
@@ -491,13 +515,20 @@ def tracked_files(root: Path) -> dict[str, bytes]:
 def validate_delta(root: Path, base: Path, current: dict[str, dict]) -> None:
     """Check the change from the trusted `base` checkout to `root`, whose records `current` holds.
 
-    `current` is `load_state(root)`. A base file with the same bytes as the proposed one parses to the record
-    `current` already holds, so the base state shares that record and parses only the files the change touched.
+    `current` is `load_state(root)`. The base reuses records whose files, including all multipart
+    files, have the same bytes as the proposed ones.
     """
+    from scripts.multipart import multipart_parts
+
     before, after = tracked_files(base), tracked_files(root)
     changed = {p for p in set(before) | set(after) if before.get(p) != after.get(p)}
+    old_parts, new_parts = multipart_parts(before), multipart_parts(after)
+    multipart_runs = old_parts.keys() | new_parts.keys()
+    for path in multipart_runs & before.keys():
+        frozen = {path} | old_parts.get(path, set()) | new_parts.get(path, set())
+        fail(not (changed & frozen), f"Merged multipart provenance is immutable; use a new run: {path}")
     old = load_state(base, {p: r for p, r in current.items() if p in before and p not in changed})
-    data_changes = {p for p in changed if p in current or p in old}
+    data_changes = changed & (current.keys() | old.keys() | set().union(*new_parts.values()))
     # Nightly briefs are reports kept beside the data: neither model data nor governance.
     reports = {p for p in changed - data_changes if p.split("/")[0] == "nightly-briefs"}
     governance_changes = changed - data_changes - reports
@@ -506,7 +537,7 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict]) -> None:
     for path in old:
         if family(path) in ("submission", "closure", "brief", "result", "maintenance"):
             fail(old[path] == current.get(path), f"Merged provenance is immutable; use a new run: {path}")
-    for path in data_changes - old.keys():
+    for path in (data_changes & current.keys()) - old.keys():
         if family(path) == "submission" and "report_passage_target" in current[path]:
             parent_closure = current[path]["parent_run_id"].replace("RUN-", "BC-")
             fail(f"briefs/closed/{parent_closure}.yaml" in old,
@@ -562,7 +593,7 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict]) -> None:
     from scripts.model_operations import check_merges
     check_merges(old, current)
     from scripts.verified_admission import validate_verified_delta
-    validate_verified_delta(base, old, current, data_changes)
+    validate_verified_delta(base, old, current, data_changes, new_parts)
     from scripts.recent_additions import verify_pass
     # The trees hold digests, so the changed nightly briefs are read here.
     briefs = {p: ((base / p).read_bytes() if p in before else None, (root / p).read_bytes() if p in after else None)

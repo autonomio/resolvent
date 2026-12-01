@@ -14,6 +14,8 @@ if __package__ in (None, ''):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from scripts.build_knowledge import ROOT, json_bytes, projection, sha256
 from scripts.model import CANONICAL_ROOTS, Invalid, digest, family, safe_relative, unique_pairs, validate_state
+from scripts.multipart import multipart_parts, part_paths
+from scripts.verified_admission import verified
 from scripts.temporal import applicability, point
 from scripts.model_operations import current_assessments, equivalence_groups, model_digest, operation_records
 from scripts.uncertainty_review import report as uncertainty_report
@@ -78,9 +80,13 @@ class Knowledge:
         counts = validate_state(state, ROOT, require_closure=True)
         if projection(state) != self.knowledge:
             raise Invalid('Compiled projection or reverse links disagree with canonical records')
-        if (set(manifest['input_files']) != set(state) or
-                digest(manifest['input_files']) != manifest['input_tree_sha256'] or
-                any(not re.fullmatch(r'[0-9a-f]{64}', value) for value in manifest['input_files'].values())):
+        input_files = manifest['input_files']
+        multipart = multipart_parts(input_files)
+        if (set(input_files) - set().union(*multipart.values()) != set(state) or
+                any(path not in state or not verified(state[path]) or parts != part_paths(path, len(parts))
+                    for path, parts in multipart.items()) or
+                digest(input_files) != manifest['input_tree_sha256'] or
+                any(not re.fullmatch(r'[0-9a-f]{64}', value) for value in input_files.values())):
             raise Invalid('Input-tree manifest is inconsistent')
         validation = manifest['validation']
         if (validation['structural_validation'] != 'passed' or validation['require_closure'] is not True or

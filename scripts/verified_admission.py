@@ -60,8 +60,11 @@ def verdicts(p: dict) -> dict[str, str]:
     names = meta['id_map'].get('claims') if isinstance(meta.get('id_map'), dict) else None
     fail(isinstance(withheld, list) and isinstance(names, dict),
          f'{sid}: a verification receipt lists withheld claims and maps exported claims')
+    candidates = p.get('claims')
+    fail(isinstance(candidates, list) and all(isinstance(c, dict) and isinstance(c.get('id'), str)
+         and isinstance(c.get('statement'), str) for c in candidates), f'{sid}: expected a list of claims')
     result = {}
-    for c in p['claims']:
+    for c in candidates:
         entry = entries.get(c['id']) if isinstance(entries, dict) else None
         check = entry.get('final_check') if isinstance(entry, dict) else None
         bound = statement_sha256(c['statement'])
@@ -75,7 +78,7 @@ def verdicts(p: dict) -> dict[str, str]:
     for item in withheld:
         identity = item['claim'].get('id') if isinstance(item, dict) and isinstance(item.get('claim'), dict) else None
         fail(isinstance(identity, str) and identity not in names, f'{sid}: withheld claims stay out of admission')
-    fail(receipt.get('supported_claims') == len(p['claims']) and receipt.get('withheld_claims') == len(withheld),
+    fail(receipt.get('supported_claims') == len(candidates) and receipt.get('withheld_claims') == len(withheld),
          f'{sid}: verification receipt counts differ from its supported and withheld claims')
     return result
 
@@ -101,13 +104,16 @@ def plan_verified(state: dict[str, dict], submission_id: str, policy_root: Path)
     return plan_admission(state, submission_id, decisions(p), policy_root)
 
 
-def validate_verified_delta(base: Path, old: dict[str, dict], current: dict[str, dict], data_changes: set[str]) -> None:
+def validate_verified_delta(base: Path, old: dict[str, dict], current: dict[str, dict],
+                            data_changes: set[str], multipart: dict[str, set[str]]) -> None:
     """PR gate where the base opts in: a verified contribution's whole data delta is its mechanical admission."""
+    new_multipart = multipart.keys() - old.keys()
     if not enabled(base):
+        fail(not new_multipart, 'Multipart admission requires verified_contributions: true on the base')
         return
     closures = sorted(path for path in data_changes if path in current and path not in old and family(path) == 'closure')
     runs = [current[path]['submission_id'] for path in closures]
-    if not any(verified(current.get(f'input-artefacts/{sid}.json', {})) for sid in runs):
+    if not new_multipart and not any(verified(current.get(f'input-artefacts/{sid}.json', {})) for sid in runs):
         return
     fail(len(closures) == 1, 'Admit a verified contribution in its own delta')
     sid, closure = runs[0], current[closures[0]]
@@ -116,6 +122,7 @@ def validate_verified_delta(base: Path, old: dict[str, dict], current: dict[str,
     proposed[path] = current[path]
     expected = plan_verified(proposed, sid, POLICY_ROOT)
     expected[closures[0]] = {**expected[closures[0]], 'completed_at': closure['completed_at']}
-    fail(data_changes == set(expected) | {path} and all(current.get(p) == record for p, record in expected.items()),
+    input_files = {path} | multipart.get(path, set())
+    fail(data_changes == set(expected) | input_files and all(current.get(p) == record for p, record in expected.items()),
          f'{sid}: a verified contribution must be exactly its mechanical admission on the current base; '
          'rebuild it with world_control.py --verified')

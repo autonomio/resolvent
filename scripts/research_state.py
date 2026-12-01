@@ -14,6 +14,7 @@ from pathlib import Path
 from scripts.build_knowledge import git, sha256
 from scripts.model import CANONICAL_ROOTS, MAX_FILE_BYTES, Invalid, digest, family, unique_pairs
 from scripts.model_context import text_page
+from scripts.multipart import multipart_parts, read_multipart
 
 MAX_EXPANDED_BYTES = 128 * 1024 * 1024
 
@@ -266,10 +267,9 @@ def export_state(knowledge, reference, *, repository, reference_pointer=None, so
     contributing = {item['id']: item for path, item in history.items() if family(path) == 'submission'}
     if source_repo is not None:
         from scripts.query_knowledge import read_json
-        for rid, run in list(contributing.items()):
-            if rid not in direct_runs:
-                continue
-            path = runs[rid][0]
+        multipart = multipart_parts(knowledge.input_hashes)
+
+        def pinned_file(path):
             object_ref = knowledge.build['source_revision'] + ':' + path
             size = git(Path(source_repo), 'cat-file', '-s', object_ref).strip()
             if not size.isdigit() or int(size) > MAX_FILE_BYTES:
@@ -277,7 +277,15 @@ def export_state(knowledge, reference, *, repository, reference_pointer=None, so
             raw = git(Path(source_repo), 'show', object_ref)
             if sha256(raw) != knowledge.input_hashes[path]:
                 raise Invalid('Original producer JSON differs from the pinned input-file hash')
-            original = read_json(raw)
+            return raw
+
+        for rid, run in list(contributing.items()):
+            if rid not in direct_runs:
+                continue
+            path = runs[rid][0]
+            original = read_json(pinned_file(path))
+            if path in multipart or 'multipart_version' in original:
+                original = read_multipart(path, original, multipart.get(path, set()), pinned_file)
             if original != run:
                 raise Invalid('Original producer JSON differs from the compiled values')
             contributing[rid] = original

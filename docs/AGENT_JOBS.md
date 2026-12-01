@@ -4,8 +4,8 @@
 
 This path exists only in a world whose `resolvent.yaml` sets
 `verified_contributions: true`. The setting is off by default, and turning it on is a
-governance change. With it off, the writer refuses `--verified`, CI adds no check
-and every contribution uses the admission below.
+governance change. With it off, the writer refuses `--verified`, the integrity gate
+refuses new multipart submissions, and single-file submissions use ordinary admission.
 
 A contribution is verified when it is `source_material` and its
 `method_metadata.verification` is a version 1 producer verification receipt, as in
@@ -52,6 +52,34 @@ independent review, including when it carries a producer receipt. Confirm that
 the producer's report and passage IDs resolve to exactly one passage in the
 closed parent submission's frozen report. Other contributions outside mechanical
 admission also use the admission below.
+
+### Multipart verified contributions
+
+Core 1.10.0 supports verified JSON payloads over 10 MiB and up to 30 MiB. The
+producer splits the original UTF-8 bytes into two to four nonempty chunks of at
+most 7.5 MiB each. Store them beside the run as `input-artefacts/RUN-<id>.part-01`,
+`.part-02`, and so on. Each file contains standard base64 with padding as
+required, without whitespace or a trailing newline. This preserves even a
+chunk boundary inside a UTF-8 character through Git checkouts.
+
+Put a JSON object with exactly three fields at `input-artefacts/RUN-<id>.json`:
+
+- `multipart_version` is the integer `1`.
+- `sha256` is the lowercase hexadecimal SHA-256 of the entire original JSON byte
+  stream.
+- `parts` is the ordered array of lowercase hexadecimal SHA-256 digests of the
+  decoded chunks. The first digest belongs to `.part-01`.
+
+Use the same `world_control.py RUN-<id> --verified` dry run and apply commands. The
+writer and compiler verify the inventory, both levels of checksums, and the
+producer verdicts before accepting the reassembled submission. Its JSON uses the
+existing submission schema, and its ID must match the manifest filename. The
+existing closure's `submission_sha256` fingerprints the complete decoded JSON
+object. The manifest and all parts belong to the same exact-delta admission and
+remain byte-immutable after merge. Provenance pointers into the run refer to
+the reconstructed JSON. The trusted base must support the format and
+opt in when the run is admitted. Single-file verified contributions up to
+10 MiB continue to use the ordinary run JSON.
 
 ## Admission
 
