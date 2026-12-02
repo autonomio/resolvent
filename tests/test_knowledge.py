@@ -146,7 +146,7 @@ class KnowledgeTests(unittest.TestCase):
         commit, package, manifest, projection = self.package(state)
         self.assertEqual((manifest['artifact_format_version'], manifest['schema_version']), ('1.0', '1.0'))
         self.assertEqual(projection['format_version'], '1.0')
-        self.assertNotIn('multipart_manifests', projection)
+        self.assertNotIn('multipart_files', projection)
         self.assertEqual(set(manifest['input_files']), set(state))
         output = Path(self.temporary.name) / 'legacy'
         build(self.repo, commit, output)

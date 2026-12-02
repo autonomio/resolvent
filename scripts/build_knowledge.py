@@ -24,8 +24,8 @@ from scripts.temporal import point
 
 ROOT = Path(__file__).resolve().parent.parent
 FORMAT_VERSION = '1.0'
-MULTIPART_FORMAT_VERSION = '1.1'
-COMPILER_VERSION = '1.10.0'
+MULTIPART_FORMAT_VERSION = '1.2'
+COMPILER_VERSION = '1.10.1'
 
 
 def json_bytes(value: object) -> bytes:
@@ -97,7 +97,7 @@ def snapshot(repo: Path, revision: str, destination: Path) -> tuple[str, dict[st
     return commit, hashes
 
 
-def projection(state: dict[str, dict], multipart_manifests: dict[str, str] | None = None) -> dict:
+def projection(state: dict[str, dict], multipart_files: dict[str, str] | None = None) -> dict:
     """Preserve canonical fields and provenance; derive only explicit reverse links."""
     idx = indexes(state)
     records = {group: idx.get(group, {}) for group in CANONICAL_ROOTS}
@@ -139,9 +139,9 @@ def projection(state: dict[str, dict], multipart_manifests: dict[str, str] | Non
         'provenance': {path: record for path, record in state.items()
                        if family(path) not in CANONICAL_ROOTS},
     }
-    if multipart_manifests:
+    if multipart_files:
         result['format_version'] = MULTIPART_FORMAT_VERSION
-        result['multipart_manifests'] = multipart_manifests
+        result['multipart_files'] = multipart_files
     return result
 
 
@@ -159,9 +159,10 @@ def compile_revision(repo: Path, revision: str, *, known_at: str | None = None) 
         commit, input_files = snapshot(repo, revision, root)
         state = load_state(root)
         counts = validate_state(state, ROOT, require_closure=True)
-        multipart_manifests = {path: (root / path).read_bytes().decode('utf-8')
-                               for path in multipart_parts(input_files)}
-    projected = projection(state, multipart_manifests)
+        multipart_files = {path: (root / path).read_bytes().decode('utf-8')
+                           for run, parts in multipart_parts(input_files).items()
+                           for path in (run, *parts)}
+    projected = projection(state, multipart_files)
     format_version = projected['format_version']
     knowledge = json_bytes(projected)
     policy_paths = ['scripts/model.py', 'scripts/model_operations.py', 'scripts/temporal.py', 'scripts/answers.py',

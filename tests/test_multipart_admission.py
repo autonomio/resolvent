@@ -135,9 +135,11 @@ class MultipartAdmissionTests(unittest.TestCase):
         manifest_bytes = manifest_path.read_bytes()
         manifest = json.loads(manifest_bytes)
         knowledge = Knowledge(package, sha256(manifest_bytes))
-        self.assertEqual((manifest['artifact_format_version'], manifest['schema_version']), ('1.1', '1.1'))
-        self.assertEqual(knowledge.knowledge['format_version'], '1.1')
-        self.assertEqual(knowledge.knowledge['multipart_manifests'], {self.relative: originals[self.path].decode('utf-8')})
+        self.assertEqual((manifest['artifact_format_version'], manifest['schema_version']), ('1.2', '1.2'))
+        self.assertEqual(knowledge.knowledge['format_version'], '1.2')
+        embedded = {path.relative_to(self.case).as_posix(): data.decode('utf-8')
+                    for path, data in originals.items()}
+        self.assertEqual(knowledge.knowledge['multipart_files'], embedded)
         self.assertEqual(knowledge.state[self.relative], self.source)
         for path, contents in originals.items():
             self.assertEqual(knowledge.input_hashes[path.relative_to(self.case).as_posix()], sha256(contents))
@@ -148,27 +150,59 @@ class MultipartAdmissionTests(unittest.TestCase):
         with self.assertRaisesRegex(Invalid, 'differs from the pinned input-file hash'):
             knowledge.research_state(self.source['id'], **options)
 
-        manifest['artifact_format_version'] = manifest['schema_version'] = '1.0'
-        manifest_path.write_bytes(json_bytes(manifest))
+        def write_package(files, input_files, version='1.2'):
+            changed = json_bytes({**knowledge.knowledge, 'multipart_files': files})
+            (package / 'knowledge.json').write_bytes(changed)
+            manifest_path.write_bytes(json_bytes({
+                **manifest,
+                'artifact_format_version': version,
+                'schema_version': version,
+                'input_files': input_files,
+                'input_tree_sha256': digest(input_files),
+                'artifacts': {'knowledge.json': {'sha256': sha256(changed), 'bytes': len(changed)}},
+            }))
+
+        input_files = manifest['input_files']
+        write_package(embedded, input_files, version='1.0')
         with self.assertRaisesRegex(Invalid, 'format disagrees with its projection'):
             Knowledge(package)
 
-        manifest['artifact_format_version'] = manifest['schema_version'] = '1.1'
-        del manifest['input_files'][parts[-1].relative_to(self.case).as_posix()]
-        manifest['input_tree_sha256'] = digest(manifest['input_files'])
-        manifest_path.write_bytes(json_bytes(manifest))
-        with self.assertRaisesRegex(Invalid, 'Input-tree manifest is inconsistent'):
+        write_package(embedded, input_files, version='1.1')
+        with self.assertRaisesRegex(Invalid, 'Rebuild format 1.1 packages'):
             Knowledge(package)
 
-        # Editing the embedded manifest to match the truncated inventory also fails.
-        original = json.loads(knowledge.knowledge['multipart_manifests'][self.relative])
-        original['parts'].pop()
-        knowledge.knowledge['multipart_manifests'][self.relative] = json_payload(original).decode('utf-8')
-        changed_knowledge = json_bytes(knowledge.knowledge)
-        (package / 'knowledge.json').write_bytes(changed_knowledge)
-        manifest['artifacts']['knowledge.json'] = {'sha256': sha256(changed_knowledge), 'bytes': len(changed_knowledge)}
-        manifest_path.write_bytes(json_bytes(manifest))
-        with self.assertRaisesRegex(Invalid, 'manifest differs from the recorded input-file hash'):
+        last = parts[-1].relative_to(self.case).as_posix()
+        shortened_files, shortened_hashes = dict(embedded), dict(input_files)
+        del shortened_files[last], shortened_hashes[last]
+        write_package(embedded, shortened_hashes)
+        with self.assertRaisesRegex(Invalid, 'Multipart files disagree with the input-tree manifest'):
+            Knowledge(package)
+
+        run_manifest = json.loads(embedded[self.relative])
+        run_manifest['parts'].pop()
+        run_manifest['sha256'] = sha256(b''.join(
+            base64.b64decode(embedded[part.relative_to(self.case).as_posix()]) for part in parts[:-1]
+        ))
+        shortened_files[self.relative] = json_payload(run_manifest).decode('utf-8')
+        write_package(shortened_files, shortened_hashes)
+        with self.assertRaisesRegex(Invalid, 'multipart file differs from the recorded input-file hash'):
+            Knowledge(package)
+
+        shortened_hashes[self.relative] = sha256(shortened_files[self.relative].encode('utf-8'))
+        write_package(shortened_files, shortened_hashes)
+        with self.assertRaisesRegex(Invalid, 'multipart payload must exceed 10 MiB'):
+            Knowledge(package)
+
+        # A self-consistent two-part payload still must match the admitted projection.
+        other_raw = self.oversized.replace(b'x' * 32, b'y' * 32, 1)
+        other_parts = write_multipart(self.path, other_raw)
+        self.assertEqual(len(other_parts), 2)
+        other_files = {path.relative_to(self.case).as_posix(): path.read_bytes().decode('utf-8')
+                       for path in [self.path, *other_parts]}
+        other_hashes = {**shortened_hashes, **{path: sha256(value.encode('utf-8'))
+                                              for path, value in other_files.items()}}
+        write_package(other_files, other_hashes)
+        with self.assertRaisesRegex(Invalid, 'multipart payload differs from the projected submission'):
             Knowledge(package)
 
     def test_parts_and_manifest_must_match_before_admission(self):
