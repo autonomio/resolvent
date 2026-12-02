@@ -17,10 +17,9 @@ from scripts.model import (
     CANONICAL_ROOTS, MAX_FILE_BYTES, Invalid, digest, family, parse_data, safe_relative, unique_pairs, validate_state,
 )
 from scripts.model_operations import current_assessments, equivalence_groups, model_digest, operation_records
-from scripts.multipart import manifest_parts
+from scripts.multipart import multipart_parts, read_multipart
 from scripts.temporal import applicability, point
 from scripts.uncertainty_review import report as uncertainty_report
-from scripts.verified_admission import verdicts, verified
 
 
 def read_json(contents: bytes) -> dict:
@@ -56,6 +55,8 @@ class Knowledge:
             raise Invalid('Pinned manifest hash does not match this build')
         manifest = read_json(manifest_bytes)
         format_version = manifest['artifact_format_version']
+        if manifest['artifact_format'] == 'resolvent.knowledge' and format_version == '1.1':
+            raise Invalid('Rebuild format 1.1 packages to verify multipart input bytes')
         if (manifest['artifact_format'] != 'resolvent.knowledge' or
                 format_version not in (FORMAT_VERSION, MULTIPART_FORMAT_VERSION) or
                 manifest['schema_version'] != format_version or
@@ -82,28 +83,41 @@ class Knowledge:
                 raise Invalid('Invalid provenance path')
             state[path] = record
         counts = validate_state(state, ROOT, require_closure=True)
-        multipart_manifests = self.knowledge.get('multipart_manifests', {})
-        if not isinstance(multipart_manifests, dict):
-            raise Invalid('Expected a map of multipart run manifests')
-        projected = projection(state, multipart_manifests)
+        multipart_files = self.knowledge.get('multipart_files', {})
+        if not isinstance(multipart_files, dict):
+            raise Invalid('Expected a map of multipart input files')
+        projected = projection(state, multipart_files)
         if projected['format_version'] != format_version:
             raise Invalid('Compiled package format disagrees with its projection')
         if projected != self.knowledge:
             raise Invalid('Compiled projection or reverse links disagree with canonical records')
         input_files = manifest['input_files']
-        expected_inputs = set(state)
-        for path, text in multipart_manifests.items():
-            if path not in state or not verified(state[path]) or not isinstance(text, str):
-                raise Invalid('Expected a multipart manifest for a verified submission')
-            raw = text.encode('utf-8')
-            if len(raw) > MAX_FILE_BYTES or sha256(raw) != input_files.get(path):
-                raise Invalid('Multipart run manifest differs from the recorded input-file hash')
-            expected_inputs.update(manifest_parts(path, parse_data(text, Path(path))))
-            verdicts(state[path])
-        if (set(input_files) != expected_inputs or
+        multipart_runs = multipart_parts(input_files)
+        expected_multipart_files = {path for run, parts in multipart_runs.items()
+                                    for path in (run, *parts)}
+        if set(multipart_files) != expected_multipart_files:
+            raise Invalid('Multipart files disagree with the input-tree manifest')
+        if (set(input_files) != set(state) | expected_multipart_files or
                 digest(input_files) != manifest['input_tree_sha256'] or
                 any(not re.fullmatch(r'[0-9a-f]{64}', value) for value in input_files.values())):
             raise Invalid('Input-tree manifest is inconsistent')
+
+        def read_multipart_file(path: str) -> bytes:
+            text = multipart_files[path]
+            if not isinstance(text, str) or len(text) > MAX_FILE_BYTES:
+                raise Invalid(f'{path}: expected bounded multipart file text')
+            raw = text.encode('utf-8')
+            if len(raw) > MAX_FILE_BYTES or sha256(raw) != input_files[path]:
+                raise Invalid(f'{path}: multipart file differs from the recorded input-file hash')
+            return raw
+
+        for path, parts in multipart_runs.items():
+            if path not in state:
+                raise Invalid(f'{path}: missing multipart submission provenance')
+            run_manifest = parse_data(read_multipart_file(path).decode('utf-8'), Path(path))
+            submission = read_multipart(path, run_manifest, parts, read_multipart_file)
+            if digest(submission) != digest(state[path]):
+                raise Invalid(f'{path}: multipart payload differs from the projected submission')
         validation = manifest['validation']
         if (validation['structural_validation'] != 'passed' or validation['require_closure'] is not True or
                 validation['records'] != counts):

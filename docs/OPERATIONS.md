@@ -115,8 +115,9 @@ for package bytes, or `build(repo, revision, output)` for the same files on disk
 
 Packages consist of two UTF-8 JSON files with sorted object keys, two-space
 indentation and a final newline. The compiler emits format/schema **1.0** for
-revisions with single-file inputs and **1.1** for revisions that include
-multipart inputs. The reader accepts both versions.
+revisions with single-file inputs and **1.2** for revisions that include
+multipart inputs. Rebuild disposable format 1.1 packages from their pinned
+revision to include the part bytes required for verification.
 
 - `knowledge.json`: `derived: true`, `format_version`, and `records` maps keyed by
   canonical ID under `claims`, `evidence`, `sources`, `graph`, and `questions`.
@@ -136,11 +137,11 @@ multipart inputs. The reader accepts both versions.
   dependency versions, plus each artifact's byte length and SHA-256. Source data
   files include canonical records and provenance; ignored placeholders and data
   READMEs are excluded. In format 1.0, every `input_files` path has a corresponding
-  projected record. Format 1.1 also lists the multipart part files in `input_files`.
-  Its `knowledge.json` adds `multipart_manifests`, a map from each multipart run's
-  path to its original UTF-8 manifest text. The reader checks the manifest text
-  against its file hash and requires a hash entry for every part it declares.
-  The reconstructed contribution is in `provenance` at the run manifest path.
+  projected record. Format 1.2 also lists the multipart part files in `input_files`.
+  Its `knowledge.json` adds `multipart_files`, a map from each multipart manifest
+  and part path to its exact text. The reader verifies each file hash, reconstructs
+  the payload using the manifest's part and payload checksums, and checks that
+  it matches the contribution under `provenance` at the run manifest path.
   `input_tree_sha256` is SHA-256 of the `input_files` object
   encoded as UTF-8 JSON with sorted keys, separators `(',', ':')`, no ASCII escaping
   and no trailing newline. Policy hashes identify the installed compiler, schemas
