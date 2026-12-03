@@ -205,15 +205,30 @@ class MultipartAdmissionTests(unittest.TestCase):
         with self.assertRaisesRegex(Invalid, 'multipart payload differs from the projected submission'):
             Knowledge(package)
 
-    def test_five_full_parts_admit_as_one_exact_delta_and_a_sixth_is_rejected(self):
-        chunk_size = MAX_FILE_BYTES // 4 * 3
-        limit = 5 * chunk_size
-        self.source['method_metadata']['synthetic_padding'] += 'x' * (limit - len(self.oversized))
+    def test_ninety_nine_parts_admit_as_one_exact_delta_and_a_hundredth_is_rejected(self):
+        self.source['method_metadata']['synthetic_padding'] += 'x' * (2 * MAX_FILE_BYTES)
         raw = json_payload(self.source)
-        self.assertEqual(len(raw), limit)
-        parts = write_multipart(self.path, raw, chunk_size)
-        self.assertEqual(len(parts), 5)
-        self.assertTrue(all(part.stat().st_size == MAX_FILE_BYTES for part in parts))
+        self.assertEqual(len(raw), 3 * MAX_FILE_BYTES + 1)
+        parts = write_multipart(self.path, raw, chunk_size=(len(raw) + 98) // 99)
+        self.assertEqual(len(parts), 99)
+        self.assertEqual(parts[-1], self.path.with_suffix('.part-99'))
+
+        valid_manifest = self.path.read_bytes()
+        manifest = json.loads(valid_manifest)
+        manifest['parts'].append(sha256(b' '))
+        manifest['sha256'] = sha256(raw + b' ')
+        self.path.write_bytes(json_payload(manifest))
+        self.assert_rejected(self.writer(self.case, '--verified', '--apply'), 'needs 2 to 99 parts')
+        self.assert_rejected(self.compiler(self.case, self.base), 'needs 2 to 99 parts')
+
+        extra = self.path.with_suffix('.part-100')
+        extra.write_bytes(base64.b64encode(b' '))
+        self.assert_rejected(self.writer(self.case, '--verified', '--apply'), 'Unsupported data file')
+        self.assert_rejected(self.compiler(self.case, self.base), 'Unsupported data file')
+        self.assertFalse((self.case / 'briefs').exists())
+        extra.unlink()
+        self.path.write_bytes(valid_manifest)
+
         self.assert_succeeded(self.writer(self.case, '--verified', '--apply'))
         self.assert_succeeded(self.compiler(self.case, self.base))
         state = load_state(self.case)
@@ -222,14 +237,6 @@ class MultipartAdmissionTests(unittest.TestCase):
         self.assertEqual([(d['candidate_id'], d['disposition']) for d in closure['claim_dispositions']],
                          [('c1', 'created'), ('c2', 'created')])
         self.assertEqual(len(list((self.case / 'briefs/closed').iterdir())), 1)
-
-        over_limit = self.make_case('one-byte-over')
-        parts = write_multipart(over_limit / self.relative, raw + b' ', chunk_size)
-        self.assertEqual(len(parts), 6)
-        reason = 'needs 2 to 5 parts'
-        self.assert_rejected(self.writer(over_limit, '--verified', '--apply'), reason)
-        self.assert_rejected(self.compiler(over_limit, self.base), reason)
-        self.assertFalse((over_limit / 'briefs').exists())
 
     def test_parts_and_manifest_must_match_before_admission(self):
         parts = write_multipart(self.path, self.oversized)

@@ -14,7 +14,7 @@ from scripts.verified_admission import verdicts, verified
 PART = re.compile(r'(input-artefacts/RUN-[0-9a-f]{32})\.part-[0-9]{2}')
 MANIFEST = re.compile(r'input-artefacts/RUN-[0-9a-f]{32}\.json')
 SHA256 = re.compile(r'[0-9a-f]{64}')
-MAX_PARTS = 5
+MAX_PARTS = 99  # The highest index in the two-digit part filename format.
 
 
 def part_owner(path: str) -> str | None:
