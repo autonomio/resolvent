@@ -55,12 +55,13 @@ admission also use the admission below.
 
 ### Multipart verified contributions
 
-Core 1.10.0 supports verified JSON payloads over 10 MiB and up to 30 MiB. The
-producer splits the original UTF-8 bytes into two to four nonempty chunks of at
+Core 1.11.0 supports verified JSON payloads over 10 MiB and up to 37.5 MiB. The
+producer splits the original UTF-8 bytes into two to five nonempty chunks of at
 most 7.5 MiB each. Store them beside the run as `input-artefacts/RUN-<id>.part-01`,
 `.part-02`, and so on. Each file contains standard base64 with padding as
 required, without whitespace or a trailing newline. This preserves even a
-chunk boundary inside a UTF-8 character through Git checkouts.
+chunk boundary inside a UTF-8 character through Git checkouts. Core 1.10.x bases
+accept up to four parts (30 MiB).
 
 Put a JSON object with exactly three fields at `input-artefacts/RUN-<id>.json`:
 

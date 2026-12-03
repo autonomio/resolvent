@@ -205,6 +205,32 @@ class MultipartAdmissionTests(unittest.TestCase):
         with self.assertRaisesRegex(Invalid, 'multipart payload differs from the projected submission'):
             Knowledge(package)
 
+    def test_five_full_parts_admit_as_one_exact_delta_and_a_sixth_is_rejected(self):
+        chunk_size = MAX_FILE_BYTES // 4 * 3
+        limit = 5 * chunk_size
+        self.source['method_metadata']['synthetic_padding'] += 'x' * (limit - len(self.oversized))
+        raw = json_payload(self.source)
+        self.assertEqual(len(raw), limit)
+        parts = write_multipart(self.path, raw, chunk_size)
+        self.assertEqual(len(parts), 5)
+        self.assertTrue(all(part.stat().st_size == MAX_FILE_BYTES for part in parts))
+        self.assert_succeeded(self.writer(self.case, '--verified', '--apply'))
+        self.assert_succeeded(self.compiler(self.case, self.base))
+        state = load_state(self.case)
+        closure = receipt(state, self.source)
+        self.assertEqual(closure['submission_sha256'], digest(self.source))
+        self.assertEqual([(d['candidate_id'], d['disposition']) for d in closure['claim_dispositions']],
+                         [('c1', 'created'), ('c2', 'created')])
+        self.assertEqual(len(list((self.case / 'briefs/closed').iterdir())), 1)
+
+        over_limit = self.make_case('one-byte-over')
+        parts = write_multipart(over_limit / self.relative, raw + b' ', chunk_size)
+        self.assertEqual(len(parts), 6)
+        reason = 'needs 2 to 5 parts'
+        self.assert_rejected(self.writer(over_limit, '--verified', '--apply'), reason)
+        self.assert_rejected(self.compiler(over_limit, self.base), reason)
+        self.assertFalse((over_limit / 'briefs').exists())
+
     def test_parts_and_manifest_must_match_before_admission(self):
         parts = write_multipart(self.path, self.oversized)
         manifest = self.path.read_bytes()
@@ -212,7 +238,6 @@ class MultipartAdmissionTests(unittest.TestCase):
         for failure, reason in (
             ('missing', 'missing or unexpected multipart files'),
             ('orphaned', 'parts without a run manifest'),
-            ('too_many', 'needs 2 to 4 parts'),
             ('extra', 'missing or unexpected multipart files'),
             ('reordered', 'multipart checksum mismatch'),
             ('altered', 'multipart checksum mismatch'),
@@ -237,8 +262,6 @@ class MultipartAdmissionTests(unittest.TestCase):
                         changed = json.loads(manifest)
                         if failure == 'reordered':
                             changed['parts'].reverse()
-                        elif failure == 'too_many':
-                            changed['parts'] = ['0' * 64] * 5
                         else:
                             changed['sha256'] = '0' * 64
                         self.path.write_bytes(json_payload(changed))

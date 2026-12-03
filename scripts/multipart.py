@@ -14,7 +14,7 @@ from scripts.verified_admission import verdicts, verified
 PART = re.compile(r'(input-artefacts/RUN-[0-9a-f]{32})\.part-[0-9]{2}')
 MANIFEST = re.compile(r'input-artefacts/RUN-[0-9a-f]{32}\.json')
 SHA256 = re.compile(r'[0-9a-f]{64}')
-MAX_PARTS = 4
+MAX_PARTS = 5
 
 
 def part_owner(path: str) -> str | None:
@@ -46,7 +46,7 @@ def manifest_parts(relative: str, manifest: dict) -> dict[str, str]:
          checksum(manifest['sha256']) and isinstance(manifest['parts'], list),
          f'{relative}: invalid multipart manifest')
     checksums = manifest['parts']
-    fail(2 <= len(checksums) <= MAX_PARTS, 'A multipart contribution needs 2 to 4 parts')
+    fail(2 <= len(checksums) <= MAX_PARTS, f'A multipart contribution needs 2 to {MAX_PARTS} parts')
     fail(all(checksum(value) for value in checksums), f'{relative}: invalid multipart checksum')
     return {part_path(relative, index): value for index, value in enumerate(checksums, 1)}
 
