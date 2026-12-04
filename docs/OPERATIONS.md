@@ -133,8 +133,9 @@ build that ran the gate, so loading does not repeat that validation. A query tha
 needs a full submission reads it from the pinned revision in `--source-repo` (or
 the research-state `--source-repo`), checks it against its recorded input hash,
 and reassembles multipart parts as the compiler does. Query results are the same
-as from the inline package of the same revision. The inline package remains the
-default and the self-contained offline form.
+as from the inline package of the same revision. `changes --before-package` opens
+an earlier pinned package with its own `--before-manifest-sha256`. The inline package
+remains the default and the self-contained offline form.
 
 Packages consist of two UTF-8 JSON files with sorted object keys, two-space
 indentation and a final newline. The compiler emits format/schema **1.0** for

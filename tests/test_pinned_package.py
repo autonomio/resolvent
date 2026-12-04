@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -173,6 +174,26 @@ class PinnedPackageTests(unittest.TestCase):
         self.assertIn(relative, packages.pinned.input_hashes)
         self.assertEqual(packages.pinned.provenance_record(relative), packages.inline.knowledge['provenance'][relative])
         self.assert_same_reads(packages)
+
+    def test_changes_compare_pinned_packages_by_their_pins(self):
+        state = fixture()
+        before = self.packages(state)
+        later, _, _ = maintain(state, [comparison(ids(state, 'claims'))])
+        after = self.packages(later)
+        inline = after.inline.changes(before.inline_dir)
+        pinned = after.pinned.changes(before.pinned_dir, before_manifest_sha256=before.pin)
+        digests = (*before.digests, *after.digests)
+        self.assertEqual(outcome(lambda: pinned, digests), outcome(lambda: inline, digests))
+        self.assertTrue(inline['items'])
+        with self.assertRaisesRegex(Invalid, 'pinned manifest digest'):
+            after.pinned.changes(before.pinned_dir)
+        # The command line passes the earlier package's pin.
+        result = subprocess.run([sys.executable, str(ROOT / 'scripts/query_knowledge.py'),
+                                 '--package', str(after.pinned_dir), '--manifest-sha256', after.pin,
+                                 'changes', '--before-package', str(before.pinned_dir),
+                                 '--before-manifest-sha256', before.pin],
+                                capture_output=True, check=True, cwd=ROOT)
+        self.assertEqual(outcome(lambda: json.loads(result.stdout), digests), outcome(lambda: inline, digests))
 
     def test_a_pinned_package_is_read_only_with_its_pin(self):
         packages = self.packages(admitted(proposal()))

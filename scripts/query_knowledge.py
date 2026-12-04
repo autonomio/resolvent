@@ -629,6 +629,7 @@ def main() -> int:
     assessment.add_argument('record_id')
     change=sub.add_parser('changes')
     change.add_argument('--before-package',required=True,type=Path)
+    change.add_argument('--before-manifest-sha256',help='The earlier package\'s manifest digest (required for a pinned package)')
     flag=sub.add_parser('lineage-flag')
     flag.add_argument('flag_id')
     passage = sub.add_parser('passage')

@@ -470,10 +470,10 @@
       "sha256": "8975f92b4a3e546b69ec791dd740b459f275df65b212f233619667a7be8d0db5"
     },
     "docs/OPERATIONS.md": {
-      "bytes": 58207,
-      "git_blob": "ea3f16969bb72c8678b0e1627c85064c6e515b11",
+      "bytes": 58307,
+      "git_blob": "8c9cbe6c6bcf8944c2ca6cc03c855ada15cd3db1",
       "mode": "100644",
-      "sha256": "8a0e024a7251de4195595f8dc9cadfcff8990a666db738545b758bca616f89d9"
+      "sha256": "73efc7a8730f1e61003ebea633c5c9f7d9e81ef89fb4cfa0054d61cbf39ecc7a"
     },
     "docs/Ontology.md": {
       "bytes": 22671,
@@ -764,10 +764,10 @@
       "sha256": "8375a82f03a63d6396e17b6b462d677adec1319ea66c4bce25b99595d6dbddbe"
     },
     "scripts/model_context.py": {
-      "bytes": 9723,
-      "git_blob": "ac41b92c80e62ab18dae4084f7ae0be10c13b10d",
+      "bytes": 9873,
+      "git_blob": "366e0dce8060e4a5bd51a98526fdb12b39c1fa96",
       "mode": "100644",
-      "sha256": "2d0561cc233dcdb806e3951e0ca874e88803741c830c25acd927fd92d39cbe00"
+      "sha256": "fbc7dff63b6f7e05afdf1e6a37c2d1c0da919976e99744197d3147397ecd325a"
     },
     "scripts/model_operations.py": {
       "bytes": 18753,
@@ -812,10 +812,10 @@
       "sha256": "b521a67b205666d8c73482da4227d3eaeb51a2ba31ec656d5321e16c5c363dbf"
     },
     "scripts/query_knowledge.py": {
-      "bytes": 37133,
-      "git_blob": "2bda64d1f787852bdd76ba79fbf00897e9377a58",
+      "bytes": 37263,
+      "git_blob": "671205a1cd19aa17d67df33727f9f756b43853df",
       "mode": "100644",
-      "sha256": "898a05d4c0d993a19742db41c25a44b6a845f9a3671602d142adc355fbadb5aa"
+      "sha256": "5edf7252308567f7bd815cce392c7671f1e12bdc0acc86dbd334352d606fd94e"
     },
     "scripts/recent_additions.py": {
       "bytes": 21008,
@@ -1214,10 +1214,10 @@
       "sha256": "6ab006fb4cdf2d4dac2e9cdd17f48160f27981621eb7252ef00a736064cd57cd"
     },
     "tests/test_pinned_package.py": {
-      "bytes": 13251,
-      "git_blob": "a6ea257a46037e66ee6806aef6453083bf49572b",
+      "bytes": 14565,
+      "git_blob": "3a6f12f3aaf0545f2bff95404fc653556472dda4",
       "mode": "100644",
-      "sha256": "0ea5b2b8af202b4bb8c51d400141616d1fd2c0f70be5fd3ad2459547d3033f9d"
+      "sha256": "fd62ae2202f1b9d185fcb22451b6b2143880474348f35c1b9e27f1797cc6fe74"
     },
     "tests/test_plugin_release.py": {
       "bytes": 9287,
