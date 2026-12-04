@@ -1,6 +1,6 @@
 {
-  "core_version": "1.12.0",
+  "core_version": "1.12.1",
   "format_version": "1.0",
-  "lock_sha256": "7b61002b78fad714058b0e1cbf4b22aa574cad859a8518b21815e31970c6b8a0",
-  "source_commit": "be9cc97c734ff3631fadf79ddb9f74b4482666cf"
+  "lock_sha256": "9fb1bdb1f07dbdb0a402ea53ad585c7a08a50067de864f2a3fa81175d73b6563",
+  "source_commit": "9bf0e25425dc673156a4a7e97cd9c137e92f1e80"
 }
