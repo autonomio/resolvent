@@ -658,7 +658,10 @@ def main() -> int:
     command = args.pop('command').replace('-', '_')
     try:
         source = args.pop('package_source_repo') or args.get('source_repo')
-        knowledge = Knowledge(args.pop('package'), args.pop('manifest_sha256'), source_repo=source)
+        knowledge = Knowledge(args.pop('package'), args.pop('manifest_sha256'))
+        if source is not None:
+            # Set after construction: a caller's Knowledge subclass keeps its existing constructor.
+            knowledge.source_repo = Path(source)
         result = getattr(knowledge, command)(**args)
     except (Invalid, OSError, ValueError, TypeError, KeyError) as exc:
         parser.exit(1, f'FAIL: {exc}\n')
