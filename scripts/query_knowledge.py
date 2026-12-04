@@ -12,14 +12,17 @@ import sys
 
 if __package__ in (None, ''):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from scripts.build_knowledge import FORMAT_VERSION, MULTIPART_FORMAT_VERSION, ROOT, json_bytes, projection, sha256
+from scripts.build_knowledge import (
+    FORMAT_VERSION, MULTIPART_FORMAT_VERSION, PINNED, PINNED_FORMAT_VERSION, ROOT, git, json_bytes, projection,
+    sha256,
+)
 from scripts.model import (
     CANONICAL_ROOTS, MAX_FILE_BYTES, Invalid, digest, family, parse_data, safe_relative, unique_pairs, validate_state,
 )
 from scripts.model_operations import current_assessments, equivalence_groups, model_digest, operation_records
 from scripts.multipart import multipart_parts, read_multipart
 from scripts.temporal import applicability, point
-from scripts.uncertainty_review import report as uncertainty_report
+from scripts.uncertainty_review import reviewed_claims, supplied_assessments
 
 
 def read_json(contents: bytes) -> dict:
@@ -45,7 +48,7 @@ def tokens(text: str) -> list[str]:
 
 
 class Knowledge:
-    def __init__(self, package: Path, manifest_sha256: str | None = None):
+    def __init__(self, package: Path, manifest_sha256: str | None = None, *, source_repo: Path | None = None):
         for name in ('manifest.json', 'knowledge.json'):
             if (package / name).is_symlink():
                 raise Invalid('Package files must be regular files')
@@ -57,8 +60,11 @@ class Knowledge:
         format_version = manifest['artifact_format_version']
         if manifest['artifact_format'] == 'resolvent.knowledge' and format_version == '1.1':
             raise Invalid('Rebuild format 1.1 packages to verify multipart input bytes')
+        self.pinned = format_version == PINNED_FORMAT_VERSION
+        if self.pinned and manifest_sha256 is None:
+            raise Invalid('A pinned package is read only with its pinned manifest digest')
         if (manifest['artifact_format'] != 'resolvent.knowledge' or
-                format_version not in (FORMAT_VERSION, MULTIPART_FORMAT_VERSION) or
+                format_version not in (FORMAT_VERSION, MULTIPART_FORMAT_VERSION, PINNED_FORMAT_VERSION) or
                 manifest['schema_version'] != format_version or
                 manifest['derived'] is not True):
             raise Invalid('Unsupported compiled package format')
@@ -82,6 +88,11 @@ class Knowledge:
             if not safe_relative(path) or family(path) in CANONICAL_ROOTS or path in state:
                 raise Invalid('Invalid provenance path')
             state[path] = record
+        self.source_repo = None if source_repo is None else Path(source_repo)
+        self.loaded = {}
+        if self.pinned:
+            self.pinned_setup(manifest, manifest_hash, state)
+            return
         counts = validate_state(state, ROOT, require_closure=True)
         multipart_files = self.knowledge.get('multipart_files', {})
         if not isinstance(multipart_files, dict):
@@ -125,30 +136,94 @@ class Knowledge:
         self.build = {'source_revision': manifest['source_revision'], 'manifest_sha256': manifest_hash,
                        'input_tree_sha256': manifest['input_tree_sha256']}
         self.input_hashes = dict(manifest['input_files'])
+        self.finish(state, supplied_assessments(self.knowledge['provenance'], self.records['claims']))
+
+    def finish(self, state: dict, supplied: dict) -> None:
         self.state = state
         self.model_sha256 = model_digest(state)
         self.operations = operation_records(state)
         self.groups = equivalence_groups(state, ops=self.operations)
         self.current_assessments = current_assessments(self.operations)
-        self.supplied_assessments = {cid:[] for cid in self.records['claims']}
-        provenance=self.knowledge['provenance']
-        runs={r['id']:r for r in provenance.values() if r.get('id','').startswith('RUN-')}
-        for receipt in provenance.values():
-            if receipt.get('id','').startswith('BC-'):
-                run=runs[receipt['submission_id']]
-                candidates={r['id']:r for r in run['claims']}
-                # Preserved writer/auditor metadata and horizons are reported beside, never applied to, the grade.
-                reported=uncertainty_report(run,self.records['claims'])
-                for disposition in receipt['claim_dispositions']:
-                    cid=disposition['claim_id']
-                    if cid is not None:
-                        candidate=candidates[disposition['candidate_id']]
-                        self.supplied_assessments[cid].append({'id':run['id']+'#'+candidate['id'],
-                            'kind':'supplied_assessment','uncertainty':candidate['uncertainty'],
-                            'disposition':disposition['disposition'],**reported.get(candidate['id'],{})})
+        self.supplied_assessments = supplied
         self.by_id = {record_id: (group, record) for group, records in self.records.items()
                        for record_id, record in records.items()}
         self.rebuild_index()
+
+    def pinned_setup(self, manifest: dict, manifest_hash: str, state: dict) -> None:
+        """Trust a pinned package by its manifest digest; its build ran the closure gate.
+
+        The caller's pin and the artifact hash bind these bytes to that validated build. Each
+        submission is read from the pinned revision when a query needs it, checked against its
+        recorded input hash, so the package never has to hold the full submissions.
+        """
+        validation = manifest['validation']
+        if validation['structural_validation'] != 'passed' or validation['require_closure'] is not True:
+            raise Invalid('Package does not record closed structural validation')
+        input_files = manifest['input_files']
+        parts = {path for run_parts in multipart_parts(input_files).values() for path in run_parts}
+        if (set(input_files) != set(state) | parts or
+                digest(input_files) != manifest['input_tree_sha256'] or
+                any(not re.fullmatch(r'[0-9a-f]{64}', value) for value in input_files.values())):
+            raise Invalid('Input-tree manifest is inconsistent')
+        for path, record in self.knowledge['provenance'].items():
+            if family(path) == 'submission' and (not isinstance(record, dict) or
+                                                 record.get(PINNED, {}).get('sha256') != input_files[path]):
+                raise Invalid(f'{path}: pinned submission reference disagrees with the input-tree manifest')
+        index = self.knowledge['pinned']
+        self.build = {'source_revision': manifest['source_revision'], 'manifest_sha256': manifest_hash,
+                      'input_tree_sha256': manifest['input_tree_sha256']}
+        self.input_hashes = dict(input_files)
+        self.reviewed = {cid: set(runs) for cid, runs in index['reviewed_claims'].items()}
+        self.references = index['references']
+        self.finish(state, index['supplied_assessments'])
+
+    def pinned_file(self, path: str, repo: Path | None = None) -> bytes:
+        """One input file of the pinned revision, by its recorded hash and the 10 MiB limit."""
+        repo = repo if repo is not None else self.source_repo
+        if repo is None:
+            raise Invalid('Reading a pinned submission needs the source repository (--source-repo)')
+        object_ref = self.build['source_revision'] + ':' + path
+        size = git(Path(repo), 'cat-file', '-s', object_ref).strip()
+        if not size.isdigit() or int(size) > MAX_FILE_BYTES:
+            raise Invalid(f'File exceeds the 10 MiB contribution limit: {path}')
+        raw = git(Path(repo), 'show', object_ref)
+        if sha256(raw) != self.input_hashes[path]:
+            raise Invalid(f'{path}: differs from the pinned input-file hash')
+        return raw
+
+    def provenance_record(self, path: str, repo: Path | None = None) -> dict:
+        """A provenance record in full: as packaged, or a pinned submission read from Git."""
+        record = self.knowledge['provenance'][path]
+        if not (self.pinned and PINNED in record):
+            return record
+        if path not in self.loaded:
+            submission = parse_data(self.pinned_file(path, repo).decode('utf-8'), Path(path))
+            parts = multipart_parts(self.input_hashes).get(path)
+            if parts is not None or 'multipart_version' in submission:
+                submission = read_multipart(path, submission, parts or set(),
+                                            lambda part: self.pinned_file(part, repo))
+            # Exactly as an inline package holds it: its canonical encoding, read back.
+            self.loaded[path] = read_json(json_bytes(submission))
+        return self.loaded[path]
+
+    def reviewed_claims(self) -> dict:
+        """Admitted claims whose candidates carried an uncertainty review, with those runs."""
+        if self.pinned:
+            return {cid: set(runs) for cid, runs in self.reviewed.items()}
+        from scripts.model import indexes
+        return reviewed_claims(indexes(self.state))
+
+    def submission_reference(self, path: str, run: dict, reference_pointer: str, repo: Path | None = None):
+        """A submission's value at a JSON pointer; pinned packages resolve known pointers without Git."""
+        from scripts.research_state import pointer
+        if self.pinned and PINNED in run:
+            known = self.references.get(reference_pointer)
+            if known is not None:
+                if run['id'] not in known:
+                    raise KeyError(reference_pointer)
+                return known[run['id']]
+            run = self.provenance_record(path, repo)
+        return pointer(run, reference_pointer)
 
     def rebuild_index(self) -> None:
         """Replace an in-memory keyword index without changing records or package bytes."""
@@ -293,8 +368,8 @@ class Knowledge:
                 gaps.append({'path': path, 'gaps': values})
         result.update(related=related, gaps=page(gaps, related_limit, related_offset))
         if level == 2:
-            result['provenance'] = page([{'path': path, 'record': item} for path, item in sorted(provenance.items())],
-                                         related_limit, related_offset)
+            result['provenance'] = page([{'path': path, 'record': self.provenance_record(path)}
+                                         for path in sorted(provenance)], related_limit, related_offset)
         return result
 
     def lookup(self, record_id: str, *, level=0, related_limit=50, related_offset=0) -> dict:
@@ -510,6 +585,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--package', required=True, type=Path)
     parser.add_argument('--manifest-sha256', help='Require this exact build manifest digest')
+    parser.add_argument('--source-repo', dest='package_source_repo', type=Path,
+                        help='Local repository holding the package revision; pinned packages read submissions from it')
     sub = parser.add_subparsers(dest='command', required=True)
     lookup = sub.add_parser('lookup')
     lookup.add_argument('record_id')
@@ -552,6 +629,7 @@ def main() -> int:
     assessment.add_argument('record_id')
     change=sub.add_parser('changes')
     change.add_argument('--before-package',required=True,type=Path)
+    change.add_argument('--before-manifest-sha256',help='The earlier package\'s manifest digest (required for a pinned package)')
     flag=sub.add_parser('lineage-flag')
     flag.add_argument('flag_id')
     passage = sub.add_parser('passage')
@@ -579,7 +657,8 @@ def main() -> int:
     args = vars(parser.parse_args())
     command = args.pop('command').replace('-', '_')
     try:
-        knowledge = Knowledge(args.pop('package'), args.pop('manifest_sha256'))
+        source = args.pop('package_source_repo') or args.get('source_repo')
+        knowledge = Knowledge(args.pop('package'), args.pop('manifest_sha256'), source_repo=source)
         result = getattr(knowledge, command)(**args)
     except (Invalid, OSError, ValueError, TypeError, KeyError) as exc:
         parser.exit(1, f'FAIL: {exc}\n')

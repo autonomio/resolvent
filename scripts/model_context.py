@@ -169,11 +169,12 @@ def assessment_history(knowledge, record_id, *, offset=0, limit=20, max_bytes=MA
                         offset=offset,limit=limit,max_bytes=max_bytes)
 
 
-def changes(knowledge, before_package, *, offset=0, limit=20, max_bytes=MAX_BYTES):
+def changes(knowledge, before_package, *, before_manifest_sha256=None, offset=0, limit=20, max_bytes=MAX_BYTES):
     from pathlib import Path
     from scripts.query_knowledge import Knowledge
     from scripts.change_impact import changes as record_changes
-    before=Knowledge(Path(before_package))
+    # A pinned earlier package opens with its own manifest digest; only its records are compared.
+    before=Knowledge(Path(before_package),before_manifest_sha256)
     items=[]
     for change in record_changes(before.records,knowledge.records):
         record=change['after'] or change['before']

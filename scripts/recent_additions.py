@@ -242,7 +242,7 @@ def recent(knowledge, repo=Path('.'), *, hours=24, at=None, to=None, overlap_lim
             by_pair.setdefault(frozenset(op['subject_ids']), []).append(item)
             for subject in op['subject_ids']:
                 by_claim.setdefault(subject, []).append(item)
-    reviewed = reviewed_claims(indexes(knowledge.state))  # Each claim's reviewing runs, as check_merges reads them.
+    reviewed = knowledge.reviewed_claims()  # Each claim's reviewing runs, as check_merges reads them.
     admissions = {}
     for path, item in sorted(provenance.items()):
         if family(path) == 'closure':

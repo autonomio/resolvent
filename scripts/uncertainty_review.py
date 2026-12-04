@@ -206,6 +206,30 @@ def report(run, claims):
     return result
 
 
+def supplied_assessments(provenance, claims, read=lambda run: run):
+    """Each admitted claim's supplied candidate grades, with the producer's preserved review report.
+
+    `provenance` maps paths to closure receipts and the full runs they admitted; `claims` are the
+    destination revision's canonical claims; `read` gives a run as the package reader holds it.
+    Preserved writer/auditor metadata and horizons are reported beside, never applied to, the grade.
+    """
+    result = {cid: [] for cid in claims}
+    runs = {r['id']: r for r in provenance.values() if r.get('id', '').startswith('RUN-')}
+    for receipt in provenance.values():
+        if receipt.get('id', '').startswith('BC-'):
+            run = read(runs[receipt['submission_id']])
+            candidates = {r['id']: r for r in run['claims']}
+            reported = report(run, claims)
+            for disposition in receipt['claim_dispositions']:
+                cid = disposition['claim_id']
+                if cid is not None:
+                    candidate = candidates[disposition['candidate_id']]
+                    result[cid].append({'id': run['id'] + '#' + candidate['id'],
+                        'kind': 'supplied_assessment', 'uncertainty': candidate['uncertainty'],
+                        'disposition': disposition['disposition'], **reported.get(candidate['id'], {})})
+    return result
+
+
 def reviewed_claims(idx):
     """Admitted claim IDs whose candidates carried an `uncertainty_review`, with those runs."""
     result = {}

@@ -1,0 +1,262 @@
+"""Synthetic worlds only: a pinned package reads exactly what an inline package reads."""
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+from scripts.build_knowledge import PINNED, PINNED_FORMAT_VERSION, compile_revision, json_bytes
+from scripts import world_control
+from scripts.model import MAX_FILE_BYTES, Invalid
+from scripts.query_knowledge import Knowledge
+from test_model import ROOT, admitted, decisions, state_for, write_state
+from test_model_operations import comparison, fixture, ids, maintain
+from test_research_state import proposal, research
+from test_multipart_admission import invoke, json_payload, write_multipart
+from test_uncertainty_review import handoff
+from test_verified_admission import bundle
+
+POINTER = '/method_metadata/external/question'
+
+
+def portal(token='3'):
+    """A run selected by a reference the build resolves, beside one only its submission holds."""
+    p = proposal(token)
+    p['method_metadata']['reference'] = {'question': 'external-question-9'}
+    return p
+
+
+class Packages:
+    """One commit, compiled inline and pinned, read back as a reader holds each."""
+
+    def __init__(self, state, pointers=(POINTER,), *, world=None):
+        self.temp = tempfile.TemporaryDirectory()
+        root = Path(self.temp.name)
+        self.repo = root / 'repo'
+        if world is None:
+            self.repo.mkdir()
+            write_state(self.repo, state)
+        else:
+            shutil.copytree(world, self.repo)
+        subprocess.run(['git', 'init', '-q', str(self.repo)], check=True)
+        subprocess.run(['git', '-C', str(self.repo), 'add', '.'], check=True)
+        subprocess.run(['git', '-C', str(self.repo), '-c', 'user.name=Synthetic fixture',
+                        '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'Synthetic state'], check=True)
+        self.inline_dir, self.pinned_dir = root / 'inline', root / 'pinned'
+        for directory, options in ((self.inline_dir, {}),
+                                   (self.pinned_dir, {'provenance': 'pinned', 'reference_pointers': pointers})):
+            directory.mkdir()
+            for name, data in compile_revision(self.repo, 'HEAD', **options).items():
+                (directory / name).write_bytes(data)
+        self.pin = hashlib.sha256((self.pinned_dir / 'manifest.json').read_bytes()).hexdigest()
+        # The two builds' manifests differ by design; a read may quote its own package's digest.
+        self.digests = (self.pin, hashlib.sha256((self.inline_dir / 'manifest.json').read_bytes()).hexdigest())
+        self.inline = Knowledge(self.inline_dir)
+        self.pinned = Knowledge(self.pinned_dir, self.pin, source_repo=self.repo)
+
+
+def outcome(call, digests=()):
+    """A query's result with each package's own manifest digest set aside, or its failure.
+
+    A paged export quotes the digest inside its text and hashes that text; both are compared
+    with the digest replaced, and the page boundaries still have to agree.
+    """
+    try:
+        text = json_bytes(call()).decode('utf-8')
+    except Invalid as error:
+        return ('Invalid', str(error))
+    for digest in digests:
+        text = text.replace(digest, '<manifest>')
+    result = json.loads(text)
+    if isinstance(result, dict):
+        result.pop('state_sha256', None)
+    return result
+
+
+class PinnedPackageTests(unittest.TestCase):
+    def packages(self, state, **options):
+        packages = Packages(state, **options)
+        self.addCleanup(packages.temp.cleanup)
+        return packages
+
+    def same(self, packages, read):
+        self.assertEqual(outcome(lambda: read(packages.pinned), packages.digests),
+                         outcome(lambda: read(packages.inline), packages.digests))
+
+    def assert_same_reads(self, packages, reference=None, pointer=None):
+        inline, pinned = packages.inline, packages.pinned
+        for name in ('model_sha256', 'groups', 'current_assessments', 'supplied_assessments', 'records'):
+            self.assertEqual(getattr(pinned, name), getattr(inline, name), name)
+        self.assertEqual(pinned.reviewed_claims(), inline.reviewed_claims())
+        self.assertEqual(pinned.input_hashes, inline.input_hashes)
+        for kind, records in inline.records.items():
+            for record_id in records:
+                for level in (0, 1, 2):
+                    self.same(packages, lambda k: k.lookup(record_id, level=level))
+        for claim in inline.records['claims']:
+            self.same(packages, lambda k: k.context(claim))
+            self.same(packages, lambda k: k.assessments(claim))
+            self.same(packages, lambda k: k.dependents(claim, depth=2))
+        self.same(packages, lambda k: k.search('', limit=100))
+        self.same(packages, lambda k: k.candidates(''))
+        self.same(packages, lambda k: k.lineage(limit=100))
+        if reference is not None:
+            for source_repo in (None, packages.repo):
+                self.same(packages, lambda k: k.research_state(
+                    reference, repository='example/world', reference_pointer=pointer,
+                    source_repo=source_repo, complete=True))
+                self.same(packages, lambda k: k.research_state(
+                    reference, repository='example/world', reference_pointer=pointer,
+                    source_repo=source_repo, max_bytes=4096))
+
+    def test_pinned_submissions_are_kept_by_their_input_hash(self):
+        p = proposal()
+        packages = self.packages(admitted(p))
+        knowledge = json.loads((packages.pinned_dir / 'knowledge.json').read_bytes())
+        manifest = json.loads((packages.pinned_dir / 'manifest.json').read_bytes())
+        inline = json.loads((packages.inline_dir / 'knowledge.json').read_bytes())
+        self.assertEqual(knowledge['format_version'], PINNED_FORMAT_VERSION)
+        self.assertEqual(manifest['artifact_format_version'], PINNED_FORMAT_VERSION)
+        self.assertNotIn('multipart_files', knowledge)
+        path = f"input-artefacts/{p['id']}.json"
+        stub = knowledge['provenance'][path]
+        self.assertEqual(stub[PINNED], {'sha256': manifest['input_files'][path], 'keys': sorted(p)})
+        self.assertEqual({k: v for k, v in stub.items() if k != PINNED},
+                         {k: p[k] for k in ('id', 'input_method', 'created_at', 'researcher', 'parent_run_id', 'brief')})
+        for other, record in inline['provenance'].items():
+            if other != path:
+                self.assertEqual(knowledge['provenance'][other], record)
+        self.assertEqual(knowledge['records'], inline['records'])
+        self.assertEqual(knowledge['pinned']['references'], {POINTER: {p['id']: 'external-question-9'}})
+        self.assertLess(len(json_bytes(knowledge)), len(json_bytes(inline)))
+
+    def test_research_state_reads_the_same_by_resolved_and_unresolved_pointers(self):
+        packages = self.packages(admitted(portal()))
+        for pointer in (POINTER, '/method_metadata/reference/question'):
+            with self.subTest(pointer=pointer):
+                self.assert_same_reads(packages, 'external-question-9', pointer)
+        self.same(packages, lambda k: k.research_state(
+            'no-such-question', repository='example/world', reference_pointer=POINTER, complete=True))
+
+    def test_supplied_grades_reviews_and_merges_read_the_same(self):
+        state = admitted(handoff())
+        packages = self.packages(state)
+        self.assertTrue(packages.inline.reviewed_claims())
+        self.assert_same_reads(packages)
+
+    def test_maintained_comparisons_and_their_provenance_read_the_same(self):
+        state = fixture()
+        state, _, _ = maintain(state, [comparison(ids(state, 'claims'))])
+        packages = self.packages(state)
+        self.assert_same_reads(packages)
+        self.same(packages, lambda k: k.recent(packages.repo, at='2026-01-02T00:00:00Z', hours=48))
+
+    def test_a_pinned_multipart_submission_reads_the_same(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        world = Path(temporary.name) / 'world'
+        shutil.copytree(ROOT / 'docs', world / 'docs')
+        (world / 'resolvent.yaml').write_text('verified_contributions: true\n', encoding='utf-8')
+        (world / 'input-artefacts').mkdir()
+        source = bundle()
+        source['method_metadata']['synthetic_padding'] = ''
+        source['method_metadata']['synthetic_padding'] = 'x' * (MAX_FILE_BYTES + 1 - len(json_payload(source)))
+        relative = f"input-artefacts/{source['id']}.json"
+        self.assertEqual(len(write_multipart(world / relative, json_payload(source), 4 * 1024 * 1024)), 3)
+        with mock.patch('scripts.world_control.now', return_value='2026-01-01T00:00:00Z'):
+            code, _, error = invoke(world_control.main, relative, '--root', world, '--verified', '--apply')
+        self.assertEqual(code, 0, error)
+        packages = self.packages(None, world=world)
+        self.assertIn(relative, packages.pinned.input_hashes)
+        self.assertEqual(packages.pinned.provenance_record(relative), packages.inline.knowledge['provenance'][relative])
+        self.assert_same_reads(packages)
+
+    def test_changes_compare_pinned_packages_by_their_pins(self):
+        state = fixture()
+        before = self.packages(state)
+        later, _, _ = maintain(state, [comparison(ids(state, 'claims'))])
+        after = self.packages(later)
+        inline = after.inline.changes(before.inline_dir)
+        pinned = after.pinned.changes(before.pinned_dir, before_manifest_sha256=before.pin)
+        digests = (*before.digests, *after.digests)
+        self.assertEqual(outcome(lambda: pinned, digests), outcome(lambda: inline, digests))
+        self.assertTrue(inline['items'])
+        with self.assertRaisesRegex(Invalid, 'pinned manifest digest'):
+            after.pinned.changes(before.pinned_dir)
+        # The command line passes the earlier package's pin.
+        result = subprocess.run([sys.executable, str(ROOT / 'scripts/query_knowledge.py'),
+                                 '--package', str(after.pinned_dir), '--manifest-sha256', after.pin,
+                                 'changes', '--before-package', str(before.pinned_dir),
+                                 '--before-manifest-sha256', before.pin],
+                                capture_output=True, check=True, cwd=ROOT)
+        self.assertEqual(outcome(lambda: json.loads(result.stdout), digests), outcome(lambda: inline, digests))
+
+    def test_a_pinned_package_is_read_only_with_its_pin(self):
+        packages = self.packages(admitted(proposal()))
+        with self.assertRaisesRegex(Invalid, 'pinned manifest digest'):
+            Knowledge(packages.pinned_dir)
+        with self.assertRaisesRegex(Invalid, 'Pinned manifest hash does not match'):
+            Knowledge(packages.pinned_dir, '0' * 64)
+
+    def test_pinned_submission_reads_need_the_source_repository(self):
+        p = proposal()
+        packages = self.packages(admitted(p))
+        detached = Knowledge(packages.pinned_dir, packages.pin)
+        claim = next(iter(detached.records['claims']))
+        self.assertEqual(outcome(lambda: detached.lookup(claim, level=1), packages.digests),
+                         outcome(lambda: packages.inline.lookup(claim, level=1), packages.digests))
+        with self.assertRaisesRegex(Invalid, 'source repository'):
+            detached.lookup(claim, level=2)
+        # The research-state source repository is enough for the runs it reads.
+        self.assertEqual(outcome(lambda: detached.research_state(
+            'external-question-9', repository='example/world', reference_pointer=POINTER,
+            source_repo=packages.repo, complete=True), packages.digests),
+            outcome(lambda: packages.inline.research_state(
+                'external-question-9', repository='example/world', reference_pointer=POINTER,
+                source_repo=packages.repo, complete=True), packages.digests))
+
+    def test_a_pinned_submission_must_have_its_recorded_bytes(self):
+        p = proposal()
+        packages = self.packages(admitted(p))
+        other = self.packages(admitted(proposal()))
+        claim = next(iter(packages.inline.records['claims']))
+        # Another repository without the pinned revision cannot stand in for it.
+        stranger = Knowledge(packages.pinned_dir, packages.pin, source_repo=other.repo)
+        with self.assertRaises(Invalid):
+            stranger.lookup(claim, level=2)
+        # A package whose reference disagrees with the manifest's input hash is refused.
+        knowledge = json.loads((packages.pinned_dir / 'knowledge.json').read_bytes())
+        knowledge['provenance'][f"input-artefacts/{p['id']}.json"][PINNED]['sha256'] = '0' * 64
+        manifest = json.loads((packages.pinned_dir / 'manifest.json').read_bytes())
+        changed = json_bytes(knowledge)
+        manifest['artifacts']['knowledge.json'] = {'sha256': hashlib.sha256(changed).hexdigest(), 'bytes': len(changed)}
+        (packages.pinned_dir / 'knowledge.json').write_bytes(changed)
+        (packages.pinned_dir / 'manifest.json').write_bytes(json_bytes(manifest))
+        pin = hashlib.sha256(json_bytes(manifest)).hexdigest()
+        with self.assertRaisesRegex(Invalid, 'disagrees with the input-tree manifest'):
+            Knowledge(packages.pinned_dir, pin, source_repo=packages.repo)
+
+    def test_reference_pointers_are_checked_and_only_for_pinned_packages(self):
+        packages = self.packages(admitted(proposal()))
+        with self.assertRaisesRegex(Invalid, 'Invalid submission reference pointer'):
+            compile_revision(packages.repo, 'HEAD', provenance='pinned', reference_pointers=('no-slash',))
+        with self.assertRaisesRegex(Invalid, 'only for a pinned package'):
+            compile_revision(packages.repo, 'HEAD', reference_pointers=(POINTER,))
+        with self.assertRaisesRegex(Invalid, 'inline or pinned'):
+            compile_revision(packages.repo, 'HEAD', provenance='other')
+
+    def test_inline_packages_are_unchanged_by_default(self):
+        packages = self.packages(admitted(proposal()))
+        self.assertEqual(compile_revision(packages.repo, 'HEAD'),
+                         compile_revision(packages.repo, 'HEAD', provenance='inline'))
+        knowledge = json.loads((packages.inline_dir / 'knowledge.json').read_bytes())
+        self.assertNotIn('pinned', knowledge)
+        self.assertFalse(any(PINNED in record for record in knowledge['provenance'].values()))
+
+
+if __name__ == '__main__':
+    unittest.main()

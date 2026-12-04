@@ -206,9 +206,9 @@ def export_state(knowledge, reference, *, repository, reference_pointer=None, so
             pass
         except (ValueError, IndexError, TypeError) as error:
             raise Invalid('Invalid external question reference pointer') from error
-        for rid, (_, run) in runs.items():
+        for rid, (path, run) in runs.items():
             try:
-                value = pointer(run, reference_pointer)
+                value = knowledge.submission_reference(path, run, reference_pointer, source_repo)
             except (KeyError, IndexError, ValueError, TypeError):
                 continue
             if value == reference:
@@ -265,7 +265,12 @@ def export_state(knowledge, reference, *, repository, reference_pointer=None, so
         if parent is not None and runs[parent][0] not in history:
             pending_runs.append(parent)
     contributing = {item['id']: item for path, item in history.items() if family(path) == 'submission'}
-    if source_repo is not None:
+    if knowledge.pinned and source_repo is None:
+        # Compiled values: a pinned run as the package reader holds it, read from the validated revision.
+        for rid in sorted(direct_runs & set(contributing)):
+            path = runs[rid][0]
+            contributing[rid] = history[path] = knowledge.provenance_record(path)
+    elif source_repo is not None:
         from scripts.query_knowledge import read_json
         multipart = multipart_parts(knowledge.input_hashes)
 
@@ -286,7 +291,8 @@ def export_state(knowledge, reference, *, repository, reference_pointer=None, so
             original = read_json(pinned_file(path))
             if path in multipart or 'multipart_version' in original:
                 original = read_multipart(path, original, multipart.get(path, set()), pinned_file)
-            if original != run:
+            # A pinned package keeps no compiled copy: its run is this original, checked by input hash.
+            if not knowledge.pinned and original != run:
                 raise Invalid('Original producer JSON differs from the compiled values')
             contributing[rid] = original
             history[path] = original
