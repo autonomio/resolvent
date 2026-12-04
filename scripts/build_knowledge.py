@@ -25,7 +25,15 @@ from scripts.temporal import point
 ROOT = Path(__file__).resolve().parent.parent
 FORMAT_VERSION = '1.0'
 MULTIPART_FORMAT_VERSION = '1.2'
-COMPILER_VERSION = '1.10.1'
+# Submissions kept by reference to the pinned Git objects: for readers that hold the repository.
+PINNED_FORMAT_VERSION = '1.3'
+PINNED = '$pinned'
+# What readers select runs by; any other field is read from the submission itself.
+SUBMISSION_FIELDS = ('id', 'input_method', 'created_at', 'researcher', 'parent_run_id', 'brief')
+# Fields provenance selection reads from any record, kept whenever a submission holds them.
+SELECTION_FIELDS = ('model_operations', 'follow_up_gaps', 'deferred', 'submission_id',
+                    'touched_files', 'claim_ids', 'status')
+COMPILER_VERSION = '1.11.0'
 
 
 def json_bytes(value: object) -> bytes:
@@ -38,16 +46,49 @@ def sha256(contents: bytes) -> str:
     return hashlib.sha256(contents).hexdigest()
 
 
-def git(repo: Path, *args: str) -> bytes:
+def git_environment() -> dict[str, str]:
     # Block transports even on Git versions predating GIT_NO_LAZY_FETCH.
+    return {**os.environ, 'GIT_NO_LAZY_FETCH': '1', 'GIT_ALLOW_PROTOCOL': '', 'GIT_TERMINAL_PROMPT': '0'}
+
+
+def git(repo: Path, *args: str) -> bytes:
     result = subprocess.run(['git', '--no-replace-objects', '-C', str(repo), *args],
-                            capture_output=True,
-                            env={**os.environ, 'GIT_NO_LAZY_FETCH': '1',
-                                 'GIT_ALLOW_PROTOCOL': '',
-                                 'GIT_TERMINAL_PROMPT': '0'})
+                            capture_output=True, env=git_environment())
     if result.returncode:
         raise Invalid(result.stderr.decode('utf-8', errors='replace').strip())
     return result.stdout
+
+
+class ObjectReader:
+    """Local blobs through one `git cat-file --batch`, under the same no-fetch, no-replace rules.
+
+    Each request is answered before the next is written, so neither pipe can fill and block.
+    """
+
+    def __init__(self, repo: Path):
+        self.process = subprocess.Popen(
+            ['git', '--no-replace-objects', '-C', str(repo), 'cat-file', '--batch'],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=git_environment())
+
+    def read(self, oid: str, path: str) -> bytes:
+        self.process.stdin.write(oid.encode('ascii') + b'\n')
+        self.process.stdin.flush()
+        header = self.process.stdout.readline().split()
+        if len(header) != 3 or header[0].decode('ascii', errors='replace') != oid or header[1] != b'blob':
+            raise Invalid(f'Missing local Git object: {path}')
+        size = int(header[2])
+        contents = self.process.stdout.read(size)
+        if len(contents) != size or self.process.stdout.read(1) != b'\n':
+            raise Invalid(f'Incomplete local Git object: {path}')
+        return contents
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.process.stdin.close()
+        self.process.stdout.close()
+        self.process.wait()
 
 
 def knowledge_revision(repo: Path, revision: str, known_at: str) -> str:
@@ -73,32 +114,80 @@ def snapshot(repo: Path, revision: str, destination: Path) -> tuple[str, dict[st
     entries = git(repo, 'ls-tree', '-r', '-l', '-z', '--full-tree', commit,
                   '--', *DATA_ROOTS)
     hashes = {}
-    for entry in entries.split(b'\0'):
-        if not entry:
-            continue
-        metadata, raw_path = entry.split(b'\t', 1)
-        mode, kind, oid, size = metadata.split()
-        path = raw_path.decode('utf-8')
-        if kind != b'blob' or mode not in (b'100644', b'100755'):
-            raise Invalid(f'Only regular data files are accepted: {path}')
-        if not safe_relative(path):
-            raise Invalid(f'Unsafe data path: {path}')
-        if Path(path).name in ('.gitkeep', 'README.md'):
-            continue
-        if not size.isdigit():
-            raise Invalid(f'Missing local Git object: {path}')
-        if int(size) > MAX_FILE_BYTES:
-            raise Invalid(f'File exceeds the 10 MiB contribution limit: {path}')
-        contents = git(repo, 'cat-file', 'blob', oid.decode())
-        target = destination / path
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(contents)
-        hashes[path] = sha256(contents)
+    with ObjectReader(repo) as objects:
+        for entry in entries.split(b'\0'):
+            snapshot_file(entry, objects, destination, hashes)
     return commit, hashes
 
 
-def projection(state: dict[str, dict], multipart_files: dict[str, str] | None = None) -> dict:
-    """Preserve canonical fields and provenance; derive only explicit reverse links."""
+def snapshot_file(entry: bytes, objects: ObjectReader, destination: Path, hashes: dict[str, str]) -> None:
+    """Check one `ls-tree -l` entry, then write its blob into the snapshot and record its hash."""
+    if not entry:
+        return
+    metadata, raw_path = entry.split(b'\t', 1)
+    mode, kind, oid, size = metadata.split()
+    path = raw_path.decode('utf-8')
+    if kind != b'blob' or mode not in (b'100644', b'100755'):
+        raise Invalid(f'Only regular data files are accepted: {path}')
+    if not safe_relative(path):
+        raise Invalid(f'Unsafe data path: {path}')
+    if Path(path).name in ('.gitkeep', 'README.md'):
+        return
+    if not size.isdigit():
+        raise Invalid(f'Missing local Git object: {path}')
+    if int(size) > MAX_FILE_BYTES:
+        raise Invalid(f'File exceeds the 10 MiB contribution limit: {path}')
+    contents = objects.read(oid.decode(), path)
+    target = destination / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(contents)
+    hashes[path] = sha256(contents)
+
+
+def submission_reference(record: dict, input_hash: str) -> dict:
+    """A submission's selection fields and its pinned input hash; readers load the rest from Git."""
+    stub = {key: record[key] for key in SUBMISSION_FIELDS + SELECTION_FIELDS if key in record}
+    stub[PINNED] = {'sha256': input_hash, 'keys': sorted(record)}
+    return stub
+
+
+def pinned_index(state: dict[str, dict], claims: dict[str, dict], reference_pointers=()) -> dict:
+    """Derived reads that need every full submission, worked out once while the build holds them.
+
+    Each named submission JSON pointer is resolved for every run, so a reader selecting runs by an
+    external reference at that pointer needs no submission. Other pointers read the submissions.
+    """
+    from scripts.research_state import pointer
+    from scripts.uncertainty_review import reviewed_claims, supplied_assessments
+
+    def canonical(value):  # As a reader holds a packaged record: its sorted encoding, read back.
+        return json.loads(json_bytes(value))
+
+    provenance = {path: record for path, record in state.items() if family(path) not in CANONICAL_ROOTS}
+    references = {}
+    for path_pointer in reference_pointers:
+        values = references[path_pointer] = {}
+        for path, record in provenance.items():
+            if family(path) != 'submission':
+                continue
+            try:
+                value = pointer(record, path_pointer)
+            except (KeyError, IndexError, ValueError, TypeError):
+                continue
+            if isinstance(value, str):
+                values[record['id']] = value
+    return {'supplied_assessments': supplied_assessments(provenance, canonical(claims), canonical),
+            'reviewed_claims': {cid: sorted(runs) for cid, runs in reviewed_claims(indexes(state)).items()},
+            'references': references}
+
+
+def projection(state: dict[str, dict], multipart_files: dict[str, str] | None = None, *,
+               input_files: dict[str, str] | None = None, reference_pointers=()) -> dict:
+    """Preserve canonical fields and provenance; derive only explicit reverse links.
+
+    With `input_files`, the package is pinned: each submission is kept by reference to its
+    input hash, and readers load it from the pinned revision in their repository.
+    """
     idx = indexes(state)
     records = {group: idx.get(group, {}) for group in CANONICAL_ROOTS}
     reverse = {
@@ -139,19 +228,44 @@ def projection(state: dict[str, dict], multipart_files: dict[str, str] | None = 
         'provenance': {path: record for path, record in state.items()
                        if family(path) not in CANONICAL_ROOTS},
     }
+    if input_files is not None:
+        result['format_version'] = PINNED_FORMAT_VERSION
+        result['pinned'] = pinned_index(state, records['claims'], reference_pointers)
+        result['provenance'] = {path: submission_reference(record, input_files[path])
+                                if family(path) == 'submission' else record
+                                for path, record in result['provenance'].items()}
+        return result
     if multipart_files:
         result['format_version'] = MULTIPART_FORMAT_VERSION
         result['multipart_files'] = multipart_files
     return result
 
 
-def compile_revision(repo: Path, revision: str, *, known_at: str | None = None) -> dict[str, bytes]:
+def compile_revision(repo: Path, revision: str, *, known_at: str | None = None,
+                     provenance: str = 'inline', reference_pointers=()) -> dict[str, bytes]:
     """Return versioned package bytes after the existing closure gate passes.
+
+    `provenance='pinned'` keeps each submission by reference to its pinned input hash instead of
+    inline; the closure gate and every other record are the same. `reference_pointers` names the
+    submission JSON pointers a pinned package resolves for every run at build time.
 
     Validation uses this installed compiler and its schemas, not code in the
     selected revision. The manifest fingerprints both data and validation policy.
     Structural closure does not establish independent semantic approval.
     """
+    if provenance not in ('inline', 'pinned'):
+        raise Invalid('Provenance must be inline or pinned')
+    reference_pointers = tuple(dict.fromkeys(reference_pointers))
+    if reference_pointers and provenance != 'pinned':
+        raise Invalid('Reference pointers are resolved only for a pinned package')
+    for path_pointer in reference_pointers:
+        from scripts.research_state import pointer
+        try:
+            pointer({}, path_pointer)
+        except KeyError:
+            pass
+        except (ValueError, IndexError, TypeError) as error:
+            raise Invalid('Invalid submission reference pointer') from error
     if known_at is not None:
         revision = knowledge_revision(repo, revision, known_at)
     with tempfile.TemporaryDirectory(prefix='resolvent-snapshot-') as temporary:
@@ -161,8 +275,10 @@ def compile_revision(repo: Path, revision: str, *, known_at: str | None = None) 
         counts = validate_state(state, ROOT, require_closure=True)
         multipart_files = {path: (root / path).read_bytes().decode('utf-8')
                            for run, parts in multipart_parts(input_files).items()
-                           for path in (run, *parts)}
-    projected = projection(state, multipart_files)
+                           for path in (run, *parts)} if provenance == 'inline' else None
+    projected = projection(state, multipart_files,
+                           input_files=input_files if provenance == 'pinned' else None,
+                           reference_pointers=reference_pointers)
     format_version = projected['format_version']
     knowledge = json_bytes(projected)
     policy_paths = ['scripts/model.py', 'scripts/model_operations.py', 'scripts/temporal.py', 'scripts/answers.py',
@@ -194,7 +310,8 @@ def compile_revision(repo: Path, revision: str, *, known_at: str | None = None) 
     return {'knowledge.json': knowledge, 'manifest.json': json_bytes(manifest)}
 
 
-def build(repo: Path, revision: str, output: Path, *, known_at: str | None = None) -> dict:
+def build(repo: Path, revision: str, output: Path, *, known_at: str | None = None,
+          provenance: str = 'inline', reference_pointers=()) -> dict:
     """Write a new package directory; refuse canonical or tracked output locations."""
     if output.exists() or output.is_symlink():
         raise Invalid('Build output must be a new directory')
@@ -204,7 +321,8 @@ def build(repo: Path, revision: str, output: Path, *, known_at: str | None = Non
         relative = output.relative_to(repository)
         if not relative.parts or relative.parts[0] != '.resolvent':
             raise Invalid('Build output inside the repository must be under .resolvent/')
-    package = compile_revision(repository, revision, known_at=known_at)
+    package = compile_revision(repository, revision, known_at=known_at, provenance=provenance,
+                               reference_pointers=reference_pointers)
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.knowledge-', dir=output.parent) as temporary:
         staged = Path(temporary) / 'package'
@@ -221,9 +339,14 @@ def main() -> int:
     parser.add_argument('--revision', required=True, help='Local Git commit/ref, resolved once')
     parser.add_argument('--known-at', help='Select first-parent revision by recorded Git committer timestamp')
     parser.add_argument('--output', type=Path, required=True, help='New directory under .resolvent/ or outside the repository')
+    parser.add_argument('--provenance', choices=('inline', 'pinned'), default='inline',
+                        help='pinned: keep submissions by reference for readers that hold this repository')
+    parser.add_argument('--reference-pointer', action='append', default=[], dest='reference_pointers',
+                        help='Pinned only: a submission JSON pointer to resolve for every run (repeatable)')
     args = parser.parse_args()
     try:
-        manifest = build(args.repo, args.revision, args.output, known_at=args.known_at)
+        manifest = build(args.repo, args.revision, args.output, known_at=args.known_at,
+                         provenance=args.provenance, reference_pointers=args.reference_pointers)
     except (Invalid, OSError, ValueError, TypeError, KeyError) as exc:
         parser.exit(1, f'FAIL: {exc}\n')
     print(json.dumps({'source_revision': manifest['source_revision'],

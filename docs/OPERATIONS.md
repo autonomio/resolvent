@@ -113,6 +113,29 @@ the output directory. It never writes canonical records or updates an existing
 package. The Python API is `scripts.build_knowledge.compile_revision(repo, revision)`
 for package bytes, or `build(repo, revision, output)` for the same files on disk.
 
+A local reader that keeps the repository can build a **pinned** package instead:
+
+```sh
+python scripts/build_knowledge.py --revision <full-commit-sha> --output .resolvent/pinned \
+  --provenance pinned [--reference-pointer /method_metadata/external/question]
+```
+
+It runs the same closure gate and holds the same records, reverse links, closures
+and maintenance records. Each submission is kept by reference to its pinned input
+hash, with only the fields readers select runs by. Format **1.3** has no
+`multipart_files`, and its `pinned` object carries the supplied assessments and
+reviewed-claim runs that need full submissions. For each named
+`--reference-pointer`, it also records the value every run holds there, so a
+research-state export selecting by that pointer reads no submission to choose
+runs. A reader opens a pinned package only with its pinned manifest digest
+(`--manifest-sha256`). The digest and the artifact hash bind the bytes to the
+build that ran the gate, so loading does not repeat that validation. A query that
+needs a full submission reads it from the pinned revision in `--source-repo` (or
+the research-state `--source-repo`), checks it against its recorded input hash,
+and reassembles multipart parts as the compiler does. Query results are the same
+as from the inline package of the same revision. The inline package remains the
+default and the self-contained offline form.
+
 Packages consist of two UTF-8 JSON files with sorted object keys, two-space
 indentation and a final newline. The compiler emits format/schema **1.0** for
 revisions with single-file inputs and **1.2** for revisions that include
