@@ -195,6 +195,30 @@ class PinnedPackageTests(unittest.TestCase):
                                 capture_output=True, check=True, cwd=ROOT)
         self.assertEqual(outcome(lambda: json.loads(result.stdout), digests), outcome(lambda: inline, digests))
 
+    def test_the_command_line_keeps_a_callers_knowledge_constructor(self):
+        # A downstream wrapper may replace Knowledge with a subclass of the original signature.
+        packages = self.packages(admitted(proposal()))
+        wrapper = '\n'.join([
+            'import sys',
+            'from scripts import query_knowledge as query',
+            'class Wrapped(query.Knowledge):',
+            '    def __init__(self, package, manifest_sha256=None):',
+            '        super().__init__(package, manifest_sha256)',
+            'query.Knowledge = Wrapped',
+            'sys.argv[0] = "scripts/query_knowledge.py"',
+            'raise SystemExit(query.main())',
+        ])
+        for package, pin in ((packages.pinned_dir, packages.pin), (packages.inline_dir, None)):
+            args = ['--package', str(package), *(['--manifest-sha256', pin] if pin else []), 'research-state',
+                    'external-question-9', '--repository', 'example/world', '--reference-pointer', POINTER,
+                    '--source-repo', str(packages.repo), '--complete']
+            result = subprocess.run([sys.executable, '-c', wrapper, *args], capture_output=True, cwd=ROOT)
+            self.assertEqual(result.returncode, 0, result.stderr.decode())
+            expected = packages.inline.research_state('external-question-9', repository='example/world',
+                reference_pointer=POINTER, source_repo=packages.repo, complete=True)
+            self.assertEqual(outcome(lambda: json.loads(result.stdout), packages.digests),
+                             outcome(lambda: expected, packages.digests))
+
     def test_a_pinned_package_is_read_only_with_its_pin(self):
         packages = self.packages(admitted(proposal()))
         with self.assertRaisesRegex(Invalid, 'pinned manifest digest'):
