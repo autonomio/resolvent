@@ -43,6 +43,19 @@ def page(items: list, limit: int, offset: int = 0) -> dict:
             'offset': offset, 'next_offset': offset + limit if offset + limit < len(items) else None}
 
 
+def claim_assessment(members, claims, current, supplied, limit, offset):
+    ratings = [{'claim_id': cid, 'uncertainty': claims[cid]['uncertainty'],
+                'assessment': current.get(cid)} for cid in members]
+    for cid in members:
+        if cid not in current:
+            ratings.extend({'claim_id': cid, 'uncertainty': item['uncertainty'], 'assessment': item['id']}
+                           for item in supplied[cid] if item['uncertainty'] != claims[cid]['uncertainty'])
+    values = {item['uncertainty'] for item in ratings}
+    return {'status': 'agreed' if len(values) == 1 else 'disputed',
+            'uncertainty': next(iter(values)) if len(values) == 1 else None,
+            'members': page(ratings, limit, offset)}
+
+
 def tokens(text: str) -> list[str]:
     return re.findall(r'\w+', text.casefold())
 
@@ -140,6 +153,7 @@ class Knowledge:
 
     def finish(self, state: dict, supplied: dict) -> None:
         self.state = state
+        self.record_counts = {kind: len(records) for kind, records in self.records.items()}
         self.model_sha256 = model_digest(state)
         self.operations = operation_records(state)
         self.groups = equivalence_groups(state, ops=self.operations)
@@ -239,14 +253,21 @@ class Knowledge:
             self.documents[cid] = {record_id: Counter(tokens(text)) for record_id, text in texts.items()}
 
     def source_ancestors(self, source_ids) -> set[str]:
-        result, pending = set(source_ids), list(source_ids)
-        while pending:
-            source = self.records['sources'][pending.pop()]
-            for parent in source.get('ancestry', {}).get('parent_source_ids', []):
-                if parent not in result:
-                    result.add(parent)
-                    pending.append(parent)
-        return result
+        from scripts.model_context import source_ancestors
+        return source_ancestors(self.by_id, source_ids)
+
+    def reverse_links(self, kind, identity):
+        return self.knowledge['reverse_links'][kind][identity]
+
+    def research_scope(self):
+        from scripts.research_state import FullResearchScope
+        return FullResearchScope(self)
+
+    def input_sha256(self, path):
+        return self.input_hashes[path]
+
+    def assessment(self, identity):
+        return self.view(identity, 0, 100, 0)['current_assessment']
 
     def envelope(self, operation: str, **result) -> dict:
         return {'format_version': '1.1', 'build': dict(self.build), 'model_sha256':self.model_sha256,
@@ -320,17 +341,9 @@ class Knowledge:
             states={self.by_id[cid][1]['state'] for cid in members}
             result['equivalence_group']['states']=sorted(states)
         if group == 'claims':
-            ratings = [{'claim_id':cid, 'uncertainty':self.records['claims'][cid]['uncertainty'],
-                        'assessment':self.current_assessments.get(cid)} for cid in members]
-            for cid in members:
-                if cid not in self.current_assessments:
-                    ratings.extend({'claim_id':cid,'uncertainty':item['uncertainty'],'assessment':item['id']}
-                        for item in self.supplied_assessments[cid]
-                        if item['uncertainty'] != self.records['claims'][cid]['uncertainty'])
-            values = {item['uncertainty'] for item in ratings}
-            result['current_assessment'] = {'status':'agreed' if len(values)==1 else 'disputed',
-                    'uncertainty':next(iter(values)) if len(values)==1 else None,
-                    'members':page(ratings,related_limit,related_offset)}
+            result['current_assessment'] = claim_assessment(
+                members, self.records['claims'], self.current_assessments, self.supplied_assessments,
+                related_limit, related_offset)
         if level == 0:
             return result
         ids, provenance = self.relevant(record_id)
@@ -614,6 +627,7 @@ def main() -> int:
     research.add_argument('--repository', required=True)
     research.add_argument('--reference-pointer', help='Persisted submission JSON pointer for an external question reference')
     research.add_argument('--source-repo', type=Path, help='Local repository containing the pinned original producer JSON objects')
+    research.add_argument('--research-index-sha256', help='Use the validated build’s scoped research index digest')
     research.add_argument('--complete', action='store_true', help='Explicit full portable object instead of bounded JSON text pages')
     research.add_argument('--offset', type=int, default=0)
     research.add_argument('--max-bytes', type=int, default=32768)
@@ -658,7 +672,13 @@ def main() -> int:
     command = args.pop('command').replace('-', '_')
     try:
         source = args.pop('package_source_repo') or args.get('source_repo')
-        knowledge = Knowledge(args.pop('package'), args.pop('manifest_sha256'))
+        package, manifest_pin = args.pop('package'), args.pop('manifest_sha256')
+        index_pin = args.pop('research_index_sha256', None)
+        if index_pin is None:
+            knowledge = Knowledge(package, manifest_pin)
+        else:
+            from scripts.research_index import ScopedResearch
+            knowledge = ScopedResearch(package, manifest_pin, index_pin)
         if source is not None:
             # Set after construction: a caller's Knowledge subclass keeps its existing constructor.
             knowledge.source_repo = Path(source)

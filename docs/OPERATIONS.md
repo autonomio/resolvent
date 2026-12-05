@@ -695,6 +695,30 @@ python scripts/query_knowledge.py --package .resolvent/knowledge research-state 
 python scripts/query_knowledge.py --package .resolvent/knowledge research-state external-question-9 --repository owner/world --reference-pointer /method_metadata/external/question --source-repo . --complete > .resolvent/research-state.json
 ```
 
+For repeated exports, build the optional research index with a pinned package.
+Index each supported external pointer at build time. Canonical question IDs
+also work without a pointer. The build returns both SHA-256 pins in its JSON
+result. Keep that pair after validating the frozen build.
+
+```sh
+python scripts/build_knowledge.py --revision "$REVISION" --output .resolvent/knowledge \
+  --provenance pinned --reference-pointer /method_metadata/external/question --research-index
+python scripts/query_knowledge.py --package .resolvent/knowledge --manifest-sha256 "$MANIFEST_SHA256" \
+  research-state external-question-9 --research-index-sha256 "$RESEARCH_INDEX_SHA256" \
+  --repository owner/world --reference-pointer /method_metadata/external/question --source-repo . --complete
+```
+
+The validated manifest records the index header and the header records the
+manifest's exact digest. To recover the scoped pin from a validated package,
+check that `research-index.json` agrees with the manifest's `research_index`
+object plus its `manifest_sha256` field, then hash the header's bytes. A scoped
+read checks both pins, authenticates the index ranges it reads, and checks
+selected producer files against the frozen input hashes. It opens neither
+`knowledge.json` nor the full `manifest.json`. A pointer absent from the index
+is an error. Rebuild the package to index it. An indexed pointer with no
+matching submission still reports no match. The existing export format,
+complete export and paging options are the same.
+
 For an external question without a Q record, supply the JSON pointer to its
 existing reference in preserved RUN submissions. Matching is exact and includes
 all matching submissions at the pinned revision. The pointer is a local field

@@ -70,12 +70,19 @@ def candidates(knowledge, text='', *, kind='claims', offset=0, limit=20, max_byt
                         ranking='keyword_relevance_only', offset=offset, limit=limit, max_bytes=max_bytes)
 
 
-def context(knowledge, record_id, *, purpose='comparison', offset=0, limit=20, max_bytes=MAX_BYTES):
-    if record_id not in knowledge.by_id:
-        raise Invalid('Unknown context record')
-    if purpose not in ('comparison', 'linkage', 'reassessment'):
-        raise Invalid('Unknown context purpose')
-    kind, record = knowledge.by_id[record_id]
+def source_ancestors(by_id, source_ids):
+    result, pending = set(source_ids), list(source_ids)
+    while pending:
+        _, source = by_id[pending.pop()]
+        for parent in source.get('ancestry', {}).get('parent_source_ids', []):
+            if parent not in result:
+                result.add(parent)
+                pending.append(parent)
+    return result
+
+
+def context_record_ids(knowledge, record_id):
+    """The canonical members of a single structural context, without display cards or paging."""
     ids = {record_id}
     members = knowledge.groups[record_id]
     ids.update(members)
@@ -84,10 +91,10 @@ def context(knowledge, record_id, *, purpose='comparison', offset=0, limit=20, m
         member_kind, item = knowledge.by_id[member]
         if member_kind == 'claims':
             ids.update(item['evidence_ids'])
-            reverse = knowledge.knowledge['reverse_links']['claims'][member]
+            reverse = knowledge.reverse_links('claims', member)
             ids.update(reverse['incoming_connector_ids'] + reverse['outgoing_connector_ids'] + reverse['question_ids'])
         elif member_kind == 'sources':
-            ids.update(knowledge.knowledge['reverse_links']['sources'][member]['evidence_ids'])
+            ids.update(knowledge.reverse_links('sources', member)['evidence_ids'])
         elif member_kind == 'evidence':
             ids.update(item['source_ids'] + item['premise_claim_ids'] + item['claim_ids'])
         elif member_kind == 'questions':
@@ -101,6 +108,16 @@ def context(knowledge, record_id, *, purpose='comparison', offset=0, limit=20, m
             ids.update(item['premise_claim_ids'])
         elif item_kind == 'graph':
             ids.update([item['from'],item['to']] + item['evidence_ids'])
+    return ids
+
+
+def context(knowledge, record_id, *, purpose='comparison', offset=0, limit=20, max_bytes=MAX_BYTES):
+    if record_id not in knowledge.by_id:
+        raise Invalid('Unknown context record')
+    if purpose not in ('comparison', 'linkage', 'reassessment'):
+        raise Invalid('Unknown context purpose')
+    ids = context_record_ids(knowledge, record_id)
+    members = knowledge.groups[record_id]
     items = [card(*knowledge.by_id[v]) for v in sorted(ids, key=lambda v:(v!=record_id,v))]
     # Assessment and comparison bodies are individually expandable through passage().
     for ref, op in sorted(knowledge.operations.items()):
