@@ -311,11 +311,11 @@ def compile_revision(repo: Path, revision: str, *, known_at: str | None = None,
     }
     artifacts = {'knowledge.json': knowledge}
     if research_index:
-        from scripts.research_index import ARTIFACT, HEADER, compile_index
+        from scripts.research_index import ARTIFACT, HEADER, compile_index, header_bytes
         header, data = compile_index(projected, manifest)
         manifest['research_index'] = header
         artifacts[ARTIFACT] = data
-        artifacts[HEADER] = json_bytes(dict(header, manifest_sha256=sha256(json_bytes(manifest))))
+        artifacts[HEADER] = header_bytes(manifest)
     return {**artifacts, 'manifest.json': json_bytes(manifest)}
 
 
@@ -365,8 +365,8 @@ def main() -> int:
               'input_tree_sha256': manifest['input_tree_sha256'],
               'manifest_sha256': sha256(json_bytes(manifest))}
     if args.research_index:
-        from scripts.research_index import HEADER
-        result['research_index_sha256'] = sha256((args.output / HEADER).read_bytes())
+        from scripts.research_index import header_bytes
+        result['research_index_sha256'] = sha256(header_bytes(manifest))
     print(json.dumps(result, indent=2))
     return 0
 

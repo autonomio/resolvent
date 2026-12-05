@@ -8,6 +8,7 @@ from pathlib import Path
 
 from scripts.build_knowledge import json_bytes, sha256
 from scripts.model import CANONICAL_ROOTS, Invalid, family
+from scripts.model_context import claim_graph_links, source_ancestors
 from scripts.model_operations import current_assessments, equivalence_groups, model_digest, operation_records
 from scripts.multipart import multipart_parts
 from scripts.query_knowledge import claim_assessment, read_json
@@ -45,6 +46,10 @@ class IndexWriter:
             children[address[depth]][address] = location
         return self.write({'children': {prefix: self.tree(members, depth + 1)
                                         for prefix, members in children.items()}})
+
+
+def header_bytes(manifest):
+    return json_bytes(dict(manifest['research_index'], manifest_sha256=sha256(json_bytes(manifest))))
 
 
 def compile_index(projected, manifest):
@@ -90,11 +95,13 @@ def compile_index(projected, manifest):
         writer.put(sorted(locations), 'run', rid)
     for kind, members in records.items():
         for identity, record in members.items():
-            writer.put({'kind': kind, 'record': record, 'group': groups[identity],
-                        'reverse': projected['reverse_links'].get(kind, {}).get(identity),
-                        'provenance': sorted(related[identity]),
-                        'assessment': assessment(groups[identity][0]) if kind == 'claims' else None},
-                       'record', identity)
+            reverse = projected['reverse_links'].get(kind, {}).get(identity)
+            row = {'kind': kind, 'record': record, 'group': groups[identity],
+                   'reverse': reverse, 'provenance': sorted(related[identity])}
+            if kind == 'claims':
+                row['assessment'] = assessment(groups[identity][0])
+                row['graph'] = list(claim_graph_links(reverse, records['graph']))
+            writer.put(row, 'record', identity)
     pointers = projected['pinned']['references']
     for pointer, by_id in pointers.items():
         references = defaultdict(list)
@@ -139,24 +146,33 @@ class ScopedResearch:
         if not (manifest_sha256 and re.fullmatch(r'[0-9a-f]{64}', manifest_sha256)):
             raise Invalid('Scoped research-state needs the validated package manifest digest')
         self.header = read_header(package, index_sha256, manifest_sha256)
-        self.build = dict(self.header['build'], manifest_sha256=manifest_sha256)
-        self.model_sha256 = self.header['model_sha256']
-        self.record_counts = self.header['counts']
         self.package = package
-        self.pinned = True
         self.source_repo = None
-        self.rows = {}
-        self.ranges = {}
-        self.by_id = IndexedRows(self.by_identity)
-        self.groups = IndexedRows(lambda identity: self.record(identity)['group'])
 
     def research_state(self, reference, **options):
         from scripts.research_state import research_state
         path = self.package / ARTIFACT
         if path.is_symlink() or not path.is_file():
             raise Invalid('Research index data must be a regular file')
-        with path.open('rb') as self.data:
-            return research_state(self, reference, **options)
+        with path.open('rb') as data:
+            return research_state(ResearchReader(self.header, data, self.source_repo), reference, **options)
+
+
+class ResearchReader:
+    """A query owns its file handle and decoded ranges."""
+
+    def __init__(self, header, data, source_repo):
+        self.header = header
+        self.data = data
+        self.source_repo = source_repo
+        self.build = dict(header['build'], manifest_sha256=header['manifest_sha256'])
+        self.model_sha256 = header['model_sha256']
+        self.record_counts = header['counts']
+        self.pinned = True
+        self.rows = {}
+        self.ranges = {}
+        self.by_id = IndexedRows(self.by_identity)
+        self.groups = IndexedRows(lambda identity: self.record(identity)['group'])
 
     def read(self, location):
         location = tuple(location)
@@ -196,8 +212,10 @@ class ScopedResearch:
     def reverse_links(self, kind, identity):
         return self.record(identity)['reverse']
 
+    def research_links(self, identity):
+        return self.record(identity)['graph']
+
     def source_ancestors(self, source_ids):
-        from scripts.model_context import source_ancestors
         return source_ancestors(self.by_id, source_ids)
 
     def research_scope(self):

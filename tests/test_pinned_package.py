@@ -1,4 +1,5 @@
 """Synthetic worlds only: a pinned package reads exactly what an inline package reads."""
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from pathlib import Path
@@ -6,14 +7,16 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from threading import Barrier
 import unittest
 from unittest import mock
 
 from scripts.build_knowledge import PINNED, PINNED_FORMAT_VERSION, compile_revision, git, json_bytes
-from scripts import world_control
+from scripts import build_knowledge, world_control
 from scripts.model import MAX_FILE_BYTES, Invalid
 from scripts.query_knowledge import Knowledge
-from scripts.research_index import ARTIFACT, HEADER, ScopedResearch
+from scripts.research_index import ARTIFACT, HEADER, ResearchReader, ScopedResearch
+from test_knowledge import linked_state
 from test_model import ROOT, admitted, decisions, state_for, write_state
 from test_model_operations import comparison, fixture, ids, maintain
 from test_research_state import proposal, research
@@ -145,12 +148,13 @@ class PinnedPackageTests(unittest.TestCase):
         with mock.patch.object(Path, 'open', scoped_open), mock.patch(
                 'scripts.research_state.git', wraps=git) as git_read:
             scoped = ScopedResearch(packages.pinned_dir, packages.pin, index_pin)
-            with mock.patch.object(scoped, 'row', wraps=scoped.row) as lookup:
+            read = ResearchReader.row
+            with mock.patch.object(ResearchReader, 'row', autospec=True, side_effect=read) as lookup:
                 self.assertEqual(scoped.research_state(reference, **options, complete=True), complete)
                 self.assertEqual(scoped.research_state(reference, **options, max_bytes=4096), page)
                 with self.assertRaisesRegex(Invalid, 'No preserved submission matches'):
                     scoped.research_state('missing', **options, complete=True)
-        visited = {call.args for call in lookup.call_args_list}
+        visited = {call.args[1:] for call in lookup.call_args_list}
         self.assertTrue(visited.isdisjoint({('run', unrelated['id'])} |
                         {('record', item['id']) for item in unrelated_state.values()} |
                         {('provenance', path) for path in unrelated_state}))
@@ -168,6 +172,64 @@ class PinnedPackageTests(unittest.TestCase):
             options = dict(repository='example/world', source_repo=packages.repo, complete=True)
             self.assertEqual(scoped.research_state(question, **options),
                              packages.pinned.research_state(question, **options))
+
+    def test_scoped_research_skips_payloads_for_excluded_graph_edges_and_endpoints(self):
+        state = linked_state()
+        question, = ids(state, 'questions')
+        included, excluded = ids(state, 'claims')
+        state[f'questions/{question}.yaml']['claim_ids'] = [included]
+        packages = self.packages(state, scoped=True)
+        index_pin = hashlib.sha256((packages.pinned_dir / HEADER).read_bytes()).hexdigest()
+        scoped = ScopedResearch(packages.pinned_dir, packages.pin, index_pin)
+        excluded_rows = {('record', identity) for identity in (excluded, *ids(state, 'graph'))}
+        read = ResearchReader.row
+
+        def guard(reader, *parts):
+            self.assertNotIn(parts, excluded_rows, 'An excluded connector or endpoint was opened')
+            return read(reader, *parts)
+
+        options = dict(repository='example/world', source_repo=packages.repo, complete=True)
+        expected = packages.pinned.research_state(question, **options)
+        with mock.patch.object(ResearchReader, 'row', guard):
+            self.assertEqual(scoped.research_state(question, **options), expected)
+
+    def test_concurrent_scoped_exports_use_independent_handles_and_caches(self):
+        preferred, alternate = proposal('4'), proposal('5')
+        alternate['method_metadata']['external']['question'] = 'another-question'
+        packages = self.packages(admitted(preferred) | admitted(alternate), scoped=True)
+        index_pin = hashlib.sha256((packages.pinned_dir / HEADER).read_bytes()).hexdigest()
+        scoped = ScopedResearch(packages.pinned_dir, packages.pin, index_pin)
+        options = dict(repository='example/world', reference_pointer=POINTER, source_repo=packages.repo, complete=True)
+        references = [p['method_metadata']['external']['question'] for p in (preferred, alternate)]
+        expected = [packages.pinned.research_state(reference, **options) for reference in references]
+        read = ResearchReader.read
+        first_reads = Barrier(2)
+
+        def overlap(reader, location):
+            if not reader.ranges:
+                first_reads.wait(timeout=10)
+            return read(reader, location)
+
+        with mock.patch.object(ResearchReader, 'read', overlap), ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(list(pool.map(lambda ref: scoped.research_state(ref, **options), references)), expected)
+
+    def test_build_reports_the_compiled_header_digest_after_installing_the_package(self):
+        packages = self.packages(admitted(proposal()), scoped=True)
+        expected = hashlib.sha256((packages.pinned_dir / HEADER).read_bytes()).hexdigest()
+        output = packages.pinned_dir.parent / 'reported'
+        build = build_knowledge.build
+
+        def replace_header(*args, **kwargs):
+            result = build(*args, **kwargs)
+            (output / HEADER).write_bytes(b'Replaced after publication')
+            return result
+
+        with mock.patch.object(build_knowledge, 'build', replace_header):
+            code, reply, error = invoke(build_knowledge.main, '--repo', packages.repo, '--revision', 'HEAD',
+                                        '--output', output, '--provenance', 'pinned', '--reference-pointer',
+                                        POINTER, '--research-index')
+        self.assertEqual(code, 0, error)
+        self.assertEqual(json.loads(reply)['research_index_sha256'], expected)
 
     def test_scoped_research_rejects_mismatched_pin_and_damaged_index(self):
         packages = self.packages(admitted(proposal()), scoped=True)
