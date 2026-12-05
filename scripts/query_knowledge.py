@@ -259,6 +259,10 @@ class Knowledge:
     def reverse_links(self, kind, identity):
         return self.knowledge['reverse_links'][kind][identity]
 
+    def research_links(self, identity):
+        from scripts.model_context import claim_graph_links
+        return claim_graph_links(self.reverse_links('claims', identity), self.records['graph'])
+
     def research_scope(self):
         from scripts.research_state import FullResearchScope
         return FullResearchScope(self)
