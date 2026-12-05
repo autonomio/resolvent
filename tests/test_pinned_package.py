@@ -9,10 +9,11 @@ import tempfile
 import unittest
 from unittest import mock
 
-from scripts.build_knowledge import PINNED, PINNED_FORMAT_VERSION, compile_revision, json_bytes
+from scripts.build_knowledge import PINNED, PINNED_FORMAT_VERSION, compile_revision, git, json_bytes
 from scripts import world_control
 from scripts.model import MAX_FILE_BYTES, Invalid
 from scripts.query_knowledge import Knowledge
+from scripts.research_index import ARTIFACT, HEADER, ScopedResearch
 from test_model import ROOT, admitted, decisions, state_for, write_state
 from test_model_operations import comparison, fixture, ids, maintain
 from test_research_state import proposal, research
@@ -33,7 +34,7 @@ def portal(token='3'):
 class Packages:
     """One commit, compiled inline and pinned, read back as a reader holds each."""
 
-    def __init__(self, state, pointers=(POINTER,), *, world=None):
+    def __init__(self, state, pointers=(POINTER,), *, world=None, scoped=False):
         self.temp = tempfile.TemporaryDirectory()
         root = Path(self.temp.name)
         self.repo = root / 'repo'
@@ -48,7 +49,7 @@ class Packages:
                         '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'Synthetic state'], check=True)
         self.inline_dir, self.pinned_dir = root / 'inline', root / 'pinned'
         for directory, options in ((self.inline_dir, {}),
-                                   (self.pinned_dir, {'provenance': 'pinned', 'reference_pointers': pointers})):
+                                   (self.pinned_dir, {'provenance': 'pinned', 'reference_pointers': pointers, 'research_index': scoped})):
             directory.mkdir()
             for name, data in compile_revision(self.repo, 'HEAD', **options).items():
                 (directory / name).write_bytes(data)
@@ -112,6 +113,75 @@ class PinnedPackageTests(unittest.TestCase):
                 self.same(packages, lambda k: k.research_state(
                     reference, repository='example/world', reference_pointer=pointer,
                     source_repo=source_repo, max_bytes=4096))
+
+    def test_scoped_research_reads_only_linked_state_at_the_frozen_revision(self):
+        selected, unrelated = proposal('4'), proposal('5')
+        unrelated['method_metadata']['external']['question'] = 'another-question'
+        unrelated_state = admitted(unrelated)
+        state = admitted(selected) | unrelated_state
+        packages = self.packages(state, scoped=True)
+        index_pin = hashlib.sha256((packages.pinned_dir / HEADER).read_bytes()).hexdigest()
+        options = dict(repository='example/world', reference_pointer=POINTER, source_repo=packages.repo)
+        reference = selected['method_metadata']['external']['question']
+        complete = packages.pinned.research_state(reference, **options, complete=True)
+        page = packages.pinned.research_state(reference, **options, max_bytes=4096)
+        self.assertEqual(complete['selection']['matched_submission_ids'], [selected['id']])
+
+        frozen = complete['build']['source_revision']
+        # The checked-out branch advances and no longer contains the original selected bytes.
+        subprocess.run(['git', '-C', str(packages.repo), '-c', 'user.name=Synthetic fixture',
+                        '-c', 'user.email=fixture@example.invalid', 'rm', '-q',
+                        f"input-artefacts/{selected['id']}.json"], check=True)
+        subprocess.run(['git', '-C', str(packages.repo), '-c', 'user.name=Synthetic fixture',
+                        '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'Advance after build'],
+                       check=True)
+        open_path = Path.open
+
+        def scoped_open(path, *args, **kwargs):
+            if path.name in ('knowledge.json', 'manifest.json'):
+                self.fail(f'Scoped read opened a whole-package artifact: {path.name}')
+            return open_path(path, *args, **kwargs)
+
+        with mock.patch.object(Path, 'open', scoped_open), mock.patch(
+                'scripts.research_state.git', wraps=git) as git_read:
+            scoped = ScopedResearch(packages.pinned_dir, packages.pin, index_pin)
+            with mock.patch.object(scoped, 'row', wraps=scoped.row) as lookup:
+                self.assertEqual(scoped.research_state(reference, **options, complete=True), complete)
+                self.assertEqual(scoped.research_state(reference, **options, max_bytes=4096), page)
+                with self.assertRaisesRegex(Invalid, 'No preserved submission matches'):
+                    scoped.research_state('missing', **options, complete=True)
+        visited = {call.args for call in lookup.call_args_list}
+        self.assertTrue(visited.isdisjoint({('run', unrelated['id'])} |
+                        {('record', item['id']) for item in unrelated_state.values()} |
+                        {('provenance', path) for path in unrelated_state}))
+        self.assertTrue(git_read.call_args_list)
+        self.assertEqual({call.args[-1] for call in git_read.call_args_list},
+                         {f"{frozen}:input-artefacts/{selected['id']}.json"})
+
+    def test_scoped_canonical_question_preserves_linked_maintenance(self):
+        state = fixture()
+        state, _, _ = maintain(state, [comparison(ids(state, 'claims'))])
+        packages = self.packages(state, scoped=True)
+        index_pin = hashlib.sha256((packages.pinned_dir / HEADER).read_bytes()).hexdigest()
+        scoped = ScopedResearch(packages.pinned_dir, packages.pin, index_pin)
+        for question in ids(state, 'questions'):
+            options = dict(repository='example/world', source_repo=packages.repo, complete=True)
+            self.assertEqual(scoped.research_state(question, **options),
+                             packages.pinned.research_state(question, **options))
+
+    def test_scoped_research_rejects_mismatched_pin_and_damaged_index(self):
+        packages = self.packages(admitted(proposal()), scoped=True)
+        index_pin = hashlib.sha256((packages.pinned_dir / HEADER).read_bytes()).hexdigest()
+        with self.assertRaisesRegex(Invalid, 'does not belong to the pinned manifest'):
+            ScopedResearch(packages.pinned_dir, '0' * 64, index_pin)
+        index = packages.pinned_dir / ARTIFACT
+        content = bytearray(index.read_bytes())
+        content[-2] ^= 1
+        index.write_bytes(content)
+        scoped = ScopedResearch(packages.pinned_dir, packages.pin, index_pin)
+        with self.assertRaisesRegex(Invalid, 'data integrity check failed'):
+            scoped.research_state('external-question-9', repository='example/world',
+                                  reference_pointer=POINTER, source_repo=packages.repo, complete=True)
 
     def test_pinned_submissions_are_kept_by_their_input_hash(self):
         p = proposal()

@@ -242,7 +242,7 @@ def projection(state: dict[str, dict], multipart_files: dict[str, str] | None = 
 
 
 def compile_revision(repo: Path, revision: str, *, known_at: str | None = None,
-                     provenance: str = 'inline', reference_pointers=()) -> dict[str, bytes]:
+                     provenance: str = 'inline', reference_pointers=(), research_index=False) -> dict[str, bytes]:
     """Return versioned package bytes after the existing closure gate passes.
 
     `provenance='pinned'` keeps each submission by reference to its pinned input hash instead of
@@ -253,6 +253,8 @@ def compile_revision(repo: Path, revision: str, *, known_at: str | None = None,
     selected revision. The manifest fingerprints both data and validation policy.
     Structural closure does not establish independent semantic approval.
     """
+    if research_index and provenance != 'pinned':
+        raise Invalid('The research index needs a pinned package')
     if provenance not in ('inline', 'pinned'):
         raise Invalid('Provenance must be inline or pinned')
     reference_pointers = tuple(dict.fromkeys(reference_pointers))
@@ -307,11 +309,18 @@ def compile_revision(repo: Path, revision: str, *, known_at: str | None = None,
         'artifacts': {'knowledge.json': {'sha256': sha256(knowledge),
                                          'bytes': len(knowledge)}},
     }
-    return {'knowledge.json': knowledge, 'manifest.json': json_bytes(manifest)}
+    artifacts = {'knowledge.json': knowledge}
+    if research_index:
+        from scripts.research_index import ARTIFACT, HEADER, compile_index
+        header, data = compile_index(projected, manifest)
+        manifest['research_index'] = header
+        artifacts[ARTIFACT] = data
+        artifacts[HEADER] = json_bytes(dict(header, manifest_sha256=sha256(json_bytes(manifest))))
+    return {**artifacts, 'manifest.json': json_bytes(manifest)}
 
 
 def build(repo: Path, revision: str, output: Path, *, known_at: str | None = None,
-          provenance: str = 'inline', reference_pointers=()) -> dict:
+          provenance: str = 'inline', reference_pointers=(), research_index=False) -> dict:
     """Write a new package directory; refuse canonical or tracked output locations."""
     if output.exists() or output.is_symlink():
         raise Invalid('Build output must be a new directory')
@@ -322,7 +331,7 @@ def build(repo: Path, revision: str, output: Path, *, known_at: str | None = Non
         if not relative.parts or relative.parts[0] != '.resolvent':
             raise Invalid('Build output inside the repository must be under .resolvent/')
     package = compile_revision(repository, revision, known_at=known_at, provenance=provenance,
-                               reference_pointers=reference_pointers)
+                               reference_pointers=reference_pointers, research_index=research_index)
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.knowledge-', dir=output.parent) as temporary:
         staged = Path(temporary) / 'package'
@@ -343,15 +352,22 @@ def main() -> int:
                         help='pinned: keep submissions by reference for readers that hold this repository')
     parser.add_argument('--reference-pointer', action='append', default=[], dest='reference_pointers',
                         help='Pinned only: a submission JSON pointer to resolve for every run (repeatable)')
+    parser.add_argument('--research-index', action='store_true',
+                        help='Pinned only: build an authenticated index for scoped research-state reads')
     args = parser.parse_args()
     try:
         manifest = build(args.repo, args.revision, args.output, known_at=args.known_at,
-                         provenance=args.provenance, reference_pointers=args.reference_pointers)
+                         provenance=args.provenance, reference_pointers=args.reference_pointers,
+                         research_index=args.research_index)
     except (Invalid, OSError, ValueError, TypeError, KeyError) as exc:
         parser.exit(1, f'FAIL: {exc}\n')
-    print(json.dumps({'source_revision': manifest['source_revision'],
-                      'input_tree_sha256': manifest['input_tree_sha256'],
-                      'manifest_sha256': sha256(json_bytes(manifest))}, indent=2))
+    result = {'source_revision': manifest['source_revision'],
+              'input_tree_sha256': manifest['input_tree_sha256'],
+              'manifest_sha256': sha256(json_bytes(manifest))}
+    if args.research_index:
+        from scripts.research_index import HEADER
+        result['research_index_sha256'] = sha256((args.output / HEADER).read_bytes())
+    print(json.dumps(result, indent=2))
     return 0
 
 
