@@ -81,6 +81,13 @@ def source_ancestors(by_id, source_ids):
     return result
 
 
+def claim_graph_links(reverse, connectors):
+    """Connector identities and endpoints for a claim's incoming and outgoing links."""
+    for identity in reverse['incoming_connector_ids'] + reverse['outgoing_connector_ids']:
+        record = connectors[identity]
+        yield identity, record['from'], record['to']
+
+
 def context_record_ids(knowledge, record_id):
     """The canonical members of a single structural context, without display cards or paging."""
     ids = {record_id}

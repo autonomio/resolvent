@@ -299,10 +299,9 @@ def export_state(knowledge, reference, *, repository, reference_pointer=None, so
     selected.difference_update(identity for identity in list(selected)
         if knowledge.by_id[identity][0] == 'graph' and not
         {knowledge.by_id[identity][1]['from'], knowledge.by_id[identity][1]['to']} <= seed_claims)
-    for cid in sorted(seed_claims):
-        for identity in context_record_ids(knowledge, cid):
-            kind, record = knowledge.by_id[identity]
-            if kind == 'graph' and {record['from'], record['to']} <= seed_claims:
+    for member in {member for cid in seed_claims for member in knowledge.groups[cid]}:
+        for identity, predecessor, successor in knowledge.research_links(member):
+            if predecessor in seed_claims and successor in seed_claims:
                 selected.add(identity)
     # Retain complete support/premise chains for the selected neighbourhood.
     pending = list(selected)
