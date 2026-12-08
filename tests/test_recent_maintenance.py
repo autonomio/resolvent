@@ -344,6 +344,186 @@ class RecentTests(unittest.TestCase):
         with self.assertRaisesRegex(Invalid, 'immutable'):
             gate(self.repo, merged)
 
+    def test_cycle_retains_both_merges_and_their_grade_after_the_window_advances(self):
+        older = run('3', [('Synthetic A.', 'medium', {}), ('Synthetic B.', 'high', {})])
+        newer = run('4', [('Synthetic A rephrased.', 'high', {}), ('Synthetic B rephrased.', 'high', {}),
+                          ('Synthetic independent addition.', 'high', {})])
+
+        def dependency(identity, start, end, evidence):
+            return {'id': identity, 'from': start, 'to': end, 'type': 'dependency',
+                    'spec': 'structural:moderate:inward', 'reason': 'Synthetic dependency.',
+                    'uncertainty': 'high', 'evidence_ids': [evidence]}
+
+        older['connectors'] = [dependency('r1', 'c1', 'c2', 'e1')]
+        newer['connectors'] = [dependency('r1', 'c2', 'c1', 'e2')]
+        self.admit(older, '2026-01-03T12:00:00Z')
+        self.admit(newer, '2026-01-04T12:00:00Z')
+        original_edges = [ident(p, 'graph', 'r1') for p in (older, newer)]
+        a, b = [ident(older, 'claims', f'c{i}') for i in range(1, 3)]
+        a_prime, b_prime, fresh = [ident(newer, 'claims', f'c{i}') for i in range(1, 4)]
+        evidence = ident(newer, 'evidence', 'e3')
+        record = recent_workset(self.repo, now=instant('2026-01-05T06:00:00Z'))
+        self.assertEqual(set(record['claim_ids']), {a_prime, b_prime, fresh})
+        state = self.pending(record)
+        path = f"maintenance/{record['id']}.yaml"
+
+        def merge(local, old, new, i):
+            return {'id': local, 'kind': 'comparison', 'subject_ids': [old, new], 'outcome': 'equivalent',
+                    'supersedes': None, 'basis_ids': [ident(p, 'evidence', f'e{i}') for p in (older, newer)],
+                    'reason': 'Synthetic equivalents on the cited evidence.'}
+
+        grade = {'id': 'grade-a', 'kind': 'reassessment', 'subject_ids': [a], 'basis_ids': [evidence],
+                 'uncertainty': 'high', 'predecessors': {a: None}, 'reason': 'Synthetic grade settlement for A.'}
+        connector = dependency('R-' + 'c' * 32, fresh, a, evidence)
+        link = {'id': 'link', 'kind': 'linkage', 'subject_ids': [fresh, a], 'basis_ids': [evidence],
+                'record': dict(connector, state='active'), 'previous_sha256': None,
+                'reason': 'Synthetic independent linkage.'}
+        judgments = [merge('merge-a', a, a_prime, 1), merge('merge-b', b, b_prime, 2), grade, link]
+        decision = {'expected_model_sha256': model_digest(state), 'model_operations': judgments,
+                    'reviewed_claim_ids': record['claim_ids'], 'nightly_brief': texts(record)}
+        changes = plan_maintenance(state, record['id'], decision, ROOT)
+        result = changes[path]
+        self.assertEqual(result['reviewed_claim_ids'], sorted([a_prime, b_prime, fresh]))
+        self.assertEqual([op['id'] for op in result['model_operations']], ['link'])
+        link_path = f"graph/{connector['id']}.yaml"
+        self.assertEqual(changes[link_path], link['record'])
+        block, = result['pending_operations']
+        self.assertEqual([op['id'] for op in block['operations']], ['grade-a', 'merge-a', 'merge-b'])
+        self.assertEqual({edge['id']: (edge['from'], edge['to'], edge['base_sha256']) for edge in block['cycle_edges']},
+                         {rid: (state[f'graph/{rid}.yaml']['from'], state[f'graph/{rid}.yaml']['to'],
+                                digest(state[f'graph/{rid}.yaml'])) for rid in original_edges})
+        reversed_changes = plan_maintenance(state, record['id'],
+                                            dict(decision, model_operations=list(reversed(judgments))), ROOT)
+        self.assertEqual(reversed_changes[path]['pending_operations'], result['pending_operations'])
+        self.assertEqual(reversed_changes[path]['model_operations'], result['model_operations'])
+        self.assertEqual(reversed_changes[link_path], changes[link_path])
+        only_blocked = plan_maintenance(state, record['id'], dict(decision, model_operations=judgments[:-1]), ROOT)
+        self.assertEqual(only_blocked[path]['model_operations'], [])
+        self.assertIsNone(only_blocked[path]['no_change_reason'])
+        text = changes['nightly-briefs/2026-01-05.md']
+        for line in ('Claims merged: 0', 'Connections added: 1', 'Grades changed: 0'):
+            self.assertIn(line, text)
+
+        cli_world = self.snapshot()
+        shutil.copytree(ROOT / 'docs/schemas', cli_world / 'docs/schemas')
+        write_state(cli_world, {path: record})
+        decision_path = cli_world / 'decisions.json'
+        decision_path.write_text(json.dumps(decision), encoding='utf-8')
+        command = [sys.executable, str(ROOT / 'scripts/world_control.py'), record['id'],
+                   '--root', str(cli_world), '--decisions', str(decision_path)]
+        dry_run = json.loads(subprocess.check_output(command))
+        ref = record['id'] + '#grade-a'
+        self.assertEqual(dry_run['pending_operations'][ref]['operations'], block['operations'])
+        self.assertEqual(dry_run['pending_operations'][ref]['cycle_edges'], block['cycle_edges'])
+        self.assertEqual(dry_run['pending_operations'][ref]['window'], record['window'])
+        self.assertFalse((cli_world / link_path).exists())
+        self.assertEqual(json.loads(subprocess.check_output(command + ['--apply']))['mode'], 'applied')
+        self.assertTrue(json.loads(subprocess.check_output(command + ['--apply']))['already_processed'])
+
+        base = self.snapshot()
+        self.propose(changes)
+        gate(self.repo, base)
+        forged = copy.deepcopy(result)
+        forged['pending_operations'][0]['cycle_edges'][0]['base_sha256'] = '0' * 64
+        write_state(self.repo, {path: forged})
+        with self.assertRaisesRegex(Invalid, 'differ from the grouped dependency blockers'):
+            gate(self.repo, base)
+        write_state(self.repo, {path: result})
+        current = load_state(self.repo)
+        self.assertEqual(plan_maintenance(current, record['id'], decision, ROOT), {})
+        self.state = current
+        self.commit('2026-01-05T07:00:00Z')
+
+        later = run('5', [('Synthetic following night.', 'high', {})])
+        self.admit(later, '2026-01-06T02:00:00Z')
+        nightly = recent_workset(self.repo, now=instant('2026-01-06T06:00:00Z'))
+        self.assertEqual(nightly['window']['previous_workset_id'], record['id'])
+        self.assertEqual(nightly['claim_ids'], [ident(later, 'claims', 'c1')])
+        self.complete(nightly, '2026-01-06T07:00:00Z', no_change_reason='Synthetic review found no change.')
+        query, _ = self.knowledge()
+        recovered = query.recent(self.repo, at='2026-01-07T06:00:00Z')['pending_operations']
+        ref, = recovered
+        self.assertEqual(recovered[ref], dict(block, workset_id=record['id'], base_commit=record['base_commit'],
+                                             created_at=record['created_at'], window=record['window'],
+                                             model_base_sha256=decision['expected_model_sha256']))
+
+        def prepare_reviewed(claim_ids, operations=(), **fields):
+            current = load_state(self.repo)
+            task = dict(weekly_workset(self.repo), claim_ids=sorted(claim_ids))
+            inputs = dict(expected_model_sha256=model_digest(current), model_operations=list(operations),
+                          reviewed_claim_ids=task['claim_ids'], **fields)
+            return task, self.pending(task), inputs
+
+        replay_fields = {'resume_pending': {ref: {}}}
+        replay_task, replay_state, replay_input = prepare_reviewed([a_prime, b_prime], **replay_fields)
+        with self.assertRaisesRegex(Invalid, 'Circular grouped dependency.*remain pending'):
+            plan_maintenance(replay_state, replay_task['id'], replay_input, ROOT)
+        old_rid = original_edges[0]
+        old_path = f'graph/{old_rid}.yaml'
+        old_edge = replay_state[old_path]
+        old_evidence = ident(older, 'evidence', 'e1')
+        correction = {'id': 'correct', 'kind': 'linkage', 'subject_ids': [a, b], 'basis_ids': [old_evidence],
+                      'record': dict(old_edge, type='coupling', spec='structural:moderate:balanced',
+                                     reason='Synthetic evidence supports association without direction.'),
+                      'previous_sha256': digest(old_edge),
+                      'reason': 'Synthetic evidence supports only a coupling for the older claims.'}
+        with self.assertRaisesRegex(Invalid, 'outside the selected maintenance workset'):
+            plan_maintenance(state, record['id'],
+                             dict(decision, model_operations=judgments + [correction]), ROOT)
+        task, correction_state, inputs = prepare_reviewed([a, b], [correction])
+        with self.assertRaisesRegex(Invalid, 'Stale relationship write'):
+            plan_maintenance(correction_state, task['id'],
+                             dict(inputs, model_operations=[dict(correction, previous_sha256='0' * 64)]), ROOT)
+
+        # A reviewed but unrelated change cannot clear the blocker.
+        unrelated = dict(link, record=dict(link['record'], reason='Synthetic clarification.'),
+                         previous_sha256=digest(link['record']))
+        unrelated_task, unrelated_state, unrelated_input = prepare_reviewed([fresh], [unrelated])
+        write_state(self.repo, plan_maintenance(unrelated_state, unrelated_task['id'], unrelated_input, ROOT))
+        self.commit('2026-01-07T07:00:00Z')
+        task, replay_state, replay_input = prepare_reviewed([a_prime, b_prime], **replay_fields)
+        with self.assertRaisesRegex(Invalid, 'remain pending'):
+            plan_maintenance(replay_state, task['id'], replay_input, ROOT)
+
+        base = self.snapshot()
+        task, correction_state, inputs = prepare_reviewed([a, b], [correction])
+        write_state(self.repo, plan_maintenance(correction_state, task['id'], inputs, ROOT))
+        gate(self.repo, base)
+        self.commit('2026-01-07T08:00:00Z')
+
+        replay_task, replay_state, replay_input = prepare_reviewed([a_prime, b_prime], **replay_fields)
+        grade_path = f'claims/{a}.yaml'
+        stale = dict(replay_state, **{grade_path: dict(replay_state[grade_path], statement='Synthetic A restated.')})
+        stale_inputs = dict(replay_input, expected_model_sha256=model_digest(stale))
+        with self.assertRaisesRegex(Invalid, 'Stale pending operation read.*evidence-backed revision'):
+            plan_maintenance(stale, replay_task['id'], stale_inputs, ROOT)
+        with self.assertRaisesRegex(Invalid, 'updated reason and cited evidence'):
+            revised = dict(stale_inputs, resume_pending={ref: {'grade-a': grade}})
+            plan_maintenance(stale, replay_task['id'], revised, ROOT)
+        revisions = {'grade-a': dict(grade, reason='Inspected the evidence again for the restated claim.'),
+                     'merge-a': dict(judgments[0], reason='The cited evidence supports equivalence after restatement.')}
+        revised = dict(stale_inputs, resume_pending={ref: revisions})
+        revised_changes = plan_maintenance(stale, replay_task['id'], revised, ROOT)
+        self.assertEqual(revised_changes[grade_path]['uncertainty'], 'high')
+
+        base = self.snapshot()
+        applied = plan_maintenance(replay_state, replay_task['id'], replay_input, ROOT)
+        replay_path = f"maintenance/{replay_task['id']}.yaml"
+        self.assertEqual([(op['kind'], op['reason']) for op in applied[replay_path]['model_operations']],
+                         [(op['kind'], op['reason']) for op in (grade, *judgments[:2])])
+        self.assertEqual(applied[grade_path]['uncertainty'], 'high')
+        self.assertNotIn(link_path, applied)
+        write_state(self.repo, applied)
+        gate(self.repo, base)
+        self.assertEqual(plan_maintenance(load_state(self.repo), replay_task['id'], replay_input, ROOT), {})
+        self.commit('2026-01-07T09:00:00Z')
+        query, _ = self.knowledge()
+        self.assertEqual(query.recent(self.repo, at='2026-01-07T10:00:00Z')['pending_operations'], {})
+        self.assertEqual(load_state(self.repo)[path], result)
+        retry_task, retry_state, retry_input = prepare_reviewed([a_prime, b_prime], **replay_fields)
+        with self.assertRaisesRegex(Invalid, 'already replayed'):
+            plan_maintenance(retry_state, retry_task['id'], retry_input, ROOT)
+
     def test_a_merge_into_an_existing_group_settles_the_whole_group(self):
         weekly = weekly_workset(self.repo)
         state = self.pending(weekly)

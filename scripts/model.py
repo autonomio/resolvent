@@ -479,8 +479,10 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
             fail("window" not in m or set(m["reviewed_claim_ids"]) == set(m["claim_ids"]),
                  f"{m['id']}: a completed recent pass reviews every claim in its workset; leave it pending until it does")
             fail(set(m["reviewed_claim_ids"]) == set(m["claim_ids"]) or bool(m["deferred"]), "Incomplete maintenance coverage needs explicit deferrals")
-            fail(bool(m["touched_files"]) or bool(m.get('model_operations')) or bool(m["no_change_reason"]), "No-change maintenance requires an explanation")
-            fail(bool(m["findings"]) or bool(m["no_change_reason"]), "Maintenance needs findings or no-change reason")
+            fail(any(m.get(key) for key in ('touched_files', 'model_operations', 'pending_operations', 'no_change_reason')),
+                 "No-change maintenance requires an explanation")
+            fail(any(m.get(key) for key in ('findings', 'pending_operations', 'no_change_reason')),
+                 "Maintenance needs findings or no-change reason")
         elif require_closure:
             raise Invalid(f"Awaiting maintenance agent: {m['id']} is pending")
     from scripts.model_operations import validate_operations
@@ -594,6 +596,10 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict]) -> None:
     check_merges(old, current)
     from scripts.verified_admission import validate_verified_delta
     validate_verified_delta(base, old, current, data_changes, new_parts)
+    from scripts.recent_recovery import verify_replay
+    for path in sorted((data_changes & current.keys()) - old.keys()):
+        if family(path) == 'maintenance' and 'resume_pending' in current[path]:
+            verify_replay(old, current, current[path], path, data_changes)
     from scripts.recent_additions import verify_pass
     # The trees hold digests, so the changed nightly briefs are read here.
     briefs = {p: ((base / p).read_bytes() if p in before else None, (root / p).read_bytes() if p in after else None)

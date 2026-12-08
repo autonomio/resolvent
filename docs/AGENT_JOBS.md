@@ -269,6 +269,49 @@ inputs, the operations and findings, and the pass's part of the nightly brief:
 }
 ```
 
+#### Pending grouped dependency judgments
+
+The writer projects the entire proposal before it selects any operations to
+apply. Two equivalences can pass separately and still create a dependency
+cycle together. Grade settlements may need the group created by the same batch.
+For a grouped dependency cycle, the writer keeps the involved operations and
+their dependent reassessments together as a pending component. It validates the
+remaining operations together before applying them. The workset still records
+coverage for every addition and completes once for its original Git window. The
+next window starts at that completion's base as usual. Its nightly brief counts
+applied operations only. Describe pending judgments as pending in the brief.
+
+The writer's dry run and apply output list the components under
+`pending_operations`. The completed maintenance record retains the original
+operations, basis IDs, read digests and raw directed cycle edges. Each edge has
+its projected `sha256` and its accepted-base `base_sha256` (null for a proposed
+new edge). The pinned `recent` read lists unresolved components from all accepted
+worksets, even after the nightly window advances. Each component reference is
+the original workset ID followed by `#` and its first sorted operation ID.
+A component stays pending until an accepted replay records it.
+
+If evidence warrants correcting a named blocker outside the frozen window,
+select its endpoints in an ordinary maintenance workset and submit a
+`linkage` with that connector's ID, its current `previous_sha256`, and the
+evidence that supports the correction in `basis_ids`. This is a separate,
+independently reviewed PR. If evidence supports keeping the existing edge,
+preserve the pending judgment.
+
+After the correction is accepted, start from accepted main and prepare an
+ordinary, independently reviewed maintenance workset selecting the subjects
+needed for replay. Use the usual snapshot and coverage fields,
+`"model_operations": []`, and `"resume_pending": {"M-...#local-id": {}}`.
+The writer takes all operations in each named component, checks their original
+reads against the new base, and validates them together. A changed cycle edge
+is expected when it was the subject of an accepted correction. A changed
+operation read requires an explicit revision. Put the complete revised operation
+under its original local ID in the component's object. Keep its kind and subjects,
+explain the revision in its reason, and cite the current evidence. The ordinary
+review checks that the evidence warrants the revision. The original workset,
+window and judgments remain immutable. A cycle that still fails validation
+leaves the component pending. Repeating an applied replay is a no-op, and later
+worksets cannot replay the same component again.
+
 #### Nightly brief
 
 A completed recent pass writes a nightly brief, `nightly-briefs/YYYY-MM-DD.md`

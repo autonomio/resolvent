@@ -124,7 +124,7 @@ def verify_pass(root: Path, old: dict, current: dict, data_changes: set[str], re
 
     `reports` maps each changed nightly brief path to its (base, proposed) bytes.
     """
-    from scripts.nightly_brief import brief_path, verify
+    from scripts.nightly_brief import brief_path, verify, written
     for path, (before, after) in sorted(reports.items()):
         fail(before is None and after is not None, 'Nightly briefs are immutable once merged: ' + path)
     passes = sorted(path for path in data_changes if path in current and family(path) == 'maintenance'
@@ -172,6 +172,9 @@ def verify_pass(root: Path, old: dict, current: dict, data_changes: set[str], re
     except UnicodeError:
         raise Invalid('Nightly brief is not UTF-8: ' + location) from None
     verify(record, text, {item['id'] for item in current.values()})
+    if 'pending_operations' in record:
+        from scripts.recent_recovery import verify_partial_pass
+        verify_partial_pass(old, record, passes[0], written(text))
 
 
 def shape(knowledge) -> dict:
@@ -326,8 +329,9 @@ def recent(knowledge, repo=Path('.'), *, hours=24, at=None, to=None, overlap_lim
                      wording_overlap={'matches': len(wording), 'included': min(len(wording), overlap_limit),
                                       'omitted': max(0, len(wording) - overlap_limit)})
         entries.append(entry)
+    from scripts.recent_recovery import pending_recoveries
     return knowledge.envelope(
-        'recent', window=span,
+        'recent', window=span, pending_operations=pending_recoveries(maintenance),
         interpretation=('Added claims are absent from the window start. compare_with cues are declared source '
                         'identity, question membership and statement keyword overlap; they establish no identity, '
                         'support or truth, and no semantic matching is performed. shape counts the whole model and '

@@ -23,7 +23,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from scripts.model import MAX_FILE_BYTES, Invalid, digest, fail, indexes, load_state, read_data, validate_state
 from scripts.multipart import part_path
 from scripts.temporal import merge_temporal, temporal_scope
-from scripts.model_operations import apply_operations, check_merges, equivalence_groups, model_digest
+from scripts.model_operations import GroupedDependencyCycle, apply_operations, check_merges, equivalence_groups, model_digest
+from scripts.recent_recovery import cycle_blocks, pending_recoveries, replay_operations
 
 NAMESPACE = uuid.UUID('f546a1e4-a5b6-4a1d-9b85-d348abf54b03')
 FAMILIES = ('claims', 'evidence', 'sources', 'graph', 'questions', 'briefs')
@@ -226,41 +227,68 @@ def plan_maintenance(state, maintenance_id, decisions, policy_root):
         fail(record.get('model_decisions_sha256') == digest(decisions), 'Completed maintenance decisions are immutable')
         return {}
     required = {'expected_model_sha256', 'model_operations', 'reviewed_claim_ids'}
-    fail(required <= set(decisions) <= required | {'findings', 'deferred', 'no_change_reason', 'nightly_brief'},
+    fail(required <= set(decisions) <= required | {'findings', 'deferred', 'no_change_reason', 'nightly_brief',
+                                                  'resume_pending'},
          'Unsupported maintenance decisions')
     recent = 'window' in record
     fail(recent == ('nightly_brief' in decisions), 'A recent pass writes a nightly brief; other maintenance does not')
     fail(decisions['expected_model_sha256'] == model_digest(state), 'Stale model snapshot')
     selected = set(record['claim_ids']) | set(record.get('subject_ids',[]))
     fail(isinstance(decisions['model_operations'],list), 'Model operations must be a list')
+    proposed = decisions['model_operations']
+    if 'resume_pending' in decisions:
+        fail(not recent and not proposed, 'Replay in independently reviewed maintenance with no other operations')
+        proposed = replay_operations(state, decisions['resume_pending'])
     groups, joined = equivalence_groups(state), set()
-    for op in decisions['model_operations']:
+    for op in proposed:
         fail(isinstance(op,dict) and isinstance(op.get('subject_ids'),list) and all(isinstance(v,str) for v in op['subject_ids']),
              'Operation is outside the selected maintenance workset')
         if op.get('kind') == 'comparison' and op.get('outcome') == 'equivalent' and set(op['subject_ids']) & selected:
             # A merge may settle differing grades across every claim of the group it forms.
             joined.update(member for subject in op['subject_ids'] for member in groups.get(subject, [subject]))
-    for op in decisions['model_operations']:
+    for op in proposed:
         if op.get('kind') == 'reassessment':
             fail(set(op['subject_ids']) <= selected | joined, 'Reassessment is outside the selected maintenance workset')
         else:
             fail(set(op['subject_ids']) & selected, 'Operation is outside the selected maintenance workset')
-    after = copy.deepcopy(state)
-    operations, changes = apply_operations(after, decisions['model_operations'])
-    changes={path:record for path,record in changes.items() if state.get(path)!=record}
-    result = copy.deepcopy(record)
-    result.update(schema_version='1.3' if 'window' in record else '1.2', status='completed', model_operations=operations,
-                  model_base_sha256=decisions['expected_model_sha256'], model_decisions_sha256=digest(decisions),
-                  reviewed_claim_ids=decisions['reviewed_claim_ids'], touched_files=sorted(changes),
-                  findings=decisions.get('findings', list(dict.fromkeys(op['reason'] for op in operations))),
-                  deferred=decisions.get('deferred', []), no_change_reason=decisions.get('no_change_reason'))
     path = f'maintenance/{maintenance_id}.yaml'
-    after[path] = changes[path] = result
-    validate_state(after, policy_root, require_closure=True)
-    if recent:
-        from scripts.recent_additions import pass_scope
-        pass_scope(record, operations, idx.get('claims', {}), equivalence_groups(after))
-    check_merges(state, after)
+    pending = []
+    remaining = proposed
+    while True:
+        after = dict(state)
+        operations, changes = apply_operations(after, remaining)
+        changes = {rel: value for rel, value in changes.items() if state.get(rel) != value}
+        result = dict(record, schema_version='1.3' if recent else '1.2', status='completed',
+                      model_operations=operations, model_base_sha256=decisions['expected_model_sha256'],
+                      model_decisions_sha256=digest(decisions), reviewed_claim_ids=decisions['reviewed_claim_ids'],
+                      touched_files=sorted(changes),
+                      findings=decisions.get('findings', list(dict.fromkeys(op['reason'] for op in operations))),
+                      deferred=decisions.get('deferred', []), no_change_reason=decisions.get('no_change_reason'))
+        if pending:
+            result['pending_operations'] = sorted(pending, key=lambda block: block['operations'][0]['id'])
+        if 'resume_pending' in decisions:
+            result['resume_pending'] = decisions['resume_pending']
+        after[path] = changes[path] = result
+        blocked_by_cycle = False
+        try:
+            validate_state(after, policy_root, require_closure=True)
+        except GroupedDependencyCycle as error:
+            if not recent:
+                if 'resume_pending' in decisions:
+                    raise Invalid(f'{error}. The recorded judgments remain pending. Review the recorded cycle edges.') from None
+                raise
+            blocked_by_cycle = True
+        if recent:
+            from scripts.recent_additions import pass_scope
+            pass_scope(record, operations, idx.get('claims', {}), equivalence_groups(after))
+        check_merges(state, after)
+        if not blocked_by_cycle:
+            break
+        by_id = {op['id']: op for op in operations}
+        for blocked, edges in cycle_blocks(state, after, maintenance_id, operations):
+            pending.append({'operations': [by_id[local] for local in sorted(blocked)],
+                            'cycle_edges': [edges[rid] for rid in sorted(edges)]})
+            remaining = [op for op in remaining if op['id'] not in blocked]
     if recent:
         # The numbers and headings are generated here; the pass supplies only its two sections.
         from scripts.nightly_brief import SECTIONS, brief_date, brief_path, recent_pass, render, verify
@@ -340,7 +368,17 @@ def main() -> int:
                 changes = planner(state, identity, decisions, root)
             if args.apply:
                 apply_changes(root, changes)
-            print(json.dumps({'mode': 'applied' if args.apply else 'dry_run', 'files': sorted(changes), 'already_processed': not bool(changes)}, indent=2))
+            report = {'mode': 'applied' if args.apply else 'dry_run', 'files': sorted(changes),
+                      'already_processed': not bool(changes)}
+            if identity.startswith('M-'):
+                receipts = indexes(state)['maintenance']
+                path = f'maintenance/{identity}.yaml'
+                receipts[identity] = changes.get(path, receipts[identity])
+                pending = {ref: block for ref, block in pending_recoveries(receipts.values()).items()
+                           if block['workset_id'] == identity}
+                if pending:
+                    report['pending_operations'] = pending
+            print(json.dumps(report, indent=2))
         finally:
             lock.unlink(missing_ok=True)
     except (Invalid, OSError, ValueError, TypeError, KeyError) as exc:

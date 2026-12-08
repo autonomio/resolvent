@@ -4,12 +4,16 @@ from __future__ import annotations
 import copy
 import re
 
-from scripts.model import CANONICAL_ROOTS, digest, fail, family, indexes, no_duplicates
+from scripts.model import CANONICAL_ROOTS, Invalid, digest, fail, family, indexes, no_duplicates
 from scripts.temporal import temporal_scope
 
 OUTCOMES = {'equivalent', 'overlap', 'distinct', 'unresolved'}
 UNCERTAINTY = {'low', 'medium', 'high'}
 LOCAL_ID = re.compile(r'[a-z][a-z0-9_-]{0,63}')
+
+
+class GroupedDependencyCycle(Invalid):
+    """The projected model has a cycle after accepted equivalences are grouped."""
 
 
 def model_digest(state):
@@ -155,8 +159,6 @@ def validate_operations(state, policy_root=None):
     graph = idx.get('graph',{})
     for edge in graph.values():
         fail(root(edge['from']) != root(edge['to']), 'Equivalence creates a self-connector')
-    acyclic([(root(r['from']), root(r['to'])) for r in graph.values()
-             if r['type']=='dependency' and r['state']=='active'], 'grouped dependency')
     premise_edges = [(root(cid),root(premise)) for item in idx.get('evidence',{}).values()
                      for cid in item['claim_ids'] for premise in item['premise_claim_ids']]
     acyclic(premise_edges, 'grouped evidential self-validation')
@@ -164,6 +166,11 @@ def validate_operations(state, policy_root=None):
     for subject, ref in current.items():
         fail(records[subject][1]['uncertainty'] == ops[ref]['uncertainty'],
              'Current claim uncertainty differs from its assessment history')
+    try:
+        acyclic([(root(r['from']), root(r['to'])) for r in graph.values()
+                 if r['type'] == 'dependency' and r['state'] == 'active'], 'grouped dependency')
+    except Invalid as error:
+        raise GroupedDependencyCycle(str(error)) from None
     return ops
 
 
