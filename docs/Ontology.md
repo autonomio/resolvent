@@ -277,7 +277,11 @@ window added (`new_source_ids`, `question_ids`). Its claims, sources and questio
 are those at `base_commit` absent from the start revision's tree. The window is preparation metadata taken from Git history, not
 claim valid time, evidence or an independent clock. Profile 1.3 cannot carry a
 change-signal trigger or `subject_ids` and remains 1.3 when completed. A completed
-1.3 record has reviewed every claim in its workset. Earlier profiles are unchanged.
+1.3 record has reviewed every claim in its workset. Its optional pending operations
+record judgments blocked by a grouped dependency cycle and carry their original
+basis and raw cycle edges. They do not form equivalence groups, write links or
+change uncertainty before a reviewed maintenance record applies them. Earlier
+profiles remain readable.
 
 ## Nightly briefs
 

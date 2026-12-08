@@ -232,6 +232,104 @@
           }
         }
       ]
+    },
+    "pending_operations": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "operations",
+          "cycle_edges"
+        ],
+        "properties": {
+          "operations": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "read_sha256"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                },
+                "read_sha256": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  }
+                }
+              }
+            }
+          },
+          "cycle_edges": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "from",
+                "to",
+                "sha256",
+                "base_sha256"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^R-[0-9a-f]{32}$"
+                },
+                "from": {
+                  "type": "string",
+                  "pattern": "^C-[0-9a-f]{32}$"
+                },
+                "to": {
+                  "type": "string",
+                  "pattern": "^C-[0-9a-f]{32}$"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "base_sha256": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "resume_pending": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "pattern": "^M-[0-9a-f]{32}#[a-z][a-z0-9_-]{0,63}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "propertyNames": {
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+        },
+        "additionalProperties": {
+          "type": "object"
+        }
+      }
     }
   },
   "required": [
@@ -465,6 +563,50 @@
         "required": [
           "window"
         ]
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "pending_operations"
+        ]
+      },
+      "then": {
+        "required": [
+          "model_operations",
+          "model_base_sha256",
+          "model_decisions_sha256",
+          "window"
+        ],
+        "properties": {
+          "status": {
+            "const": "completed"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "resume_pending"
+        ]
+      },
+      "then": {
+        "required": [
+          "model_operations",
+          "model_base_sha256",
+          "model_decisions_sha256"
+        ],
+        "properties": {
+          "status": {
+            "const": "completed"
+          }
+        },
+        "not": {
+          "required": [
+            "window"
+          ]
+        }
       }
     }
   ]
