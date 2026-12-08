@@ -205,20 +205,23 @@ class Knowledge:
             raise Invalid(f'{path}: differs from the pinned input-file hash')
         return raw
 
-    def provenance_record(self, path: str, repo: Path | None = None) -> dict:
+    def provenance_record(self, path: str, repo: Path | None = None, *, cache: bool = True) -> dict:
         """A provenance record in full: as packaged, or a pinned submission read from Git."""
         record = self.knowledge['provenance'][path]
         if not (self.pinned and PINNED in record):
             return record
-        if path not in self.loaded:
-            submission = parse_data(self.pinned_file(path, repo).decode('utf-8'), Path(path))
-            parts = multipart_parts(self.input_hashes).get(path)
-            if parts is not None or 'multipart_version' in submission:
-                submission = read_multipart(path, submission, parts or set(),
-                                            lambda part: self.pinned_file(part, repo))
-            # Exactly as an inline package holds it: its canonical encoding, read back.
-            self.loaded[path] = read_json(json_bytes(submission))
-        return self.loaded[path]
+        if cache and path in self.loaded:
+            return self.loaded[path]
+        submission = parse_data(self.pinned_file(path, repo).decode('utf-8'), Path(path))
+        parts = multipart_parts(self.input_hashes).get(path)
+        if parts is not None or 'multipart_version' in submission:
+            submission = read_multipart(path, submission, parts or set(),
+                                        lambda part: self.pinned_file(part, repo))
+        # Exactly as an inline package holds it: its canonical encoding, read back.
+        submission = read_json(json_bytes(submission))
+        if cache:
+            self.loaded[path] = submission
+        return submission
 
     def reviewed_claims(self) -> dict:
         """Admitted claims whose candidates carried an uncertainty review, with those runs."""
@@ -228,16 +231,17 @@ class Knowledge:
         return reviewed_claims(indexes(self.state))
 
     def submission_reference(self, path: str, run: dict, reference_pointer: str, repo: Path | None = None):
-        """A submission's value at a JSON pointer; pinned packages resolve known pointers without Git."""
+        """Resolve a reference, returning None when the pointer does not select a value."""
         from scripts.research_state import pointer
         if self.pinned and PINNED in run:
             known = self.references.get(reference_pointer)
             if known is not None:
-                if run['id'] not in known:
-                    raise KeyError(reference_pointer)
-                return known[run['id']]
-            run = self.provenance_record(path, repo)
-        return pointer(run, reference_pointer)
+                return known.get(run['id'])
+            run = self.provenance_record(path, repo, cache=False)
+        try:
+            return pointer(run, reference_pointer)
+        except (KeyError, IndexError, ValueError, TypeError):
+            return None
 
     def rebuild_index(self) -> None:
         """Replace an in-memory keyword index without changing records or package bytes."""
@@ -385,8 +389,10 @@ class Knowledge:
                 gaps.append({'path': path, 'gaps': values})
         result.update(related=related, gaps=page(gaps, related_limit, related_offset))
         if level == 2:
-            result['provenance'] = page([{'path': path, 'record': self.provenance_record(path)}
-                                         for path in sorted(provenance)], related_limit, related_offset)
+            provenance_page = page(sorted(provenance), related_limit, related_offset)
+            provenance_page['items'] = [{'path': path, 'record': copy.deepcopy(self.provenance_record(path))}
+                                        for path in provenance_page['items']]
+            result['provenance'] = provenance_page
         return result
 
     def lookup(self, record_id: str, *, level=0, related_limit=50, related_offset=0) -> dict:

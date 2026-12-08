@@ -225,10 +225,7 @@ class FullResearchScope:
                     if question_paths.intersection(item['touched_files'])}
         matches = set()
         for rid, (path, run) in self.runs.items():
-            try:
-                value = self.knowledge.submission_reference(path, run, reference_pointer, source_repo)
-            except (KeyError, IndexError, ValueError, TypeError):
-                continue
+            value = self.knowledge.submission_reference(path, run, reference_pointer, source_repo)
             if value == reference:
                 matches.add(rid)
         return matches

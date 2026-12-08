@@ -66,8 +66,8 @@ class Packages:
 def outcome(call, digests=()):
     """A query's result with each package's own manifest digest set aside, or its failure.
 
-    A paged export quotes the digest inside its text and hashes that text; both are compared
-    with the digest replaced, and the page boundaries still have to agree.
+    Paged exports check their state checksum before normalization. The page text
+    is compared with the manifest digest replaced, and the page boundaries still have to agree.
     """
     try:
         text = json_bytes(call()).decode('utf-8')
@@ -110,12 +110,16 @@ class PinnedPackageTests(unittest.TestCase):
         self.same(packages, lambda k: k.lineage(limit=100))
         if reference is not None:
             for source_repo in (None, packages.repo):
-                self.same(packages, lambda k: k.research_state(
-                    reference, repository='example/world', reference_pointer=pointer,
-                    source_repo=source_repo, complete=True))
-                self.same(packages, lambda k: k.research_state(
-                    reference, repository='example/world', reference_pointer=pointer,
-                    source_repo=source_repo, max_bytes=4096))
+                options = dict(repository='example/world', reference_pointer=pointer, source_repo=source_repo)
+                complete = [k.research_state(reference, **options, complete=True) for k in (pinned, inline)]
+                pages = [k.research_state(reference, **options, max_bytes=4096) for k in (pinned, inline)]
+                for state, paged in zip(complete, pages):
+                    serialized = json_bytes(state).removesuffix(b'\n')
+                    self.assertEqual(paged['state_sha256'], hashlib.sha256(serialized).hexdigest())
+                for results in (complete, pages):
+                    left, right = results
+                    self.assertEqual(outcome(lambda: left, packages.digests),
+                                     outcome(lambda: right, packages.digests))
 
     def test_scoped_research_reads_only_linked_state_at_the_frozen_revision(self):
         selected, unrelated = proposal('4'), proposal('5')
@@ -204,14 +208,18 @@ class PinnedPackageTests(unittest.TestCase):
         expected = [packages.pinned.research_state(reference, **options) for reference in references]
         read = ResearchReader.read
         first_reads = Barrier(2)
+        caches = []
 
         def overlap(reader, location):
             if not reader.ranges:
+                caches.append(reader.ranges)
                 first_reads.wait(timeout=10)
             return read(reader, location)
 
         with mock.patch.object(ResearchReader, 'read', overlap), ThreadPoolExecutor(max_workers=2) as pool:
             self.assertEqual(list(pool.map(lambda ref: scoped.research_state(ref, **options), references)), expected)
+        self.assertEqual(len(caches), 2)
+        self.assertIsNot(caches[0], caches[1])
 
     def test_build_reports_the_compiled_header_digest_after_installing_the_package(self):
         packages = self.packages(admitted(proposal()), scoped=True)
@@ -273,6 +281,45 @@ class PinnedPackageTests(unittest.TestCase):
                 self.assert_same_reads(packages, 'external-question-9', pointer)
         self.same(packages, lambda k: k.research_state(
             'no-such-question', repository='example/world', reference_pointer=POINTER, complete=True))
+
+    def test_unindexed_pointer_scan_propagates_pinned_input_failures(self):
+        selected, other = portal(), proposal('4')
+        packages = self.packages(admitted(selected) | admitted(other))
+        path = f"input-artefacts/{other['id']}.json"
+        options = dict(repository='example/world', reference_pointer='/method_metadata/reference/question',
+                       complete=True)
+        with self.subTest(failure='missing Git repository'):
+            with self.assertRaisesRegex(Invalid, '^fatal:'):
+                packages.pinned.research_state('external-question-9', **options,
+                                               source_repo=packages.repo / 'missing')
+        with self.subTest(failure='input hash mismatch'):
+            with mock.patch.dict(packages.pinned.input_hashes, {path: '0' * 64}):
+                with self.assertRaisesRegex(Invalid, 'differs from the pinned input-file hash'):
+                    packages.pinned.research_state('external-question-9', **options)
+
+    def test_unindexed_pointer_scan_does_not_cache_submissions(self):
+        selected, other = portal(), proposal('4')
+        packages = self.packages(admitted(selected) | admitted(other))
+        options = dict(repository='example/world', reference_pointer='/method_metadata/reference/question',
+                       complete=True)
+        self.same(packages, lambda k: k.research_state('external-question-9', **options))
+        self.assertEqual(packages.pinned.loaded, {})
+
+    def test_level_two_lookup_reads_only_the_requested_provenance_page(self):
+        submission = proposal()
+        packages = self.packages(admitted(submission))
+        detached = Knowledge(packages.pinned_dir, packages.pin)
+        claim = next(iter(detached.records['claims']))
+        provenance = packages.inline.lookup(claim, level=2)['provenance']['items']
+        path = f"input-artefacts/{submission['id']}.json"
+        submission_offset = next(i for i, item in enumerate(provenance) if item['path'] == path)
+        options = dict(level=2, related_limit=1)
+        for offset in (0, len(provenance)):
+            with self.subTest(offset=offset):
+                expected = packages.inline.lookup(claim, **options, related_offset=offset)['provenance']
+                self.assertEqual(detached.lookup(claim, **options, related_offset=offset)['provenance'], expected)
+        with self.assertRaisesRegex(Invalid, 'source repository'):
+            detached.lookup(claim, **options, related_offset=submission_offset)
 
     def test_supplied_grades_reviews_and_merges_read_the_same(self):
         state = admitted(handoff())
