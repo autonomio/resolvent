@@ -423,6 +423,9 @@
           },
           "valid_time": {
             "$ref": "#/$defs/valid_time"
+          },
+          "envelope": {
+            "$ref": "#/$defs/envelope"
           }
         },
         "required": [
@@ -559,6 +562,16 @@
     },
     "method_metadata": {
       "type": "object"
+    },
+    "studies": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/study"
+      },
+      "minItems": 1
+    },
+    "edition": {
+      "$ref": "#/$defs/edition"
     }
   },
   "required": [
@@ -734,9 +747,964 @@
         "notes"
       ],
       "additionalProperties": false
+    },
+    "decimal": {
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+      "maxLength": 40
+    },
+    "unstated": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "enum": [
+            "unknown",
+            "unreported",
+            "not_applicable"
+          ]
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "additionalProperties": false
+    },
+    "span": {
+      "type": "object",
+      "properties": {
+        "start": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "end": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "number": {
+      "type": "object",
+      "properties": {
+        "decimal": {
+          "$ref": "#/$defs/decimal"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "decimal"
+      ],
+      "additionalProperties": false
+    },
+    "study_key": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/registration_key"
+        },
+        {
+          "$ref": "#/$defs/doi_key"
+        },
+        {
+          "$ref": "#/$defs/openalex_key"
+        },
+        {
+          "$ref": "#/$defs/pmid_key"
+        }
+      ]
+    },
+    "scope": {
+      "type": "object",
+      "properties": {
+        "population": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "$ref": "#/$defs/unstated"
+            }
+          ]
+        },
+        "interventions": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            {
+              "$ref": "#/$defs/unstated"
+            }
+          ]
+        },
+        "comparators": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            {
+              "$ref": "#/$defs/unstated"
+            }
+          ]
+        },
+        "setting": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "$ref": "#/$defs/unstated"
+            }
+          ]
+        },
+        "conditions": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            {
+              "$ref": "#/$defs/unstated"
+            }
+          ]
+        },
+        "time": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "$ref": "#/$defs/unstated"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "outcome": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "$ref": "#/$defs/unstated"
+            }
+          ]
+        },
+        "measurement": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "$ref": "#/$defs/unstated"
+            }
+          ]
+        },
+        "metric": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "$ref": "#/$defs/unstated"
+            }
+          ]
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "$ref": "#/$defs/unstated"
+            }
+          ]
+        },
+        "time_point": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "$ref": "#/$defs/unstated"
+            }
+          ]
+        },
+        "comparison": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "$ref": "#/$defs/unstated"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "assertion_value": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "quantitative"
+            },
+            "number": {
+              "$ref": "#/$defs/number"
+            }
+          },
+          "required": [
+            "type",
+            "number"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "interval"
+            },
+            "low": {
+              "$ref": "#/$defs/number"
+            },
+            "high": {
+              "$ref": "#/$defs/number"
+            }
+          },
+          "required": [
+            "type",
+            "low",
+            "high"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "distributional"
+            },
+            "statistic": {
+              "type": "string",
+              "minLength": 1
+            },
+            "centre": {
+              "$ref": "#/$defs/number"
+            }
+          },
+          "required": [
+            "type",
+            "statistic",
+            "centre"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "directional"
+            },
+            "direction": {
+              "enum": [
+                "increase",
+                "decrease",
+                "no_change"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "direction"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "boolean"
+            },
+            "present": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "present"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "qualitative"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "statistical_uncertainty": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "confidence_interval"
+            },
+            "level": {
+              "$ref": "#/$defs/decimal"
+            },
+            "low": {
+              "$ref": "#/$defs/number"
+            },
+            "high": {
+              "$ref": "#/$defs/number"
+            }
+          },
+          "required": [
+            "kind",
+            "level",
+            "low",
+            "high"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "standard_deviation",
+                "standard_error"
+              ]
+            },
+            "number": {
+              "$ref": "#/$defs/number"
+            }
+          },
+          "required": [
+            "kind",
+            "number"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "interquartile_range"
+            },
+            "low": {
+              "$ref": "#/$defs/number"
+            },
+            "high": {
+              "$ref": "#/$defs/number"
+            }
+          },
+          "required": [
+            "kind",
+            "low",
+            "high"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "assertion": {
+      "type": "object",
+      "properties": {
+        "relation": {
+          "anyOf": [
+            {
+              "enum": [
+                "causal",
+                "associative",
+                "descriptive",
+                "comparative",
+                "predictive",
+                "existential"
+              ]
+            },
+            {
+              "$ref": "#/$defs/unstated"
+            }
+          ]
+        },
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/assertion_value"
+            },
+            {
+              "$ref": "#/$defs/unstated"
+            }
+          ]
+        },
+        "uncertainty": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/statistical_uncertainty"
+            },
+            {
+              "$ref": "#/$defs/unstated"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "provenance": {
+      "type": "object",
+      "properties": {
+        "evidence_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "source_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "derivation": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "reported",
+                    "calculated"
+                  ]
+                },
+                "method": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "inputs": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "minItems": 1,
+                  "uniqueItems": true
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "$ref": "#/$defs/unstated"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "assessment": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "study_bias",
+            "missing_results_bias",
+            "certainty"
+          ]
+        },
+        "method": {
+          "type": "string",
+          "minLength": 1
+        },
+        "judgement": {
+          "type": "string",
+          "minLength": 1
+        },
+        "decided_by": {
+          "type": "string",
+          "minLength": 1
+        },
+        "study_id": {
+          "$ref": "#/$defs/study_key"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "kind",
+        "method",
+        "judgement",
+        "decided_by"
+      ],
+      "additionalProperties": false
+    },
+    "envelope": {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "type": "object",
+          "properties": {
+            "observed": {
+              "$ref": "#/$defs/scope"
+            },
+            "asserted": {
+              "$ref": "#/$defs/scope"
+            }
+          },
+          "additionalProperties": false
+        },
+        "outcome": {
+          "$ref": "#/$defs/outcome"
+        },
+        "assertion": {
+          "$ref": "#/$defs/assertion"
+        },
+        "design": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "study_ids": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/study_key"
+                  },
+                  "minItems": 1,
+                  "uniqueItems": true
+                }
+              },
+              "required": [
+                "study_ids"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "$ref": "#/$defs/unstated"
+            }
+          ]
+        },
+        "provenance": {
+          "$ref": "#/$defs/provenance"
+        },
+        "assessments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/assessment"
+          },
+          "uniqueItems": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "registration_key": {
+      "type": "string",
+      "pattern": "^(?!doi:|openalex:|pmid:)[a-z][a-z0-9-]{1,31}:[A-Za-z0-9][A-Za-z0-9._/-]*$",
+      "maxLength": 256
+    },
+    "doi_key": {
+      "type": "string",
+      "pattern": "^doi:10\\.[0-9]{4,9}/[^\\s]+$",
+      "maxLength": 256
+    },
+    "openalex_key": {
+      "type": "string",
+      "pattern": "^openalex:W[1-9][0-9]*$",
+      "maxLength": 64
+    },
+    "pmid_key": {
+      "type": "string",
+      "pattern": "^pmid:[1-9][0-9]*$",
+      "maxLength": 64
+    },
+    "study": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/study_key"
+        },
+        "identifiers": {
+          "type": "object",
+          "properties": {
+            "registrations": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/registration_key"
+              },
+              "uniqueItems": true
+            },
+            "reports": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "main": {
+                    "type": "boolean"
+                  },
+                  "doi": {
+                    "$ref": "#/$defs/doi_key"
+                  },
+                  "openalex": {
+                    "$ref": "#/$defs/openalex_key"
+                  },
+                  "pmid": {
+                    "$ref": "#/$defs/pmid_key"
+                  },
+                  "source_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "minItems": 1,
+                    "uniqueItems": true
+                  }
+                },
+                "required": [
+                  "main"
+                ],
+                "additionalProperties": false,
+                "anyOf": [
+                  {
+                    "required": [
+                      "doi"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "openalex"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "pmid"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "required": [
+            "registrations",
+            "reports"
+          ],
+          "additionalProperties": false
+        },
+        "design": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "$ref": "#/$defs/unstated"
+                }
+              ]
+            },
+            "population": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "$ref": "#/$defs/unstated"
+                }
+              ]
+            },
+            "sample_size": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "$ref": "#/$defs/unstated"
+                }
+              ]
+            },
+            "groups": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "size": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          {
+                            "$ref": "#/$defs/unstated"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "name"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                {
+                  "$ref": "#/$defs/unstated"
+                }
+              ]
+            },
+            "controls": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "$ref": "#/$defs/unstated"
+                }
+              ]
+            },
+            "procedures": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "$ref": "#/$defs/unstated"
+                }
+              ]
+            },
+            "analysis": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "$ref": "#/$defs/unstated"
+                }
+              ]
+            },
+            "funding": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "$ref": "#/$defs/unstated"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "sharing": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "properties": {
+              "study_id": {
+                "$ref": "#/$defs/study_key"
+              },
+              "shares": {
+                "enum": [
+                  "participants",
+                  "data"
+                ]
+              },
+              "outcomes": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "outcome": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "shared": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        {
+                          "$ref": "#/$defs/unstated"
+                        }
+                      ]
+                    },
+                    "size": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        {
+                          "$ref": "#/$defs/unstated"
+                        }
+                      ]
+                    },
+                    "other_size": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        {
+                          "$ref": "#/$defs/unstated"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "outcome",
+                    "shared",
+                    "size",
+                    "other_size"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "study_id",
+              "shares",
+              "outcomes"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "id",
+        "identifiers"
+      ],
+      "additionalProperties": false
+    },
+    "edition": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "number": {
+              "const": 1
+            },
+            "replaces_sha256": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "number",
+            "replaces_sha256"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "number": {
+              "type": "integer",
+              "minimum": 2
+            },
+            "replaces_sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}(?![\\s\\S])"
+            }
+          },
+          "required": [
+            "number",
+            "replaces_sha256"
+          ],
+          "additionalProperties": false
+        }
+      ]
     }
   },
-  "$comment": "Schema 1.3 adds optional report passage targets; legacy 1.0 through 1.2 remain supported.",
+  "$comment": "Schema 1.4 defines optional claim envelopes, study records and editions; 1.4 is not yet an accepted version. Schema 1.3 adds optional report passage targets; legacy 1.0 through 1.2 remain supported.",
   "allOf": [
     {
       "if": {
@@ -799,6 +1767,47 @@
               }
             }
           }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "schema_version": {
+            "enum": [
+              "1.0",
+              "1.1",
+              "1.2",
+              "1.3"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "claims": {
+            "items": {
+              "not": {
+                "required": [
+                  "envelope"
+                ]
+              }
+            }
+          }
+        },
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "studies"
+              ]
+            },
+            {
+              "required": [
+                "edition"
+              ]
+            }
+          ]
         }
       }
     }
