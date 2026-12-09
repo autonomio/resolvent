@@ -1400,7 +1400,19 @@
         "judgement",
         "decided_by"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "study_bias"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "study_id"
+        ]
+      }
     },
     "envelope": {
       "type": "object",

@@ -224,7 +224,9 @@ Its parts are all optional:
   inputs.
 - `assessments`: study bias, bias from missing results and certainty of the
   evidence. Each names its `method`, its `judgement` as decided and who decided it
-  (`decided_by`); a study-bias assessment names its `study_id`.
+  (`decided_by`). A study-bias assessment judges one study and always names it in
+  `study_id`, one of the envelope's `design.study_ids`; a claim resting on several
+  studies has one study-bias assessment per study.
 
 A value has a `type`, and each type has one shape:
 

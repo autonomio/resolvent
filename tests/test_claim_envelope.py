@@ -198,9 +198,13 @@ class EnvelopeShapeTests(unittest.TestCase):
                 self.assertTrue(errors(submission(envelope={'assertion': {'value': value}})))
 
     def test_assessments_name_their_method_and_who_decided(self):
-        for kind in ('study_bias', 'missing_results_bias', 'certainty'):
+        for kind in ('missing_results_bias', 'certainty'):
             record = {'kind': kind, 'method': 'm', 'judgement': 'j', 'decided_by': 'A. Reviewer'}
             self.assertEqual(errors(submission(envelope={'assessments': [record]})), [])
+        bias = {'kind': 'study_bias', 'method': 'RoB 2', 'judgement': 'low', 'decided_by': 'A. Reviewer'}
+        self.assertTrue(errors(submission(envelope={'assessments': [bias]})))
+        bias['study_id'] = 'pmid:31043290'
+        self.assertEqual(errors(submission(envelope={'assessments': [bias]})), [])
         missing = {'kind': 'certainty', 'method': 'GRADE', 'judgement': 'low'}
         self.assertTrue(errors(submission(envelope={'assessments': [missing]})))
         self.assertTrue(errors(submission(envelope={'assessments': [dict(missing, decided_by='x', kind='overall')]})))
