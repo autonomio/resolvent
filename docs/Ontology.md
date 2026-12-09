@@ -195,6 +195,14 @@ Schema 1.3 changes canonical claim and question records only. Contribution proto
 contribution cannot carry these fields yet: they enter through reviewed maintenance.
 Letting contributions carry them is a separate protocol change and plugin release.
 
+## Protocol versions
+
+A protocol version describes the structure of a contribution; an edition
+describes its content. A new version only adds fields. A field is deprecated
+before it is removed, is removed only in 2.0, and is never renamed or reused for
+another meaning. Earlier versions stay valid, and a world accepts a new version
+through governance before any contribution uses it.
+
 ## Claim envelopes (schema 1.4)
 
 A claim envelope is the claim's main structured record: the statement restated in

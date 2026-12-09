@@ -45,6 +45,14 @@ repository review remains mandatory. Every claim references evidence in this pac
 every evidence record references a source in this package. Claims referenced as joint
 premises may be local candidate IDs or existing canonical C-IDs.
 
+## Versions
+
+A protocol version describes the structure of a contribution. A new version only
+adds fields. A field is deprecated before it is removed, is removed only in 2.0,
+and is never renamed or reused for another meaning. Earlier versions stay valid,
+and a contribution uses a version only once the selected world's governance
+accepts it.
+
 ## Optional valid time (1.1)
 
 `valid_time` has `status` (specified/unknown/disputed), `intervals` and `notes`.
