@@ -71,6 +71,8 @@ class EnvelopeVersionTests(unittest.TestCase):
             with self.subTest(version=version), self.assertRaises(Invalid):
                 validate_state(state_for(p), ROOT)
             self.assertTrue(errors(p))
+            p['claims'][0].pop('envelope')
+            self.assertEqual(errors(p), [])
 
     def test_a_1_4_claim_without_an_envelope_is_valid(self):
         self.assertEqual(errors(submission()), [])
@@ -267,6 +269,8 @@ class StudyRecordTests(unittest.TestCase):
             p['studies'] = [study()]
             with self.subTest(version=version), self.assertRaises(Invalid):
                 validate_state(state_for(p), ROOT)
+            p.pop('studies')
+            self.assertEqual(errors(p), [])
 
     def test_a_study_record_is_valid(self):
         p = submission(envelope={'design': {'study_ids': ['nct:NCT01234567']}})
@@ -339,6 +343,8 @@ class EditionTests(unittest.TestCase):
             p['edition'] = {'number': 1, 'replaces_sha256': None}
             with self.subTest(version=version), self.assertRaises(Invalid):
                 validate_state(state_for(p), ROOT)
+            p.pop('edition')
+            self.assertEqual(errors(p), [])
 
     def test_the_first_edition_replaces_nothing(self):
         p = submission()
