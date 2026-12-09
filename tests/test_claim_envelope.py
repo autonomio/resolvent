@@ -8,7 +8,7 @@ import unittest
 from jsonschema import Draft202012Validator
 
 from test_model import ROOT, contribution, state_for
-from scripts.model import Invalid, validate_state
+from scripts.model import Invalid, digest, validate_state
 
 SCHEMA = json.loads((ROOT / 'docs/schemas/submission.schema.json').read_bytes())
 
@@ -253,6 +253,42 @@ class StudyRecordTests(unittest.TestCase):
         record['sharing'][0]['outcomes'][0]['size'] = '400'
         p['studies'] = [record]
         self.assertTrue(errors(p))
+
+
+class EditionTests(unittest.TestCase):
+    def test_earlier_versions_reject_editions(self):
+        for version in ('1.0', '1.1', '1.2', '1.3'):
+            p = contribution()
+            p['schema_version'] = version
+            p['edition'] = {'number': 1, 'replaces_sha256': None}
+            with self.subTest(version=version), self.assertRaises(Invalid):
+                validate_state(state_for(p), ROOT)
+
+    def test_the_first_edition_replaces_nothing(self):
+        p = submission()
+        p['edition'] = {'number': 1, 'replaces_sha256': None}
+        self.assertEqual(errors(p), [])
+        p['edition']['replaces_sha256'] = digest(contribution())
+        self.assertTrue(errors(p))
+
+    def test_a_later_edition_names_the_digest_of_the_one_it_replaces(self):
+        first = submission()
+        first['edition'] = {'number': 1, 'replaces_sha256': None}
+        second = copy.deepcopy(first)
+        second['edition'] = {'number': 2, 'replaces_sha256': digest(first)}
+        self.assertEqual(errors(second), [])
+        for wrong in (None, digest(first).upper(), digest(first)[:63], digest(first) + '\n'):
+            with self.subTest(wrong=wrong):
+                second['edition']['replaces_sha256'] = wrong
+                self.assertTrue(errors(second))
+
+    def test_edition_numbers_are_positive_integers_and_nothing_else(self):
+        for edition in ({'number': 0, 'replaces_sha256': None}, {'number': '2', 'replaces_sha256': '0' * 64},
+                        {'number': 2}, {'number': 2, 'replaces_sha256': '0' * 64, 'run': 'RUN-x'}):
+            p = submission()
+            p['edition'] = edition
+            with self.subTest(edition=edition):
+                self.assertTrue(errors(p))
 
 
 if __name__ == '__main__':

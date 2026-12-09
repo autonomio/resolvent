@@ -283,6 +283,25 @@ For each outcome they share, a link records the `shared` count, this study's
 unknown count is `{"state": "unknown"}`; it still names the outcome, so the link
 stays visible. These counts are the inputs to worth.
 
+## Editions (schema 1.4)
+
+An edition is one complete version of a run's contribution. A version describes
+the structure of a contribution; an edition describes its content. A correction to
+an existing run arrives as its next edition: the whole contribution again, under
+the same run `id`, never a patch.
+
+The optional top-level `edition` has a `number` and `replaces_sha256`. Edition 1
+replaces nothing, so its `replaces_sha256` is null; an absent `edition` is edition 1.
+Edition *n* replaces edition *n* − 1 and carries that edition's digest: the
+lowercase hexadecimal SHA-256 of its JSON object serialised with sorted keys, no
+whitespace between tokens, and non-ASCII characters as UTF-8. This is the same
+digest a closure records as `submission_sha256`.
+
+An edition never changes once sent; a later one replaces it, and the earlier
+edition stays byte-identical. `parent_run_id` keeps its meaning: continued research
+is a new run linked to its parent. Until a world accepts 1.4, a correction is still
+a new run linked through `parent_run_id`.
+
 ## Identity and history
 
 UUID-based global IDs avoid collisions between concurrent researchers. Each
