@@ -192,7 +192,7 @@ class EnvelopeShapeTests(unittest.TestCase):
         for decimal in ('0.10', '-0.50', '1973', '0'):
             value = {'type': 'quantitative', 'number': {'decimal': decimal}}
             self.assertEqual(errors(submission(envelope={'assertion': {'value': value}})), [])
-        for decimal in (0.1, '1e3', '.5', '01', '1,973', '+2', 'NaN'):
+        for decimal in (0.1, '1e3', '.5', '01', '1,973', '+2', 'NaN', '0.10\n'):
             with self.subTest(decimal=decimal):
                 value = {'type': 'quantitative', 'number': {'decimal': decimal}}
                 self.assertTrue(errors(submission(envelope={'assertion': {'value': value}})))
@@ -217,6 +217,18 @@ class EnvelopeShapeTests(unittest.TestCase):
         for key in ('NCT01234567', 'doi:NEJMoa2034577', 'pmid:0123', 'openalex:A123', 'nct:', 'S-1'):
             with self.subTest(wrong=key):
                 self.assertTrue(errors(submission(envelope={'design': {'study_ids': [key]}})))
+
+    def test_study_keys_end_at_the_end_of_the_string(self):
+        for key in ('nct:NCT01234567\n', 'doi:10.1000/example\n', 'openalex:W123\n', 'pmid:123\n'):
+            with self.subTest(key=key):
+                self.assertTrue(errors(submission(envelope={'design': {'study_ids': [key]}})))
+
+    def test_doi_suffixes_exclude_whitespace_and_control_characters(self):
+        for character in ('\t', '\n', ' ', '\x1c', '\x7f', '\x85', '\xa0', '\u2003', '\u2028', '\u3000', '\ufeff'):
+            with self.subTest(character=repr(character)):
+                key = 'doi:10.1000/ab' + character + 'c'
+                self.assertTrue(errors(submission(envelope={'design': {'study_ids': [key]}})))
+        self.assertEqual(errors(submission(envelope={'design': {'study_ids': ['doi:10.1000/(SICI)1097-é;2-#<x>']}})), [])
 
     def test_unknown_envelope_fields_are_rejected(self):
         self.assertTrue(errors(submission(envelope={'confidence': 'high'})))
