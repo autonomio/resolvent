@@ -271,19 +271,23 @@ A study record describes one study once, for every claim that rests on it. A
 contribution lists them in the optional top-level `studies`, and an envelope's
 `design.study_ids` points to them.
 
-A study's `id` is an identifier it already has, used as given with a lowercase
-prefix and never hashed. The first that applies is the key:
-
-1. its registration number, prefixed with the registry: `nct:NCT01234567`,
-   `isrctn:ISRCTN12345678`;
-2. its main report's DOI: `doi:10.1056/…`;
-3. its main report's OpenAlex work ID or PubMed ID: `openalex:W2741809807`,
-   `pmid:31043290`.
+A study's `id` is one of the identifiers it already has, used as given with a
+lowercase prefix: a registration number prefixed with its registry, such as
+`nct:NCT01234567` or `isrctn:ISRCTN12345678`, a report's DOI, such as
+`doi:10.1056/…`, or a report's OpenAlex work ID or PubMed ID, such as
+`openalex:W2741809807` or `pmid:31043290`. The contribution refers to the study by
+it.
 
 `identifiers` lists everything known: every `registrations` entry, and for each of
 the study's `reports` its `doi`, `openalex` and `pmid` where known, whether it is the
-`main` report, and the `source_ids` of the sources that hold it. The key is one of
-these identifiers. Records that share any identifier are the same study.
+`main` report, and the `source_ids` of the sources that hold it. A producer sends
+every registration and report identifier the study has, and the `id` is one of
+them. Records that share any identifier are the same study.
+
+The producer never chooses the study's key. Resolvent assigns it from the study's
+identifiers in a fixed registry order, never hashed, and an assigned key never
+changes. When two records turn out to be the same study, the key that comes first
+in that order wins, and the other stays an alias that still resolves.
 
 `design` holds the study's `type`, `population`, `sample_size`, `groups` with their
 sizes, `controls`, `procedures`, `analysis` and `funding`, each as reported or in
