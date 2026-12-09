@@ -488,10 +488,10 @@
       "sha256": "4d5e9b84b2c97e253b7a32553eda2f44129012ba465cb0020bfee05e1734b517"
     },
     "docs/Ontology.md": {
-      "bytes": 32058,
-      "git_blob": "6043e1cbc3a15e473446390d8f0fb33470dd52e4",
+      "bytes": 32835,
+      "git_blob": "d09fb48dc3265544c482ca2fea0f50a6b1dc7260",
       "mode": "100644",
-      "sha256": "676d447e68b4c9a01bc8be09d863891b685756bae19d4c45ad8bdafbc87178da"
+      "sha256": "2484177584ba183c1089ece2fe22289d0584e41a70a62a24674b8cbb4b3f94de"
     },
     "docs/PLUGIN_DESIGN.md": {
       "bytes": 13922,
@@ -1184,10 +1184,10 @@
       "sha256": "2aadcca5857e78007915a7cec71b7bac726bd7504ddc093f074341629d763eac"
     },
     "tests/test_claim_envelope.py": {
-      "bytes": 18909,
-      "git_blob": "6bd05d3de7eb572bb285b3d9c2ce42e9bf10f891",
+      "bytes": 19142,
+      "git_blob": "da1c365f9e33bd335835a24e505cc7524a49aebd",
       "mode": "100644",
-      "sha256": "a2ff61af3f1d2abef10026ea765ef14efdf41091b4516547cd63bbee1c954cff"
+      "sha256": "10d6557557a106d7e795712b89f160e75c537670791669304f6f45dd62d23409"
     },
     "tests/test_core_merge.py": {
       "bytes": 21577,
