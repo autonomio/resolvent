@@ -253,6 +253,36 @@ Schema 1.4 defines the envelope in `docs/schemas/submission.schema.json`. Versio
 can carry it into the canonical claim. Earlier versions reject the field. The
 existing claim fields remain, and are deprecated only once readers use the envelope.
 
+## Study records (schema 1.4)
+
+A study record describes one study once, for every claim that rests on it. A
+contribution lists them in the optional top-level `studies`, and an envelope's
+`design.study_ids` points to them.
+
+A study's `id` is an identifier it already has, used as given with a lowercase
+prefix and never hashed. The first that applies is the key:
+
+1. its registration number, prefixed with the registry: `nct:NCT01234567`,
+   `isrctn:ISRCTN12345678`;
+2. its main report's DOI: `doi:10.1056/…`;
+3. its main report's OpenAlex work ID or PubMed ID: `openalex:W2741809807`,
+   `pmid:31043290`.
+
+`identifiers` lists everything known: every `registrations` entry, and for each of
+the study's `reports` its `doi`, `openalex` and `pmid` where known, whether it is the
+`main` report, and the `source_ids` of the sources that hold it. The key is one of
+these identifiers. Records that share any identifier are the same study.
+
+`design` holds the study's `type`, `population`, `sample_size`, `groups` with their
+sizes, `controls`, `procedures`, `analysis` and `funding`, each as reported or in
+one of the unstated states. Counts are integers.
+
+`sharing` lists the other studies this one shares `participants` or `data` with.
+For each outcome they share, a link records the `shared` count, this study's
+`size` and the other study's `other_size`, all counted for that outcome. An
+unknown count is `{"state": "unknown"}`; it still names the outcome, so the link
+stays visible. These counts are the inputs to worth.
+
 ## Identity and history
 
 UUID-based global IDs avoid collisions between concurrent researchers. Each

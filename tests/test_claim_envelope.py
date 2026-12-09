@@ -175,5 +175,85 @@ class EnvelopeShapeTests(unittest.TestCase):
         self.assertTrue(errors(submission(envelope={'outcome': {'units': 'mg'}})))
 
 
+def study():
+    return {
+        'id': 'nct:NCT01234567',
+        'identifiers': {
+            'registrations': ['nct:NCT01234567', 'euctr:2015-001234-56'],
+            'reports': [
+                {'main': True, 'doi': 'doi:10.1000/example.1', 'openalex': 'openalex:W2741809807',
+                 'pmid': 'pmid:31043290', 'source_ids': ['s1']},
+                {'main': False, 'pmid': 'pmid:32000001'},
+            ],
+        },
+        'design': {'type': 'randomised controlled trial', 'population': 'adults with type 2 diabetes',
+                   'sample_size': 412, 'groups': [{'name': 'drug A', 'size': 206}, {'name': 'placebo', 'size': {'state': 'unreported'}}],
+                   'controls': 'placebo', 'procedures': {'state': 'unreported'}, 'analysis': 'ANCOVA',
+                   'funding': {'state': 'unknown'}},
+        'sharing': [{'study_id': 'doi:10.1000/example.2', 'shares': 'participants',
+                     'outcomes': [{'outcome': 'HbA1c at 12 weeks', 'shared': 40, 'size': 400, 'other_size': 100},
+                                  {'outcome': 'weight at 12 weeks', 'shared': {'state': 'unknown'},
+                                   'size': 380, 'other_size': 95}]}],
+    }
+
+
+class StudyRecordTests(unittest.TestCase):
+    def test_earlier_versions_reject_study_records(self):
+        for version in ('1.0', '1.1', '1.2', '1.3'):
+            p = contribution()
+            p['schema_version'] = version
+            p['studies'] = [study()]
+            with self.subTest(version=version), self.assertRaises(Invalid):
+                validate_state(state_for(p), ROOT)
+
+    def test_a_study_record_is_valid(self):
+        p = submission(envelope={'design': {'study_ids': ['nct:NCT01234567']}})
+        p['studies'] = [study()]
+        self.assertEqual(errors(p), [])
+
+    def test_a_minimal_study_record_lists_its_identifiers(self):
+        p = submission()
+        p['studies'] = [{'id': 'doi:10.1000/example.1',
+                         'identifiers': {'registrations': [], 'reports': [{'main': True, 'doi': 'doi:10.1000/example.1'}]}}]
+        self.assertEqual(errors(p), [])
+        p['studies'][0].pop('identifiers')
+        self.assertTrue(errors(p))
+
+    def test_keys_are_prefixed_identifiers_used_as_given(self):
+        for key in ('NCT01234567', 'S-1', 'Nct:NCT01234567', 'doi:10.1000/x y', 'pmid:abc'):
+            p = submission()
+            p['studies'] = [dict(study(), id=key)]
+            with self.subTest(key=key):
+                self.assertTrue(errors(p))
+
+    def test_each_report_carries_a_published_identifier(self):
+        p = submission()
+        record = study()
+        record['identifiers']['reports'].append({'main': False, 'source_ids': ['s1']})
+        p['studies'] = [record]
+        self.assertTrue(errors(p))
+        record['identifiers']['reports'][-1]['doi'] = 'nct:NCT01234567'
+        self.assertTrue(errors(p))
+
+    def test_sharing_records_counts_and_both_sizes_for_each_outcome(self):
+        p = submission()
+        record = study()
+        p['studies'] = [record]
+        record['sharing'][0]['outcomes'][0].pop('other_size')
+        self.assertTrue(errors(p))
+        record = study()
+        record['sharing'][0]['outcomes'][0]['shared'] = -1
+        p['studies'] = [record]
+        self.assertTrue(errors(p))
+        record = study()
+        record['sharing'][0]['shares'] = 'authors'
+        p['studies'] = [record]
+        self.assertTrue(errors(p))
+        record = study()
+        record['sharing'][0]['outcomes'][0]['size'] = '400'
+        p['studies'] = [record]
+        self.assertTrue(errors(p))
+
+
 if __name__ == '__main__':
     unittest.main()
