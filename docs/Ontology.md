@@ -278,10 +278,10 @@ are those at `base_commit` absent from the start revision's tree. The window is 
 claim valid time, evidence or an independent clock. Profile 1.3 cannot carry a
 change-signal trigger or `subject_ids` and remains 1.3 when completed. A completed
 1.3 record has reviewed every claim in its workset. Its optional pending operations
-record judgments blocked by a grouped dependency cycle and carry their original
-basis and raw cycle edges. They do not form equivalence groups, write links or
-change uncertainty before a reviewed maintenance record applies them. Earlier
-profiles remain readable.
+record judgments blocked by a grouped graph dependency or evidence-premise cycle
+and carry their original basis and raw cycle witnesses. Equivalence groups,
+links and uncertainty change only when a reviewed maintenance record applies
+those judgments. Earlier profiles remain readable.
 
 ## Nightly briefs
 

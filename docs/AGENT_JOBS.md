@@ -269,14 +269,15 @@ inputs, the operations and findings, and the pass's part of the nightly brief:
 }
 ```
 
-#### Pending grouped dependency judgments
+#### Pending grouped cycle judgments
 
 The writer projects the entire proposal before it selects any operations to
-apply. Two equivalences can pass separately and still create a dependency
-cycle together. Grade settlements may need the group created by the same batch.
-For a grouped dependency cycle, the writer keeps the involved operations and
-their dependent reassessments together as a pending component. It validates the
-remaining operations together before applying them. The workset still records
+apply. Two equivalences can pass separately and still create a cycle together
+in either graph dependencies or evidence premises. Grade settlements may need
+the group created by the same batch. The writer keeps the operations involved in
+each grouped cycle and their dependent reassessments together as a pending
+component. It validates the remaining operations together before applying them.
+The workset still records
 coverage for every addition and completes once for its original Git window. The
 next window starts at that completion's base as usual. Its nightly brief counts
 applied operations only. Describe pending judgments as pending in the brief.
@@ -284,22 +285,27 @@ applied operations only. Describe pending judgments as pending in the brief.
 The writer's dry run and apply output list the components under
 `pending_operations`. The completed maintenance record retains the original
 operations, basis IDs, read digests and raw directed cycle edges. Each edge has
-its projected `sha256` and its accepted-base `base_sha256` (null for a proposed
-new edge). The pinned `recent` read lists unresolved components from all accepted
-worksets, even after the nightly window advances. Each component reference is
-the original workset ID followed by `#` and its first sorted operation ID.
+its projected `sha256` and its accepted-base `base_sha256`. A graph witness names
+the connector `id` and has a null base digest for a proposed new connector.
+An evidence-premise witness names the `evidence_id`, the dependent claim
+(`from`) and the premise claim (`to`). Both digests identify the evidence
+record in that pass. The pinned `recent` read lists unresolved components from
+all accepted worksets, even after the nightly window advances. Each component
+reference is the original workset ID followed by `#` and its first sorted operation ID.
 A component stays pending until an accepted replay records it.
 
-If evidence warrants correcting a named blocker outside the frozen window,
+If evidence warrants correcting a named graph blocker outside the frozen window,
 select its endpoints in an ordinary maintenance workset and submit a
 `linkage` with that connector's ID, its current `previous_sha256`, and the
 evidence that supports the correction in `basis_ids`. This is a separate,
-independently reviewed PR. If evidence supports keeping the existing edge,
-preserve the pending judgment.
+independently reviewed PR. For an evidence-premise blocker, the witnesses show
+which support must be reconsidered. A replay can revise a pending judgment
+when the cited evidence warrants it. If the evidence still warrants the
+original judgments and the cycle remains, preserve the pending component.
 
-After the correction is accepted, start from accepted main and prepare an
-ordinary, independently reviewed maintenance workset selecting the subjects
-needed for replay. Use the usual snapshot and coverage fields,
+Start from accepted main, including any separately accepted correction, and
+prepare an ordinary, independently reviewed maintenance workset selecting the
+subjects needed for replay. Use the usual snapshot and coverage fields,
 `"model_operations": []`, and `"resume_pending": {"M-...#local-id": {}}`.
 The writer takes all operations in each named component, checks their original
 reads against the new base, and validates them together. A changed cycle edge

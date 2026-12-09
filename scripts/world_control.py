@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from scripts.model import MAX_FILE_BYTES, Invalid, digest, fail, indexes, load_state, read_data, validate_state
 from scripts.multipart import part_path
 from scripts.temporal import merge_temporal, temporal_scope
-from scripts.model_operations import GroupedDependencyCycle, apply_operations, check_merges, equivalence_groups, model_digest
+from scripts.model_operations import GroupedCycle, apply_operations, check_merges, equivalence_groups, model_digest
 from scripts.recent_recovery import cycle_blocks, pending_recoveries, replay_operations
 
 NAMESPACE = uuid.UUID('f546a1e4-a5b6-4a1d-9b85-d348abf54b03')
@@ -272,7 +272,7 @@ def plan_maintenance(state, maintenance_id, decisions, policy_root):
         blocked_by_cycle = False
         try:
             validate_state(after, policy_root, require_closure=True)
-        except GroupedDependencyCycle as error:
+        except GroupedCycle as error:
             if not recent:
                 if 'resume_pending' in decisions:
                     raise Invalid(f'{error}. The recorded judgments remain pending. Review the recorded cycle edges.') from None

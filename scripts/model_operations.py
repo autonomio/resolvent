@@ -12,8 +12,24 @@ UNCERTAINTY = {'low', 'medium', 'high'}
 LOCAL_ID = re.compile(r'[a-z][a-z0-9_-]{0,63}')
 
 
-class GroupedDependencyCycle(Invalid):
-    """The projected model has a cycle after accepted equivalences are grouped."""
+class GroupedCycle(Invalid):
+    """Equivalence grouping exposes a cycle in the projected model."""
+
+
+class GroupedDependencyCycle(GroupedCycle):
+    """An active graph dependency cycle after grouping."""
+
+
+class GroupedEvidenceCycle(GroupedCycle):
+    """An evidence-premise cycle after grouping."""
+
+
+def evidence_premise_edges(evidence):
+    """Yield the evidence record and raw endpoints of each premise edge."""
+    for item in evidence.values():
+        for dependent in item['claim_ids']:
+            for premise in item['premise_claim_ids']:
+                yield item, dependent, premise
 
 
 def model_digest(state):
@@ -159,13 +175,16 @@ def validate_operations(state, policy_root=None):
     graph = idx.get('graph',{})
     for edge in graph.values():
         fail(root(edge['from']) != root(edge['to']), 'Equivalence creates a self-connector')
-    premise_edges = [(root(cid),root(premise)) for item in idx.get('evidence',{}).values()
-                     for cid in item['claim_ids'] for premise in item['premise_claim_ids']]
-    acyclic(premise_edges, 'grouped evidential self-validation')
     current = current_assessments(ops)
     for subject, ref in current.items():
         fail(records[subject][1]['uncertainty'] == ops[ref]['uncertainty'],
              'Current claim uncertainty differs from its assessment history')
+    try:
+        acyclic([(root(dependent), root(premise))
+                 for _, dependent, premise in evidence_premise_edges(idx.get('evidence', {}))],
+                'grouped evidential self-validation')
+    except Invalid as error:
+        raise GroupedEvidenceCycle(str(error)) from None
     try:
         acyclic([(root(r['from']), root(r['to'])) for r in graph.values()
                  if r['type'] == 'dependency' and r['state'] == 'active'], 'grouped dependency')

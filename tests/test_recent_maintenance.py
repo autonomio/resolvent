@@ -345,6 +345,12 @@ class RecentTests(unittest.TestCase):
             gate(self.repo, merged)
 
     def test_cycle_retains_both_merges_and_their_grade_after_the_window_advances(self):
+        self.check_cycle_recovery('graph')
+
+    def test_evidence_cycle_retains_premises_and_replays_after_the_window_advances(self):
+        self.check_cycle_recovery('evidence')
+
+    def check_cycle_recovery(self, witness_kind):
         older = run('3', [('Synthetic A.', 'medium', {}), ('Synthetic B.', 'high', {})])
         newer = run('4', [('Synthetic A rephrased.', 'high', {}), ('Synthetic B rephrased.', 'high', {}),
                           ('Synthetic independent addition.', 'high', {})])
@@ -354,11 +360,20 @@ class RecentTests(unittest.TestCase):
                     'spec': 'structural:moderate:inward', 'reason': 'Synthetic dependency.',
                     'uncertainty': 'high', 'evidence_ids': [evidence]}
 
-        older['connectors'] = [dependency('r1', 'c1', 'c2', 'e1')]
-        newer['connectors'] = [dependency('r1', 'c2', 'c1', 'e2')]
+        if witness_kind == 'evidence':
+            older['evidence'][0].update(kind='derivation', independent=False, premise_claim_ids=['c2'])
+            newer['evidence'][1].update(kind='derivation', independent=False, premise_claim_ids=['c1'])
+            originals = [ident(older, 'evidence', 'e1'), ident(newer, 'evidence', 'e2')]
+            witness_id = 'evidence_id'
+            cycle_error = 'Circular grouped evidential self-validation'
+        else:
+            older['connectors'] = [dependency('r1', 'c1', 'c2', 'e1')]
+            newer['connectors'] = [dependency('r1', 'c2', 'c1', 'e2')]
+            originals = [ident(p, 'graph', 'r1') for p in (older, newer)]
+            witness_id = 'id'
+            cycle_error = 'Circular grouped dependency'
         self.admit(older, '2026-01-03T12:00:00Z')
         self.admit(newer, '2026-01-04T12:00:00Z')
-        original_edges = [ident(p, 'graph', 'r1') for p in (older, newer)]
         a, b = [ident(older, 'claims', f'c{i}') for i in range(1, 3)]
         a_prime, b_prime, fresh = [ident(newer, 'claims', f'c{i}') for i in range(1, 4)]
         evidence = ident(newer, 'evidence', 'e3')
@@ -381,6 +396,18 @@ class RecentTests(unittest.TestCase):
         judgments = [merge('merge-a', a, a_prime, 1), merge('merge-b', b, b_prime, 2), grade, link]
         decision = {'expected_model_sha256': model_digest(state), 'model_operations': judgments,
                     'reviewed_claim_ids': record['claim_ids'], 'nightly_brief': texts(record)}
+        if witness_kind == 'evidence':
+            # Each equivalence is safe alone. Raw self-support still fails before partitioning.
+            for proposal in ([judgments[0], grade], [judgments[1]]):
+                single = plan_maintenance(state, record['id'], dict(decision, model_operations=proposal), ROOT)
+                self.assertNotIn('pending_operations', single[path])
+                self.assertEqual(len(single[path]['model_operations']), len(proposal))
+            evidence_path = f'evidence/{originals[0]}.yaml'
+            raw_cycle = dict(state, **{evidence_path: dict(state[evidence_path], premise_claim_ids=[a])})
+            with self.assertRaisesRegex(Invalid, 'Circular evidential self-validation'):
+                plan_maintenance(raw_cycle, record['id'],
+                                 dict(decision, expected_model_sha256=model_digest(raw_cycle)), ROOT)
+
         changes = plan_maintenance(state, record['id'], decision, ROOT)
         result = changes[path]
         self.assertEqual(result['reviewed_claim_ids'], sorted([a_prime, b_prime, fresh]))
@@ -389,9 +416,16 @@ class RecentTests(unittest.TestCase):
         self.assertEqual(changes[link_path], link['record'])
         block, = result['pending_operations']
         self.assertEqual([op['id'] for op in block['operations']], ['grade-a', 'merge-a', 'merge-b'])
-        self.assertEqual({edge['id']: (edge['from'], edge['to'], edge['base_sha256']) for edge in block['cycle_edges']},
-                         {rid: (state[f'graph/{rid}.yaml']['from'], state[f'graph/{rid}.yaml']['to'],
-                                digest(state[f'graph/{rid}.yaml'])) for rid in original_edges})
+        expected_witnesses = [
+            {witness_id: rid, 'from': start, 'to': end,
+             'sha256': digest(state[f'{witness_kind}/{rid}.yaml']),
+             'base_sha256': digest(state[f'{witness_kind}/{rid}.yaml'])}
+            for rid, start, end in zip(originals, (a, b_prime), (b, a_prime))
+        ]
+        self.assertEqual(block['cycle_edges'], sorted(expected_witnesses, key=lambda edge: edge[witness_id]))
+        if witness_kind == 'evidence':
+            for rid, op in zip(originals, block['operations'][1:]):
+                self.assertEqual(op['read_sha256'][rid], digest(state[f'evidence/{rid}.yaml']))
         reversed_changes = plan_maintenance(state, record['id'],
                                             dict(decision, model_operations=list(reversed(judgments))), ROOT)
         self.assertEqual(reversed_changes[path]['pending_operations'], result['pending_operations'])
@@ -426,7 +460,7 @@ class RecentTests(unittest.TestCase):
         forged = copy.deepcopy(result)
         forged['pending_operations'][0]['cycle_edges'][0]['base_sha256'] = '0' * 64
         write_state(self.repo, {path: forged})
-        with self.assertRaisesRegex(Invalid, 'differ from the grouped dependency blockers'):
+        with self.assertRaisesRegex(Invalid, 'differ from the grouped cycle blockers'):
             gate(self.repo, base)
         write_state(self.repo, {path: result})
         current = load_state(self.repo)
@@ -456,9 +490,38 @@ class RecentTests(unittest.TestCase):
 
         replay_fields = {'resume_pending': {ref: {}}}
         replay_task, replay_state, replay_input = prepare_reviewed([a_prime, b_prime], **replay_fields)
-        with self.assertRaisesRegex(Invalid, 'Circular grouped dependency.*remain pending'):
+        with self.assertRaisesRegex(Invalid, cycle_error + '.*remain pending'):
             plan_maintenance(replay_state, replay_task['id'], replay_input, ROOT)
-        old_rid = original_edges[0]
+        if witness_kind == 'evidence':
+            # The evidence warrants overlap, so revise the judgment through ordinary
+            # maintenance and leave the evidence and original completion intact.
+            revised_b = dict(judgments[1], outcome='overlap',
+                             reason='The cited premises support overlap between the claims.')
+            inputs = dict(replay_input, resume_pending={ref: {'merge-b': revised_b}})
+            base = self.snapshot()
+            applied = plan_maintenance(replay_state, replay_task['id'], inputs, ROOT)
+            replay_path = f"maintenance/{replay_task['id']}.yaml"
+            self.assertEqual([op.get('outcome') for op in applied[replay_path]['model_operations']],
+                             [None, 'equivalent', 'overlap'])
+            for rid in originals:
+                self.assertNotIn(f'evidence/{rid}.yaml', applied)
+            write_state(self.repo, applied)
+            gate(self.repo, base)
+
+            # A replay cannot smuggle an edit to the underlying premise record.
+            forged = dict(applied[replay_path], touched_files=applied[replay_path]['touched_files'] + [evidence_path])
+            write_state(self.repo, {replay_path: forged,
+                                    evidence_path: dict(replay_state[evidence_path], premise_claim_ids=[])})
+            with self.assertRaisesRegex(Invalid, 'A replay applies only the pending operations'):
+                gate(self.repo, base)
+            write_state(self.repo, {replay_path: applied[replay_path], evidence_path: replay_state[evidence_path]})
+            self.commit('2026-01-07T09:00:00Z')
+            query, _ = self.knowledge()
+            self.assertEqual(query.recent(self.repo, at='2026-01-07T10:00:00Z')['pending_operations'], {})
+            self.assertEqual(load_state(self.repo)[path], result)
+            return
+
+        old_rid = originals[0]
         old_path = f'graph/{old_rid}.yaml'
         old_edge = replay_state[old_path]
         old_evidence = ident(older, 'evidence', 'e1')

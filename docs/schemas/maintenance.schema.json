@@ -275,16 +275,40 @@
               "type": "object",
               "additionalProperties": false,
               "required": [
-                "id",
                 "from",
                 "to",
                 "sha256",
                 "base_sha256"
               ],
+              "oneOf": [
+                {
+                  "required": [
+                    "id"
+                  ],
+                  "properties": {
+                    "evidence_id": false
+                  }
+                },
+                {
+                  "required": [
+                    "evidence_id"
+                  ],
+                  "properties": {
+                    "id": false,
+                    "base_sha256": {
+                      "type": "string"
+                    }
+                  }
+                }
+              ],
               "properties": {
                 "id": {
                   "type": "string",
                   "pattern": "^R-[0-9a-f]{32}$"
+                },
+                "evidence_id": {
+                  "type": "string",
+                  "pattern": "^E-[0-9a-f]{32}$"
                 },
                 "from": {
                   "type": "string",
