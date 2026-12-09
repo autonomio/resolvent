@@ -195,6 +195,64 @@ Schema 1.3 changes canonical claim and question records only. Contribution proto
 contribution cannot carry these fields yet: they enter through reviewed maintenance.
 Letting contributions carry them is a separate protocol change and plugin release.
 
+## Claim envelopes (schema 1.4)
+
+A claim envelope is the claim's main structured record: the statement restated in
+typed parts. It sits on the claim as the optional `envelope` field, beside the
+statement, which stays the human-readable form. An envelope restates what the
+statement and its evidence say; it never strengthens, generalises or adds to them.
+Its parts are all optional:
+
+- `scope`: where the claim holds, twice over. `observed` is where the evidence was
+  gathered; `asserted` is where the claim says it applies. Each has `population`,
+  `interventions`, `comparators`, `setting`, `conditions` and `time`, as written.
+- `outcome`: what the assertion is about: `name`, `measurement`, `metric`, `unit`,
+  `time_point` and `comparison`, as written. Units are never converted.
+- `assertion`: the `relation` (causal, associative, descriptive, comparative,
+  predictive or existential), the `value` and the statistical `uncertainty`.
+- `design`: the `study_ids` of the study records the evidence comes from.
+- `provenance`: the claim's own `evidence_ids` and `source_ids`, and a `derivation`
+  saying whether the value was `reported` or `calculated`, with the method and its
+  inputs.
+- `assessments`: study bias, bias from missing results and certainty of the
+  evidence. Each names its `method`, its `judgement` as decided and who decided it
+  (`decided_by`); a study-bias assessment names its `study_id`.
+
+A value has a `type`, and each type has one shape:
+
+| Type | Fields | Example |
+| --- | --- | --- |
+| `quantitative` | `number` | an increase of 23% |
+| `interval` | `low`, `high` | an increase of between 15% and 31% |
+| `distributional` | `statistic`, `centre` | a mean of 23% |
+| `directional` | `direction`: increase, decrease or no_change | an increase |
+| `boolean` | `present` | present |
+| `qualitative` | `text` | altered morphology |
+
+Statistical uncertainty is typed as the source reports it: a `confidence_interval`
+with its `level`, `low` and `high`; a `standard_deviation` or `standard_error` with
+one `number`; or an `interquartile_range` with `low` and `high`. A distribution's
+spread, such as "mean 23%, SD 4%", is the mean as a distributional value and the SD
+as its uncertainty. Statistical uncertainty is a property of a number. The claim's
+ordinal `uncertainty` and the envelope's assessments are separate judgements, and
+none of the three is derived from another.
+
+Every number is exact decimal text in `decimal`, as answer ranges are, so `0.10`
+stays `0.10`. A number may carry a `span`: its `start` and `end` in the statement,
+counted in Unicode code points with the end excluded, and the `text` found there.
+The span's text is in the statement at that position, and its digits are the
+decimal's digits in order.
+
+Partial specification has four states. An absent part or field was not recorded.
+A field set to `{"state": ...}` was looked for, and is `unknown`, `unreported` by the
+source, or `not_applicable` to this claim, with an optional `note`. An empty
+envelope is valid.
+
+Schema 1.4 defines the envelope in `docs/schemas/submission.schema.json`. Version
+1.4 is not yet accepted, so no contribution carries an envelope until admission
+can carry it into the canonical claim. Earlier versions reject the field. The
+existing claim fields remain, and are deprecated only once readers use the envelope.
+
 ## Identity and history
 
 UUID-based global IDs avoid collisions between concurrent researchers. Each

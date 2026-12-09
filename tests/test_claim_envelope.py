@@ -1,0 +1,179 @@
+"""Schema 1.4 definitions of claim envelopes, checked before the version is accepted."""
+from __future__ import annotations
+
+import copy
+import json
+import unittest
+
+from jsonschema import Draft202012Validator
+
+from test_model import ROOT, contribution, state_for
+from scripts.model import Invalid, validate_state
+
+SCHEMA = json.loads((ROOT / 'docs/schemas/submission.schema.json').read_bytes())
+
+
+def accepting_1_4():
+    schema = copy.deepcopy(SCHEMA)
+    schema['properties']['schema_version']['enum'].append('1.4')
+    return Draft202012Validator(schema)
+
+
+def submission(**claim_fields):
+    p = contribution()
+    p['schema_version'] = '1.4'
+    p['claims'][0].update(claim_fields)
+    return p
+
+
+def envelope():
+    return {
+        'scope': {
+            'observed': {'population': 'adults aged 18 to 65 in three trials', 'interventions': ['drug A'],
+                         'comparators': ['placebo'], 'setting': {'state': 'unreported'},
+                         'conditions': ['type 2 diabetes'], 'time': '12 weeks'},
+            'asserted': {'population': 'adults with type 2 diabetes', 'interventions': ['drug A'],
+                         'comparators': ['placebo']},
+        },
+        'outcome': {'name': 'HbA1c', 'measurement': 'laboratory assay', 'metric': 'mean difference',
+                    'unit': 'percentage points', 'time_point': '12 weeks', 'comparison': 'placebo'},
+        'assertion': {
+            'relation': 'causal',
+            'value': {'type': 'quantitative', 'number': {'decimal': '-0.50', 'span': {'start': 10, 'end': 15, 'text': '-0.50'}}},
+            'uncertainty': {'kind': 'confidence_interval', 'level': '95',
+                            'low': {'decimal': '-0.72'}, 'high': {'decimal': '-0.28'}},
+        },
+        'design': {'study_ids': ['nct:NCT01234567', 'doi:10.1000/example.2']},
+        'provenance': {'evidence_ids': ['e1'], 'source_ids': ['s1'],
+                       'derivation': {'kind': 'calculated', 'method': 'inverse-variance fixed effect',
+                                      'inputs': ['group means and standard deviations']}},
+        'assessments': [
+            {'kind': 'study_bias', 'method': 'RoB 2', 'judgement': 'some concerns',
+             'decided_by': 'A. Reviewer', 'study_id': 'nct:NCT01234567'},
+            {'kind': 'certainty', 'method': 'GRADE', 'judgement': 'moderate', 'decided_by': 'A. Reviewer'},
+        ],
+    }
+
+
+def errors(record):
+    return list(accepting_1_4().iter_errors(record))
+
+
+class EnvelopeVersionTests(unittest.TestCase):
+    def test_1_4_is_defined_but_not_yet_accepted(self):
+        with self.assertRaisesRegex(Invalid, 'schema_version'):
+            validate_state(state_for(submission(envelope=envelope())), ROOT)
+
+    def test_earlier_versions_reject_an_envelope(self):
+        for version in ('1.0', '1.1', '1.2', '1.3'):
+            p = submission(envelope=envelope())
+            p['schema_version'] = version
+            with self.subTest(version=version), self.assertRaises(Invalid):
+                validate_state(state_for(p), ROOT)
+            self.assertTrue(errors(p))
+
+    def test_a_1_4_claim_without_an_envelope_is_valid(self):
+        self.assertEqual(errors(submission()), [])
+
+
+class EnvelopeShapeTests(unittest.TestCase):
+    def test_a_full_envelope_is_valid(self):
+        self.assertEqual(errors(submission(envelope=envelope())), [])
+
+    def test_partial_envelopes_are_valid(self):
+        for part in ('scope', 'outcome', 'assertion', 'design', 'provenance', 'assessments'):
+            with self.subTest(part=part):
+                self.assertEqual(errors(submission(envelope={part: envelope()[part]})), [])
+        self.assertEqual(errors(submission(envelope={})), [])
+
+    def test_unknown_unreported_and_not_applicable_are_distinct_states(self):
+        for state in ('unknown', 'unreported', 'not_applicable'):
+            with self.subTest(state=state):
+                record = {'outcome': {'unit': {'state': state}}, 'design': {'state': state, 'note': 'Why.'},
+                          'assertion': {'relation': {'state': state}, 'uncertainty': {'state': state}}}
+                self.assertEqual(errors(submission(envelope=record)), [])
+        self.assertTrue(errors(submission(envelope={'outcome': {'unit': {'state': 'absent'}}})))
+
+    def test_each_value_type_has_its_own_shape(self):
+        number = {'decimal': '23'}
+        values = [
+            {'type': 'quantitative', 'number': number},
+            {'type': 'interval', 'low': {'decimal': '15'}, 'high': {'decimal': '31'}},
+            {'type': 'distributional', 'statistic': 'mean', 'centre': number},
+            {'type': 'directional', 'direction': 'increase'},
+            {'type': 'boolean', 'present': False},
+            {'type': 'qualitative', 'text': 'altered morphology'},
+        ]
+        for value in values:
+            with self.subTest(type=value['type']):
+                self.assertEqual(errors(submission(envelope={'assertion': {'value': value}})), [])
+        wrong = [
+            {'type': 'quantitative', 'low': number, 'high': number},
+            {'type': 'interval', 'number': number},
+            {'type': 'directional', 'direction': 'up'},
+            {'type': 'boolean', 'present': 'absent'},
+            {'type': 'qualitative'},
+            {'type': 'ordinal', 'text': 'high'},
+        ]
+        for value in wrong:
+            with self.subTest(wrong=value):
+                self.assertTrue(errors(submission(envelope={'assertion': {'value': value}})))
+
+    def test_relations_are_a_closed_list(self):
+        for relation in ('causal', 'associative', 'descriptive', 'comparative', 'predictive', 'existential'):
+            self.assertEqual(errors(submission(envelope={'assertion': {'relation': relation}})), [])
+        self.assertTrue(errors(submission(envelope={'assertion': {'relation': 'correlational'}})))
+
+    def test_statistical_uncertainty_is_typed_as_reported(self):
+        cases = [
+            {'kind': 'confidence_interval', 'level': '95', 'low': {'decimal': '1'}, 'high': {'decimal': '2'}},
+            {'kind': 'standard_deviation', 'number': {'decimal': '4'}},
+            {'kind': 'standard_error', 'number': {'decimal': '0.4'}},
+            {'kind': 'interquartile_range', 'low': {'decimal': '1'}, 'high': {'decimal': '3'}},
+        ]
+        for case in cases:
+            with self.subTest(kind=case['kind']):
+                self.assertEqual(errors(submission(envelope={'assertion': {'uncertainty': case}})), [])
+        wrong = [
+            {'kind': 'confidence_interval', 'low': {'decimal': '1'}, 'high': {'decimal': '2'}},
+            {'kind': 'standard_deviation', 'low': {'decimal': '1'}, 'high': {'decimal': '2'}},
+            {'kind': 'variance', 'number': {'decimal': '16'}},
+            '95% CI 1 to 2',
+        ]
+        for case in wrong:
+            with self.subTest(wrong=case):
+                self.assertTrue(errors(submission(envelope={'assertion': {'uncertainty': case}})))
+
+    def test_numbers_are_exact_decimal_text(self):
+        for decimal in ('0.10', '-0.50', '1973', '0'):
+            value = {'type': 'quantitative', 'number': {'decimal': decimal}}
+            self.assertEqual(errors(submission(envelope={'assertion': {'value': value}})), [])
+        for decimal in (0.1, '1e3', '.5', '01', '1,973', '+2', 'NaN'):
+            with self.subTest(decimal=decimal):
+                value = {'type': 'quantitative', 'number': {'decimal': decimal}}
+                self.assertTrue(errors(submission(envelope={'assertion': {'value': value}})))
+
+    def test_assessments_name_their_method_and_who_decided(self):
+        for kind in ('study_bias', 'missing_results_bias', 'certainty'):
+            record = {'kind': kind, 'method': 'm', 'judgement': 'j', 'decided_by': 'A. Reviewer'}
+            self.assertEqual(errors(submission(envelope={'assessments': [record]})), [])
+        missing = {'kind': 'certainty', 'method': 'GRADE', 'judgement': 'low'}
+        self.assertTrue(errors(submission(envelope={'assessments': [missing]})))
+        self.assertTrue(errors(submission(envelope={'assessments': [dict(missing, decided_by='x', kind='overall')]})))
+
+    def test_design_references_studies_by_prefixed_identifier(self):
+        for key in ('nct:NCT01234567', 'isrctn:ISRCTN12345678', 'doi:10.1056/NEJMoa2034577',
+                    'openalex:W2741809807', 'pmid:31043290'):
+            with self.subTest(key=key):
+                self.assertEqual(errors(submission(envelope={'design': {'study_ids': [key]}})), [])
+        for key in ('NCT01234567', 'doi:NEJMoa2034577', 'pmid:0123', 'openalex:A123', 'nct:', 'S-1'):
+            with self.subTest(wrong=key):
+                self.assertTrue(errors(submission(envelope={'design': {'study_ids': [key]}})))
+
+    def test_unknown_envelope_fields_are_rejected(self):
+        self.assertTrue(errors(submission(envelope={'confidence': 'high'})))
+        self.assertTrue(errors(submission(envelope={'outcome': {'units': 'mg'}})))
+
+
+if __name__ == '__main__':
+    unittest.main()
