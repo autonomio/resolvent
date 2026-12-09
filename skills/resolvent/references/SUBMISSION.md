@@ -33,7 +33,7 @@ of candidate claims and the relevant existing model; no fixed edge count is requ
 `method_metadata`: route-specific fields from ROUTES.md. Keep
 every ordinary route field. Use the selected world's approved protocol: optional
 `valid_time` requires 1.1 or later, source `ancestry` requires 1.2 or later,
-and `report_passage_target` requires 1.3.
+and `report_passage_target` requires 1.3 or later.
 Never silently omit a requested extension on an older world. Run the authoritative
 submission and canonical validators before publication. The plugin does not
 install or weaken repository governance.

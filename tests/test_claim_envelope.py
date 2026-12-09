@@ -75,6 +75,19 @@ class EnvelopeVersionTests(unittest.TestCase):
     def test_a_1_4_claim_without_an_envelope_is_valid(self):
         self.assertEqual(errors(submission()), [])
 
+    def test_later_versions_keep_report_passage_targets(self):
+        p = submission(envelope=envelope())
+        p['parent_run_id'] = 'RUN-' + '2' * 32
+        p['report_passage_target'] = {'submission_sha256': '0' * 64, 'report_id': 'report', 'passage_id': 'p-1'}
+        self.assertEqual(errors(p), [])
+        p['claims'] = []
+        for version, valid in (('1.2', False), ('1.3', True), ('1.4', True)):
+            p['schema_version'] = version
+            with self.subTest(version=version):
+                self.assertEqual(errors(p) == [], valid)
+        p['parent_run_id'] = None
+        self.assertTrue(errors(p))
+
 
 class EnvelopeShapeTests(unittest.TestCase):
     def test_a_full_envelope_is_valid(self):
