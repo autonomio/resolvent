@@ -253,8 +253,11 @@ decimal's digits in order.
 
 Partial specification has four states. An absent part or field was not recorded.
 A field set to `{"state": ...}` was looked for, and is `unknown`, `unreported` by the
-source, or `not_applicable` to this claim, with an optional `note`. An empty
-envelope is valid.
+source, or `not_applicable` to this claim, with an optional `note`. The state
+applies to one field, so the rest are kept: a confidence interval whose level is
+unreported keeps its bounds, and an interval with one reported bound keeps that
+bound. A value's `type`, an uncertainty's `kind`, a number's `decimal` and a span
+are always stated. An empty envelope is valid.
 
 Schema 1.4 defines the envelope in `docs/schemas/submission.schema.json`. Version
 1.4 is not yet accepted, so no contribution carries an envelope until admission

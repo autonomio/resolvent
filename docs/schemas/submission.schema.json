@@ -995,7 +995,14 @@
               "const": "quantitative"
             },
             "number": {
-              "$ref": "#/$defs/number"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/number"
+                },
+                {
+                  "$ref": "#/$defs/unstated"
+                }
+              ]
             }
           },
           "required": [
@@ -1011,10 +1018,24 @@
               "const": "interval"
             },
             "low": {
-              "$ref": "#/$defs/number"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/number"
+                },
+                {
+                  "$ref": "#/$defs/unstated"
+                }
+              ]
             },
             "high": {
-              "$ref": "#/$defs/number"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/number"
+                },
+                {
+                  "$ref": "#/$defs/unstated"
+                }
+              ]
             }
           },
           "required": [
@@ -1031,11 +1052,25 @@
               "const": "distributional"
             },
             "statistic": {
-              "type": "string",
-              "minLength": 1
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "$ref": "#/$defs/unstated"
+                }
+              ]
             },
             "centre": {
-              "$ref": "#/$defs/number"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/number"
+                },
+                {
+                  "$ref": "#/$defs/unstated"
+                }
+              ]
             }
           },
           "required": [
@@ -1109,13 +1144,34 @@
               "const": "confidence_interval"
             },
             "level": {
-              "$ref": "#/$defs/decimal"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/decimal"
+                },
+                {
+                  "$ref": "#/$defs/unstated"
+                }
+              ]
             },
             "low": {
-              "$ref": "#/$defs/number"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/number"
+                },
+                {
+                  "$ref": "#/$defs/unstated"
+                }
+              ]
             },
             "high": {
-              "$ref": "#/$defs/number"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/number"
+                },
+                {
+                  "$ref": "#/$defs/unstated"
+                }
+              ]
             }
           },
           "required": [
@@ -1136,7 +1192,14 @@
               ]
             },
             "number": {
-              "$ref": "#/$defs/number"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/number"
+                },
+                {
+                  "$ref": "#/$defs/unstated"
+                }
+              ]
             }
           },
           "required": [
@@ -1152,10 +1215,24 @@
               "const": "interquartile_range"
             },
             "low": {
-              "$ref": "#/$defs/number"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/number"
+                },
+                {
+                  "$ref": "#/$defs/unstated"
+                }
+              ]
             },
             "high": {
-              "$ref": "#/$defs/number"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/number"
+                },
+                {
+                  "$ref": "#/$defs/unstated"
+                }
+              ]
             }
           },
           "required": [
@@ -1280,16 +1357,30 @@
           ]
         },
         "method": {
-          "type": "string",
-          "minLength": 1
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "$ref": "#/$defs/unstated"
+            }
+          ]
         },
         "judgement": {
           "type": "string",
           "minLength": 1
         },
         "decided_by": {
-          "type": "string",
-          "minLength": 1
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "$ref": "#/$defs/unstated"
+            }
+          ]
         },
         "study_id": {
           "$ref": "#/$defs/study_key"
@@ -1591,9 +1682,16 @@
                 "$ref": "#/$defs/study_key"
               },
               "shares": {
-                "enum": [
-                  "participants",
-                  "data"
+                "anyOf": [
+                  {
+                    "enum": [
+                      "participants",
+                      "data"
+                    ]
+                  },
+                  {
+                    "$ref": "#/$defs/unstated"
+                  }
                 ]
               },
               "outcomes": {

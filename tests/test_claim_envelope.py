@@ -144,6 +144,37 @@ class EnvelopeShapeTests(unittest.TestCase):
             with self.subTest(wrong=case):
                 self.assertTrue(errors(submission(envelope={'assertion': {'uncertainty': case}})))
 
+    def test_a_field_can_be_unstated_while_the_known_fields_are_kept(self):
+        unreported = {'state': 'unreported'}
+        known = {'decimal': '1'}
+        uncertainties = [
+            {'kind': 'confidence_interval', 'level': unreported, 'low': known, 'high': {'decimal': '2'}},
+            {'kind': 'confidence_interval', 'level': '95', 'low': known, 'high': {'state': 'not_applicable'}},
+            {'kind': 'standard_deviation', 'number': unreported},
+            {'kind': 'standard_error', 'number': {'state': 'unknown'}},
+            {'kind': 'interquartile_range', 'low': unreported, 'high': known},
+        ]
+        for case in uncertainties:
+            with self.subTest(uncertainty=case):
+                self.assertEqual(errors(submission(envelope={'assertion': {'uncertainty': case}})), [])
+        values = [
+            {'type': 'quantitative', 'number': {'state': 'unknown'}},
+            {'type': 'interval', 'low': known, 'high': {'state': 'not_applicable'}},
+            {'type': 'distributional', 'statistic': unreported, 'centre': known},
+            {'type': 'distributional', 'statistic': 'median', 'centre': unreported},
+        ]
+        for value in values:
+            with self.subTest(value=value):
+                self.assertEqual(errors(submission(envelope={'assertion': {'value': value}})), [])
+        assessment = {'kind': 'certainty', 'method': unreported, 'judgement': 'low', 'decided_by': {'state': 'unknown'}}
+        self.assertEqual(errors(submission(envelope={'assessments': [assessment]})), [])
+        for missing in ('level', 'low', 'high'):
+            case = dict(uncertainties[0])
+            case.pop(missing)
+            with self.subTest(missing=missing):
+                self.assertTrue(errors(submission(envelope={'assertion': {'uncertainty': case}})))
+        self.assertTrue(errors(submission(envelope={'assertion': {'uncertainty': dict(uncertainties[0], level={'state': 'absent'})}})))
+
     def test_numbers_are_exact_decimal_text(self):
         for decimal in ('0.10', '-0.50', '1973', '0'):
             value = {'type': 'quantitative', 'number': {'decimal': decimal}}
@@ -249,6 +280,8 @@ class StudyRecordTests(unittest.TestCase):
         record['sharing'][0]['shares'] = 'authors'
         p['studies'] = [record]
         self.assertTrue(errors(p))
+        record['sharing'][0]['shares'] = {'state': 'unknown'}
+        self.assertEqual(errors(p), [])
         record = study()
         record['sharing'][0]['outcomes'][0]['size'] = '400'
         p['studies'] = [record]
