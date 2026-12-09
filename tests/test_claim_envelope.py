@@ -222,8 +222,10 @@ def study():
                    'controls': 'placebo', 'procedures': {'state': 'unreported'}, 'analysis': 'ANCOVA',
                    'funding': {'state': 'unknown'}},
         'sharing': [{'study_id': 'doi:10.1000/example.2', 'shares': 'participants',
-                     'outcomes': [{'outcome': 'HbA1c at 12 weeks', 'shared': 40, 'size': 400, 'other_size': 100},
-                                  {'outcome': 'weight at 12 weeks', 'shared': {'state': 'unknown'},
+                     'outcomes': [{'outcome': {'name': 'HbA1c', 'time_point': '12 weeks'},
+                                   'shared': 40, 'size': 400, 'other_size': 100},
+                                  {'outcome': {'name': 'HbA1c', 'time_point': '24 weeks', 'measurement': 'laboratory assay'},
+                                   'shared': {'state': 'unknown'},
                                    'size': 380, 'other_size': 95}]}],
     }
 
@@ -282,6 +284,18 @@ class StudyRecordTests(unittest.TestCase):
         self.assertTrue(errors(p))
         record['sharing'][0]['shares'] = {'state': 'unknown'}
         self.assertEqual(errors(p), [])
+
+    def test_sharing_names_each_outcome_with_its_time_point(self):
+        p = submission()
+        record = study()
+        p['studies'] = [record]
+        record['sharing'][0]['outcomes'][0]['outcome'] = {'name': 'HbA1c', 'time_point': {'state': 'not_applicable'}}
+        self.assertEqual(errors(p), [])
+        for outcome in ('HbA1c at 12 weeks', {'name': 'HbA1c'}, {'time_point': '12 weeks'},
+                        {'name': 'HbA1c', 'time_point': '12 weeks', 'unit': '%'}):
+            record['sharing'][0]['outcomes'][0]['outcome'] = outcome
+            with self.subTest(outcome=outcome):
+                self.assertTrue(errors(p))
         record = study()
         record['sharing'][0]['outcomes'][0]['size'] = '400'
         p['studies'] = [record]
