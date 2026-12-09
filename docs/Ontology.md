@@ -325,10 +325,11 @@ a new run linked through `parent_run_id`.
 
 Worth is the number of independent studies a claim's evidence amounts to. It is
 computed from the study records in the envelope's `design.study_ids` and is never
-supplied as a number. For each pair it uses the sharing entry for the envelope's
-outcome: the entry whose `name` and `time_point` equal the envelope's
-`outcome.name` and `outcome.time_point`, and whose `measurement`, where it gives
-one, equals `outcome.measurement`.
+supplied as a number. For each pair it uses the sharing entries for the envelope's
+outcome: the entries whose `name` and `time_point` equal the envelope's
+`outcome.name` and `outcome.time_point`, and whose `measurement`, where they give
+one, equals `outcome.measurement`. A link may be on either study's record or on
+both.
 
 For two studies, the correlation between their results is taken as its upper
 bound: the shared count divided by the square root of the product of the two
@@ -337,11 +338,15 @@ sizes.
     correlation = shared ÷ √(size × other_size)
 
 The pair is worth 2 ÷ (1 + correlation). Studies with no sharing link have a
-correlation of 0, and two of them are worth 2. A pair whose link has an unknown
-count or size for the outcome, or no single entry for it, has a correlation of 1
-and is worth 1 until the count is known. So does every pair when the envelope does
-not state its outcome's name and time point. A size of 0 gives a correlation of 0.
-A shared count larger than either size is invalid.
+correlation of 0, and two of them are worth 2. Entries for the same pair and
+outcome that agree, with the same shared count and the same two sizes, count as
+one. When they disagree, including entries from different runs, the pair takes the
+highest correlation any of them gives and is flagged for review. A pair whose
+shared count for the outcome is unknown has a correlation of 1 and is worth 1 until
+the count is known. The count is treated as unknown when an entry marks it or
+either size unknown, when the link has no entry for the outcome, and for every pair
+when the envelope does not state its outcome's name and time point. A size of 0
+gives a correlation of 0. A shared count larger than either size is invalid.
 
 A set of *n* studies is worth
 
