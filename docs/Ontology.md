@@ -302,6 +302,50 @@ edition stays byte-identical. `parent_run_id` keeps its meaning: continued resea
 is a new run linked to its parent. Until a world accepts 1.4, a correction is still
 a new run linked through `parent_run_id`.
 
+## Worth (schema 1.4)
+
+Worth is the number of independent studies a claim's evidence amounts to. It is
+computed from the study records in the envelope's `design.study_ids`, using each
+sharing entry whose `outcome` is the envelope's `outcome.name`, and is never
+supplied as a number.
+
+For two studies, the correlation between their results is taken as its upper
+bound: the shared count divided by the square root of the product of the two
+sizes.
+
+    correlation = shared ÷ √(size × other_size)
+
+The pair is worth 2 ÷ (1 + correlation). Studies with no sharing link have a
+correlation of 0, and two of them are worth 2. A pair whose link has an unknown
+count or size for the outcome, or no entry for the outcome, has a correlation of
+1 and is worth 1 until the count is known. A size of 0 gives a correlation of 0.
+A shared count larger than either size is invalid.
+
+A set of *n* studies is worth
+
+    n² ÷ (n + 2 × the sum of the correlations of each pair)
+
+which is the same as dividing by the sum of the correlations over every ordered
+pair with each study counted against itself as 1. For two studies it reduces to
+the pair formula. One study is worth 1.
+
+| Studies | Sharing | Worth |
+| --- | --- | --- |
+| 1 | none | 1 |
+| 2, 100 and 100 participants | none | 2 |
+| 2, 100 and 100 participants | 10 shared | 1.82 |
+| 2, 100 and 100 participants | 12 shared | 1.79 |
+| 2, 400 and 100 participants | 40 shared | 1.67 |
+| 2 | count unknown | 1 |
+| 3 | one pair shares a tenth | 2.81 |
+
+Worth is compared exactly, never in binary floating point: two equal studies
+sharing a ninth of their participants are worth exactly 1.8, which floating point
+computes as 1.7999999999999998. Worth is planned to replace evidence `independent`
+in the rule for low uncertainty, with a floor of 1.8, so that one study never
+qualifies and two studies of similar size qualify when they share at most about a
+tenth of their participants. `independent` is deprecated when that rule changes.
+
 ## Identity and history
 
 UUID-based global IDs avoid collisions between concurrent researchers. Each
