@@ -1,5 +1,5 @@
 {
-  "core_version": "1.14.0",
+  "core_version": "1.15.0",
   "files": {
     ".agents/plugins/marketplace.json": {
       "bytes": 370,
@@ -440,10 +440,10 @@
       "sha256": "5e28711b324e1c700382646c097b71298cfba094e73024a9fac95b30fa114ce0"
     },
     "docs/AGENT_JOBS.md": {
-      "bytes": 23560,
-      "git_blob": "0deef17d336bb581714f1b46ac12a2aa8f6a8d70",
+      "bytes": 24032,
+      "git_blob": "6d1fadb40b02da22934e9c33afc9cb2eb23c7ce1",
       "mode": "100644",
-      "sha256": "b0820e93ff3365f5932202c0107e959081bc6adb91e682bb61d29ba2793f9300"
+      "sha256": "a985f7bff63363283655520c946c5ec3ab0515f3719b90373be9280b5e65d734"
     },
     "docs/CLAUDE_SETUP.md": {
       "bytes": 4828,
@@ -476,10 +476,10 @@
       "sha256": "4d5e9b84b2c97e253b7a32553eda2f44129012ba465cb0020bfee05e1734b517"
     },
     "docs/Ontology.md": {
-      "bytes": 22934,
-      "git_blob": "e447e3a5071b92999f5591c8f0cf9be2767d28b9",
+      "bytes": 22956,
+      "git_blob": "ddb7eabd21ca9ad4db1af601581d88d174b13092",
       "mode": "100644",
-      "sha256": "51eca968c1f10126c4884f4b10e9ffe3f5ffb49d5a54b6d7c9ef11d52e337543"
+      "sha256": "84aabb922585b26882588599baec5a3fc9d26d1a65aee277e62e48911d99f080"
     },
     "docs/PLUGIN_DESIGN.md": {
       "bytes": 13922,
@@ -524,10 +524,10 @@
       "sha256": "7a771983278d776afdc37b0d289a497246a40a12e761261876c7f97db1d11e14"
     },
     "docs/contracts/activity/maintenance.json": {
-      "bytes": 7207,
-      "git_blob": "4c216d8f1fa32908b7f2bb8f4e46f72103b52202",
+      "bytes": 7388,
+      "git_blob": "906760549a8b758c6c34412892c39e5caef3e2d6",
       "mode": "100644",
-      "sha256": "d206e05f6f42e8784953c49761fa61bd8dcfe0ee04ba37b171de788d60c845e4"
+      "sha256": "b357678a7be810be3a4d674f6ed5d1be60823ed286064b07137abc272b5019cf"
     },
     "docs/contracts/activity/model_input_conversation.json": {
       "bytes": 790,
@@ -638,10 +638,10 @@
       "sha256": "a2cab0966a069559bc396931dafc327201e4d4b1a302d8fd7fd42927d749e7e4"
     },
     "docs/schemas/maintenance.schema.json": {
-      "bytes": 12944,
-      "git_blob": "8b412e138e4638a313468479407ca1db46e4c5ee",
+      "bytes": 13618,
+      "git_blob": "4adce374d12acaebc2fdfe9937ad5dcb2ef4e927",
       "mode": "100644",
-      "sha256": "e403f658929a059324dd3beb37b23f45a71ba603dfce8369b9f2bb0a0b685632"
+      "sha256": "f5b91032f1389cfb03cda369eb2b94f0ef857e9977e7d5c63e1e5943c9a659ac"
     },
     "docs/schemas/questions.schema.json": {
       "bytes": 2622,
@@ -770,10 +770,10 @@
       "sha256": "1e20f645a3d3e22a395e3dd8d6ea669d772819a93d735c7e7ecf1043a6f8e7aa"
     },
     "scripts/model_operations.py": {
-      "bytes": 18995,
-      "git_blob": "e91213160a76c20c44eecbf43a7fc6960e0bac9d",
+      "bytes": 19517,
+      "git_blob": "be779db5bb0e2f2651ce2f0059db64bd2e4bc1d4",
       "mode": "100644",
-      "sha256": "33e79a302935814cc3056162bdd661f74a48f598527fe6970ef2d37afd5f9a11"
+      "sha256": "bb914f42d418b486c30a6926916e9ff08e46c03b2b2867c18512118a856ac6e2"
     },
     "scripts/multipart.py": {
       "bytes": 3468,
@@ -824,10 +824,10 @@
       "sha256": "dc1a3b973f84842bdc492d5b6a48a7e04ef10a88df1c4c8d1394037a5222516b"
     },
     "scripts/recent_recovery.py": {
-      "bytes": 11928,
-      "git_blob": "e9ee99cf8021d9be521ba01439574f82ff2e3c80",
+      "bytes": 12566,
+      "git_blob": "f3d66ad5be391497bfd8cb6ff81b55ab7ffe1946",
       "mode": "100644",
-      "sha256": "9c2e97082c73c64e07d37f74a86318b582d905d4358c8b21a7db155efcd9cacf"
+      "sha256": "61333a5f24533c71daa209d43965182085d4c2e285bff5413507d109f835e13a"
     },
     "scripts/reconcile_plugin_assets.py": {
       "bytes": 2445,
@@ -986,10 +986,10 @@
       "sha256": "ef340c8aa91ce285966f59115578704d4d9c69227f4c4e4e8c5a0f2384bbb116"
     },
     "scripts/world_control.py": {
-      "bytes": 22457,
-      "git_blob": "d5273b79d70e0f79a9c12442659c37ef2960995b",
+      "bytes": 22437,
+      "git_blob": "d632ae62c2c8fd65a909c87f8a9e8b381bcf1cce",
       "mode": "100644",
-      "sha256": "3ae333ff789594849a3ac0dfedf922f41032a70dc56c78af7ff132419693012e"
+      "sha256": "a1d06387ad47555b7414daad1774cfa71c2682ba78adf7ba93a64a11f106b406"
     },
     "skills/resolvent/SKILL.md": {
       "bytes": 9675,
@@ -1244,10 +1244,10 @@
       "sha256": "bd56bda925c69e97ec87623dc5ab84ec6c097c97a445569c29c4ce2c7972e7f1"
     },
     "tests/test_recent_maintenance.py": {
-      "bytes": 55494,
-      "git_blob": "157d8dde785b5d15d57224f2cc0b46ef77d56bcc",
+      "bytes": 59328,
+      "git_blob": "27bea4ee22f98fd35f4e0e803f57e754522350cb",
       "mode": "100644",
-      "sha256": "228383b40d7400c5eada449509d8e4b8a8d0539d050756918da42205e6197230"
+      "sha256": "de394f075d0e08ec6279f39a2bbac2dd273deddeeac2d93f83e834a6be8d3914"
     },
     "tests/test_release_asset_recovery.py": {
       "bytes": 2007,

@@ -1,11 +1,11 @@
-"""Retain grouped dependency blockers and replay their reviewed operations."""
+"""Retain grouped cycle blockers and replay their reviewed operations."""
 from __future__ import annotations
 
 from collections import defaultdict, deque
 from pathlib import Path
 
 from scripts.model import digest, fail, indexes
-from scripts.model_operations import equivalence_groups, model_digest, operation_records
+from scripts.model_operations import equivalence_groups, evidence_premise_edges, model_digest, operation_records
 
 
 def supplied(operation):
@@ -53,7 +53,7 @@ def joining_operations(joins, start, end):
     """Find the proposed equivalences needed to join two raw cycle endpoints."""
     parents, queue = {start: (None, None)}, deque([start])
     while end not in parents:
-        fail(bool(queue), 'Cannot trace grouped dependency cycle to its equivalences')
+        fail(bool(queue), 'Cannot trace grouped cycle to its equivalences')
         node = queue.popleft()
         for target, operation in joins[node]:
             if target not in parents:
@@ -90,32 +90,40 @@ def cycle_blocks(before, after, receipt_id, operations):
     # settlements spanning multiple groups with all of the merges they use.
     dependencies = [{op['id']}.union(*(merges_by_group[groups[subject][0]] for subject in op['subject_ids']))
                     for op in operations if op['kind'] == 'reassessment']
-    previous = indexes(before).get('graph', {})
-    graph = indexes(after).get('graph', {})
+    previous, projected = indexes(before), indexes(after)
     linkages = {op['record']['id']: op['id'] for op in operations if op['kind'] == 'linkage'}
-    directed = [(groups[r['from']][0], groups[r['to']][0], r) for _, r in sorted(graph.items())
-                if r['state'] == 'active' and r['type'] == 'dependency']
+    graph_edges = ((record, record['from'], record['to']) for record in projected.get('graph', {}).values()
+                   if record['state'] == 'active' and record['type'] == 'dependency')
+    premise_edges = evidence_premise_edges(projected.get('evidence', {}))
     blocks = []
-    for component in cyclic_components((start, end) for start, end, _ in directed):
-        affected, edges = set(), {}
-        incoming, outgoing = defaultdict(set), defaultdict(set)
-        for start, end, edge in directed:
-            if start in component and end in component:
-                rid = edge['id']
-                base = previous.get(rid)
-                edges[rid] = {key: edge[key] for key in ('id', 'from', 'to')}
-                edges[rid].update(sha256=digest(edge), base_sha256=digest(base) if base is not None else None)
-                outgoing[start].add(old_groups[edge['from']][0])
-                incoming[end].add(old_groups[edge['to']][0])
-                if rid in linkages and (base is None or any(base[key] != edge[key]
-                                                           for key in ('type', 'state', 'from', 'to'))):
-                    affected.add(linkages[rid])
-        for node in sorted(component):
-            for start in sorted(incoming[node]):
-                for end in sorted(outgoing[node]):
-                    affected.update(joining_operations(joins, start, end))
-        fail(bool(affected), 'Grouped dependency cycle has no proposed operation to retain')
-        blocks.append((affected, edges))
+    # The validator checks each edge family separately. Merge their blocks only
+    # when they share operations or grade settlements.
+    for raw, kind, witness_id in ((graph_edges, 'graph', 'id'), (premise_edges, 'evidence', 'evidence_id')):
+        base_records = previous.get(kind, {})
+        directed = [(groups[source][0], groups[target][0], record, source, target)
+                    for record, source, target in raw]
+        for component in cyclic_components((start, end) for start, end, *_ in directed):
+            affected, edges = set(), {}
+            incoming, outgoing = defaultdict(set), defaultdict(set)
+            for start, end, record, source, target in directed:
+                if start in component and end in component:
+                    rid = record['id']
+                    base = base_records.get(rid)
+                    edges[rid, source, target] = {
+                        witness_id: rid, 'from': source, 'to': target,
+                        'sha256': digest(record), 'base_sha256': digest(base) if base is not None else None,
+                    }
+                    outgoing[start].add(old_groups[source][0])
+                    incoming[end].add(old_groups[target][0])
+                    if rid in linkages and (base is None or any(base[key] != record[key]
+                                                               for key in ('type', 'state', 'from', 'to'))):
+                        affected.add(linkages[rid])
+            for node in sorted(component):
+                for start in sorted(incoming[node]):
+                    for end in sorted(outgoing[node]):
+                        affected.update(joining_operations(joins, start, end))
+            fail(bool(affected), 'Grouped cycle has no proposed operation to retain')
+            blocks.append((affected, edges))
     return merge_blocks(blocks, dependencies)
 
 
@@ -202,7 +210,7 @@ def verify_partial_pass(old, record, path, nightly_brief):
     replay = plan_maintenance(dict(old, **{path: prepared}), record['id'], decisions,
                               Path(__file__).resolve().parent.parent)[path]
     fail(all(replay.get(key) == record[key] for key in ('model_base_sha256', 'model_operations', 'pending_operations')),
-         'Recorded pending operations differ from the grouped dependency blockers')
+         'Recorded pending operations differ from the grouped cycle blockers')
 
 
 def verify_replay(old, current, record, receipt_path, data_changes):
