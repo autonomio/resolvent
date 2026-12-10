@@ -176,10 +176,10 @@
       "sha256": "a400788e9bb101f48662e10501a93916ab702981e48f8e135440a8fa38a37f4b"
     },
     "dist/chatgpt/resolvent-1.6.0.zip": {
-      "bytes": 121775,
-      "git_blob": "6d9701ce6ebc31e74c40f582b447eb850d6a1ad2",
+      "bytes": 121818,
+      "git_blob": "cf9644a7df3b6314e2cc4043596375d4763c4d77",
       "mode": "100644",
-      "sha256": "745ef02b083ae271efed5c0e847d3850b3dbed04c469ee78e1325ec7c049c843"
+      "sha256": "dff48139f2e7e574d2ecf00ad0d1ed724505f8c72f5e2db685bc9225d3590868"
     },
     "dist/claude/resolvent-1.0.0.zip": {
       "bytes": 102816,
@@ -224,10 +224,10 @@
       "sha256": "a400788e9bb101f48662e10501a93916ab702981e48f8e135440a8fa38a37f4b"
     },
     "dist/claude/resolvent-1.6.0.zip": {
-      "bytes": 121775,
-      "git_blob": "6d9701ce6ebc31e74c40f582b447eb850d6a1ad2",
+      "bytes": 121818,
+      "git_blob": "cf9644a7df3b6314e2cc4043596375d4763c4d77",
       "mode": "100644",
-      "sha256": "745ef02b083ae271efed5c0e847d3850b3dbed04c469ee78e1325ec7c049c843"
+      "sha256": "dff48139f2e7e574d2ecf00ad0d1ed724505f8c72f5e2db685bc9225d3590868"
     },
     "dist/plugin/resolvent/.claude-plugin/plugin.json": {
       "bytes": 773,
@@ -428,10 +428,10 @@
       "sha256": "dc544031d6acfced8ef4816b57aefe3fab24b41f60e0e953b878108ef3d2f299"
     },
     "dist/plugin/resolvent/skills/resolvent/references/submission.schema.json": {
-      "bytes": 44519,
-      "git_blob": "e17f0b24220fc0a6c6604ab93058909fca6edcc2",
+      "bytes": 45577,
+      "git_blob": "64725a14e475d9c47fdadef0a465a65e495837cb",
       "mode": "100644",
-      "sha256": "d805d2d799180bc355aadbf9daa0a6cff0664b954a32cc767a9daf8673cdc6a6"
+      "sha256": "3fde60d321024f0077c6a3d989f08d40e86099ccafc777b3251b697f7d2ec69d"
     },
     "dist/plugin/resolvent/skills/resolvent/scripts/load_workflow.py": {
       "bytes": 5643,
@@ -446,10 +446,10 @@
       "sha256": "131527ef53ea0d4817d4bd1db9efe0d69d701f969901598df76eaeb6a9ed31a7"
     },
     "dist/resolvent.zip": {
-      "bytes": 105359,
-      "git_blob": "aa8839ffbb257ccccbd3a760e24734977584567f",
+      "bytes": 105402,
+      "git_blob": "63e2011282d6ebf8960d5797d29aa2678176fbd2",
       "mode": "100644",
-      "sha256": "b617941c83cfec9ed82300f07f2e2e82893693fb225dbff066e03bbec73d3d36"
+      "sha256": "507640c2eb5bd2db1896cbfe2de9dc05de1cd043b644df83430c7e462b944daf"
     },
     "docs/AGENT_JOBS.md": {
       "bytes": 24032,
