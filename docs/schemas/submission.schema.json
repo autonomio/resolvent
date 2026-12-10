@@ -1087,10 +1087,17 @@
               "const": "directional"
             },
             "direction": {
-              "enum": [
-                "increase",
-                "decrease",
-                "no_change"
+              "anyOf": [
+                {
+                  "enum": [
+                    "increase",
+                    "decrease",
+                    "no_change"
+                  ]
+                },
+                {
+                  "$ref": "#/$defs/unstated"
+                }
               ]
             }
           },
@@ -1107,7 +1114,14 @@
               "const": "boolean"
             },
             "present": {
-              "type": "boolean"
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "$ref": "#/$defs/unstated"
+                }
+              ]
             }
           },
           "required": [
@@ -1123,8 +1137,15 @@
               "const": "qualitative"
             },
             "text": {
-              "type": "string",
-              "minLength": 1
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "$ref": "#/$defs/unstated"
+                }
+              ]
             }
           },
           "required": [
@@ -1320,17 +1341,31 @@
                   ]
                 },
                 "method": {
-                  "type": "string",
-                  "minLength": 1
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "$ref": "#/$defs/unstated"
+                    }
+                  ]
                 },
                 "inputs": {
-                  "type": "array",
-                  "items": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "minItems": 1,
-                  "uniqueItems": true
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "minItems": 1,
+                      "uniqueItems": true
+                    },
+                    {
+                      "$ref": "#/$defs/unstated"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -1368,8 +1403,15 @@
           ]
         },
         "judgement": {
-          "type": "string",
-          "minLength": 1
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "$ref": "#/$defs/unstated"
+            }
+          ]
         },
         "decided_by": {
           "anyOf": [

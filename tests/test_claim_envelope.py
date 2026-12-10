@@ -177,12 +177,24 @@ class EnvelopeShapeTests(unittest.TestCase):
             {'type': 'interval', 'low': known, 'high': {'state': 'not_applicable'}},
             {'type': 'distributional', 'statistic': unreported, 'centre': known},
             {'type': 'distributional', 'statistic': 'median', 'centre': unreported},
+            {'type': 'directional', 'direction': unreported},
+            {'type': 'boolean', 'present': {'state': 'unknown'}},
+            {'type': 'qualitative', 'text': unreported},
         ]
         for value in values:
             with self.subTest(value=value):
                 self.assertEqual(errors(submission(envelope={'assertion': {'value': value}})), [])
         assessment = {'kind': 'certainty', 'method': unreported, 'judgement': 'low', 'decided_by': {'state': 'unknown'}}
         self.assertEqual(errors(submission(envelope={'assessments': [assessment]})), [])
+        assessment = dict(assessment, method='GRADE', judgement=unreported)
+        self.assertEqual(errors(submission(envelope={'assessments': [assessment]})), [])
+        derivations = [{'kind': 'calculated', 'method': unreported, 'inputs': ['E1']},
+                       {'kind': 'calculated', 'method': 'inverse-variance fixed effect', 'inputs': {'state': 'unreported'}}]
+        for derivation in derivations:
+            with self.subTest(derivation=derivation):
+                self.assertEqual(errors(submission(envelope={'provenance': {'derivation': derivation}})), [])
+        self.assertTrue(errors(submission(envelope={'provenance': {'derivation': {'kind': unreported}}})))
+        self.assertTrue(errors(submission(envelope={'assertion': {'value': {'type': unreported}}})))
         for missing in ('level', 'low', 'high'):
             case = dict(uncertainties[0])
             case.pop(missing)
