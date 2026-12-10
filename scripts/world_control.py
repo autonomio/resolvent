@@ -25,7 +25,7 @@ from scripts.multipart import part_path
 from scripts.temporal import merge_temporal, temporal_scope
 from scripts.model_operations import GroupedCycle, apply_operations, check_merges, equivalence_groups, model_digest
 from scripts.recent_recovery import cycle_blocks, pending_recoveries, replay_operations
-from scripts.studies import canonical_envelope, canonical_record
+from scripts.studies import canonical_envelope, comparable, joined_envelope, planned_studies
 
 NAMESPACE = uuid.UUID('f546a1e4-a5b6-4a1d-9b85-d348abf54b03')
 FAMILIES = ('claims', 'evidence', 'sources', 'graph', 'questions', 'studies', 'briefs')
@@ -75,8 +75,9 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
     for group in ('sources', 'evidence', 'graph', 'questions'):
         input_group = 'connectors' if group == 'graph' else group
         maps[group] = {v['id']: canonical_id(submission_id, group, v['id']) for v in p[input_group]}
-    maps['studies'] = {v['id']: canonical_id(submission_id, 'studies', v['id']) for v in p.get('studies', [])}
     edition = p.get('edition', {}).get('number', 1)
+    maps['studies'], planned = planned_studies(idx.get('studies', {}), p.get('studies', []),
+                                               lambda key: canonical_id(submission_id, 'studies', key), submission_id, edition)
 
     def envelope_of(candidate: dict) -> dict | None:
         if 'envelope' not in candidate:
@@ -84,9 +85,8 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
         return canonical_envelope(candidate['envelope'], maps['studies'], maps['evidence'], maps['sources'], candidate['id'])
 
     def joins(candidate: dict, target: dict) -> bool:
-        # A candidate's envelope joins a claim that has none or the same one; a different one needs its own claim.
-        found = envelope_of(candidate)
-        return found is None or target.get('envelope') in (None, found)
+        found = comparable(envelope_of(candidate))
+        return found is None or target.get('envelope') is None or comparable(target['envelope']) == found
 
     def mapped_temporal(candidate: dict) -> dict:
         value = copy.deepcopy(candidate['valid_time'])
@@ -153,9 +153,8 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
             rec['ancestry']['parent_source_ids'] = [maps['sources'].get(parent, parent)
                                                    for parent in rec['ancestry']['parent_source_ids']]
         set_record(f"sources/{rec['id']}.yaml", rec)
-    for study in p.get('studies', []):
-        set_record(f"studies/{maps['studies'][study['id']]}.yaml",
-                   canonical_record(maps['studies'][study['id']], study, submission_id, edition))
+    for record_id, record in planned.items():
+        set_record(f'studies/{record_id}.yaml', record)
     for evidence in p['evidence']:
         rec = copy.deepcopy(evidence)
         rec['id'] = maps['evidence'][evidence['id']]
@@ -172,8 +171,9 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
         rec['evidence_ids'] = sorted(set(rec['evidence_ids']) | set(new_eids))
         if 'valid_time' in candidate:
             rec['valid_time'] = merge_temporal(rec.get('valid_time'), mapped_temporal(candidate))
-        if 'envelope' in candidate and 'envelope' not in rec:
-            rec['envelope'] = envelope_of(candidate)
+        if 'envelope' in candidate:
+            found = envelope_of(candidate)
+            rec['envelope'] = joined_envelope(rec['envelope'], found) if 'envelope' in rec else found
         # A merge adds evidence, never automatically changes class/uncertainty.
         set_record(f'claims/{cid}.yaml', copy.deepcopy(rec))
         for eid in new_eids:

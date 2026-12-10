@@ -10,17 +10,23 @@ from typing import Any
 
 from scripts import model
 
+REPORT_KEYS = ('doi', 'openalex', 'pmid')
+
+
+def registry_order(studies: list[dict]) -> list[str]:
+    """Every identifier of one study's records as keys, in the fixed registry order: registration numbers sorted, then
+    the main reports' DOIs, OpenAlex IDs and PubMed IDs, then the other reports' in the order listed."""
+    reports = [r for study in studies for r in study['identifiers']['reports']]
+    main = [r for r in reports if r['main']]
+    ordered = sorted({k for study in studies for k in study['identifiers']['registrations']})
+    ordered.extend(r[name] for name in REPORT_KEYS for r in main if name in r)
+    ordered.extend(r[name] for r in reports if not r['main'] for name in REPORT_KEYS if name in r)
+    return list(dict.fromkeys(ordered))
+
 
 def identifier_keys(study: dict) -> list[str]:
-    """Every identifier of a study as a key, in the fixed registry order: registrations, then the main report's DOI,
-    OpenAlex and PubMed IDs, then the other reports' in the order listed."""
-    identifiers = study['identifiers']
-    reports = identifiers['reports']
-    main = [r for r in reports if r['main']]
-    ordered = sorted(identifiers['registrations'])
-    for report in main + [r for r in reports if not r['main']]:
-        ordered.extend(report[name] for name in ('doi', 'openalex', 'pmid') if name in report)
-    return list(dict.fromkeys(ordered))
+    """Every identifier of a study as a key, in the fixed registry order."""
+    return registry_order([study])
 
 
 def numbers(node: Any) -> list[dict]:
@@ -124,6 +130,66 @@ def canonical_record(record_id: str, study: dict, submission_id: str, edition: i
     return {'id': record_id, 'key': keys[0], 'aliases': keys[1:],
             'records': [{'submission_id': submission_id, 'edition': edition, 'study': copy.deepcopy(study)}],
             'matches': []}
+
+
+def joined_record(record: dict, study: dict, submission_id: str, edition: int) -> dict:
+    """The canonical record with one more run's record of the same study: the key is reassigned in registry order over
+    every record, the other identifiers stay aliases, and the match is logged with the identifiers it rested on."""
+    known = {record['key'], *record['aliases']}
+    result = copy.deepcopy(record)
+    result['records'].append({'submission_id': submission_id, 'edition': edition, 'study': copy.deepcopy(study)})
+    ordered = registry_order([r['study'] for r in result['records']])
+    result['key'], result['aliases'] = ordered[0], ordered[1:]
+    result['matches'].append({'submission_id': submission_id, 'edition': edition, 'study_key': study['id'],
+                              'basis': [k for k in identifier_keys(study) if k in known]})
+    return result
+
+
+def owners(records: dict[str, dict]) -> dict[str, str]:
+    """Each identifier of the canonical study records, mapped to the record it resolves to."""
+    return {key: record['id'] for record in records.values() for key in [record['key'], *record['aliases']]}
+
+
+def planned_studies(existing: dict[str, dict], studies: list[dict], new_id: Any, submission_id: str,
+                    edition: int) -> tuple[dict[str, str], dict[str, dict]]:
+    """Where each sent study goes: the canonical record it shares identifiers with, or a new one. A study sharing
+    identifiers with more than one record is never matched automatically."""
+    resolved = owners(existing)
+    mapping: dict[str, str] = {}
+    written: dict[str, dict] = {}
+    for study in studies:
+        found = sorted({resolved[k] for k in identifier_keys(study) if k in resolved})
+        model.fail(len(found) <= 1, f"{study['id']}: shares identifiers with study records {', '.join(found)}; "
+                                    'a person decides which study it is')
+        if found:
+            record = written.get(found[0], existing[found[0]])
+            written[found[0]] = joined_record(record, study, submission_id, edition)
+            mapping[study['id']] = found[0]
+        else:
+            mapping[study['id']] = new_id(study['id'])
+            written[mapping[study['id']]] = canonical_record(mapping[study['id']], study, submission_id, edition)
+    return mapping, written
+
+
+def comparable(envelope: dict | None) -> dict | None:
+    """The envelope without the evidence and sources its provenance lists, which differ between runs that say the
+    same thing."""
+    if envelope is None:
+        return None
+    result = copy.deepcopy(envelope)
+    for name in ('evidence_ids', 'source_ids'):
+        result.get('provenance', {}).pop(name, None)
+    return result
+
+
+def joined_envelope(envelope: dict, other: dict) -> dict:
+    """An envelope joined by an identical one: its provenance lists the evidence and sources of both."""
+    result = copy.deepcopy(envelope)
+    for name in ('evidence_ids', 'source_ids'):
+        listed = [*envelope.get('provenance', {}).get(name, []), *other.get('provenance', {}).get(name, [])]
+        if listed:
+            result.setdefault('provenance', {})[name] = list(dict.fromkeys(listed))
+    return result
 
 
 def canonical_envelope(envelope: dict, studies: dict[str, str], evidence: dict[str, str],

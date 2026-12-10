@@ -165,5 +165,67 @@ class EnvelopeAdmissionTests(unittest.TestCase):
             admit(s, third, decided)
 
 
+def keyed_by_doi(token, registrations=()):
+    p = enveloped(token)
+    p['studies'] = [{'id': 'doi:10.1000/example.1', 'identifiers': {'registrations': list(registrations), 'reports': [
+        {'main': True, 'doi': 'doi:10.1000/example.1', 'source_ids': ['s1']}]}}]
+    p['claims'][0]['envelope']['design']['study_ids'] = ['doi:10.1000/example.1']
+    p['claims'][0]['envelope']['assessments'][0]['study_id'] = 'doi:10.1000/example.1'
+    return p
+
+
+class StudyMatchingTests(unittest.TestCase):
+    def test_the_same_study_from_two_runs_is_one_record_with_a_match_log(self):
+        s = admitted(enveloped())
+        [first] = records(s, 'studies')
+        later = enveloped('2' * 32)
+        later['studies'][0]['identifiers']['reports'][1]['main'] = False
+        later['studies'][0]['id'] = 'pmid:31043290'
+        later['claims'][0]['envelope']['design']['study_ids'] = ['pmid:31043290']
+        later['claims'][0]['envelope']['assessments'][0]['study_id'] = 'pmid:31043290'
+        admit(s, later)
+        self.assertEqual(validate_state(s, ROOT, True)['studies'], 1)
+        [record] = records(s, 'studies')
+        self.assertEqual(record['id'], first['id'])
+        self.assertEqual([r['submission_id'] for r in record['records']], ['RUN-' + '1' * 32, 'RUN-' + '2' * 32])
+        self.assertEqual(record['matches'], [{'submission_id': 'RUN-' + '2' * 32, 'edition': 1, 'study_key': 'pmid:31043290',
+                                              'basis': [first['key'], *first['aliases']]}])
+        self.assertEqual(s['input-artefacts/RUN-' + '2' * 32 + '.json']['studies'][0]['id'], 'pmid:31043290')
+
+    def test_identical_envelopes_from_two_runs_join_one_claim(self):
+        s = admit(admitted(enveloped()), enveloped('2' * 32))
+        self.assertEqual(validate_state(s, ROOT, True)['claims'], 1)
+        [claim] = records(s, 'claims')
+        self.assertEqual(len(claim['evidence_ids']), 2)
+        self.assertEqual(sorted(claim['envelope']['provenance']['evidence_ids']), claim['evidence_ids'])
+        self.assertEqual(len(claim['envelope']['provenance']['source_ids']), 2)
+        self.assertEqual(claim['envelope']['design']['study_ids'], [records(s, 'studies')[0]['id']])
+
+    def test_a_later_registration_changes_the_key_without_rewriting_a_claim(self):
+        s = admitted(keyed_by_doi('1' * 32))
+        [record] = records(s, 'studies')
+        self.assertEqual((record['key'], record['aliases']), ('doi:10.1000/example.1', []))
+        [claim] = records(s, 'claims')
+        other = keyed_by_doi('2' * 32, ['nct:NCT01234567'])
+        other['claims'][0]['envelope']['outcome']['time_point'] = '24 weeks'
+        admit(s, other)
+        self.assertEqual(validate_state(s, ROOT, True)['studies'], 1)
+        [record] = records(s, 'studies')
+        self.assertEqual((record['key'], record['aliases']), ('nct:NCT01234567', ['doi:10.1000/example.1']))
+        self.assertEqual(s[f"claims/{claim['id']}.yaml"], claim)
+        self.assertEqual({c['envelope']['design']['study_ids'][0] for c in records(s, 'claims')}, {record['id']})
+
+    def test_a_record_bridging_two_studies_goes_to_a_person(self):
+        s = admitted(keyed_by_doi('1' * 32))
+        second = keyed_by_doi('2' * 32)
+        second['studies'][0] = {'id': 'nct:NCT07654321', 'identifiers': {'registrations': ['nct:NCT07654321'], 'reports': []}}
+        second['claims'][0]['envelope']['design']['study_ids'] = ['nct:NCT07654321']
+        second['claims'][0]['envelope']['assessments'][0]['study_id'] = 'nct:NCT07654321'
+        admit(s, second)
+        bridge = keyed_by_doi('3' * 32, ['nct:NCT07654321'])
+        with self.assertRaisesRegex(Invalid, 'a person decides'):
+            admit(s, bridge)
+
+
 if __name__ == '__main__':
     unittest.main()
