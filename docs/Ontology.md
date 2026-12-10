@@ -17,8 +17,10 @@ recorded, not that a proposition is infallible or universal.
 
 Uncertainty is ordinal: **low** = comparatively well-supported within stated scope;
 **medium** = material limitations/indirectness remain; **high** = substantial doubt,
-sparse evidence or an untested assumption. Low uncertainty requires independent
-inspected evidence in this MVP; it never means certainty. Do not translate these
+sparse evidence or an untested assumption. Low uncertainty requires a
+[worth](#worth-schema-14) of at least 1.8 when the claim's envelope names its studies,
+and independent inspected evidence when it has no envelope or no design; it never
+means certainty. Do not translate these
 labels into numerical probabilities without a separately reviewed calibration.
 
 ## Temporal semantics (schema/protocol 1.1)
@@ -301,7 +303,12 @@ identifiers in a fixed registry order, never hashed: its registration numbers in
 sorted order, then the main report's DOI, OpenAlex ID and PubMed ID, then the
 other reports' in the order listed. Its first identifier is the key; the others
 are aliases. When two records turn out to be the same study, the key that comes first
-in that order wins, and the other stays an alias that still resolves.
+in that order wins, and the other stays an alias that still resolves. A study one
+run sends that shares an identifier with one canonical study record joins it, and
+the key is assigned again over every run's identifiers, so a later run that adds a
+registration number re-keys a study first keyed by its DOI. A study that shares
+identifiers with two or more records is refused, so a person decides which study it
+is.
 
 `design` holds the study's `type`, `population`, `sample_size`, `groups` with their
 sizes, `controls`, `procedures`, `analysis` and `funding`, each as reported or in
@@ -389,10 +396,16 @@ the pair formula. One study is worth 1.
 
 Worth is compared exactly, never in binary floating point: two equal studies
 sharing a ninth of their participants are worth exactly 1.8, which floating point
-computes as 1.7999999999999998. Worth is planned to replace evidence `independent`
-in the rule for low uncertainty, with a floor of 1.8, so that one study never
-qualifies and two studies of similar size qualify when they share at most about a
-tenth of their participants. `independent` is deprecated when that rule changes.
+computes as 1.7999999999999998. Worth replaces evidence `independent` in the rule
+for low uncertainty, with a floor of 1.8, so that one study never qualifies and two
+studies of similar size qualify when they share at most about a tenth of their
+participants. The rule applies to every claim whose envelope names its studies,
+checked at submission from the contribution's study records and in the canonical
+model from every run's records of them. A claim whose `design` is unknown or
+unreported cannot be low until its studies are known, whatever its evidence. A claim
+with no envelope, or an envelope without `design`, keeps the rule of independent
+inspected evidence. `independent` is deprecated for claims that name their
+studies.
 
 ## Identity and history
 
