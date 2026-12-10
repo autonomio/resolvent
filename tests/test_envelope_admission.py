@@ -215,6 +215,27 @@ class StudyMatchingTests(unittest.TestCase):
         self.assertEqual(len(claim['envelope']['provenance']['source_ids']), 2)
         self.assertEqual(claim['envelope']['design']['study_ids'], [records(s, 'studies')[0]['id']])
 
+    def test_envelopes_differing_in_anything_but_provenance_lists_never_join(self):
+        def other_study(e, p):
+            p['studies'] = [{'id': 'nct:NCT07654321', 'identifiers': {'registrations': ['nct:NCT07654321'], 'reports': []}}]
+            e['design']['study_ids'] = ['nct:NCT07654321']
+            e['assessments'][0]['study_id'] = 'nct:NCT07654321'
+
+        changes = {
+            'study_ids': other_study,
+            'unit': lambda e, p: e['outcome'].update(unit='mmol/mol'),
+            'scope': lambda e, p: e['scope']['asserted'].update(population='adults'),
+            'uncertainty': lambda e, p: e['assertion']['uncertainty'].update(level='90'),
+            'derivation': lambda e, p: e['provenance']['derivation'].update(method='random effects'),
+            'assessment': lambda e, p: e['assessments'][1].update(judgement='low'),
+        }
+        for part, change in changes.items():
+            later = enveloped('2' * 32)
+            change(later['claims'][0]['envelope'], later)
+            s = admit(admitted(enveloped()), later)
+            with self.subTest(part):
+                self.assertEqual(validate_state(s, ROOT, True)['claims'], 2)
+
     def test_a_later_registration_changes_the_key_without_rewriting_a_claim(self):
         s = admitted(keyed_by_doi('1' * 32))
         [record] = records(s, 'studies')
