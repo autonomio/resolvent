@@ -685,8 +685,9 @@ field reads the same response as before.
 
 `Knowledge.research_state(reference, repository=..., reference_pointer=None)` and
 the `research-state` CLI expose portable schema 1.2 in
-`docs/schemas/research-state.schema.json`. Schema 1.2 adds only `studies`: the study
-records that the selected claims' envelopes name. Use a closed package built from the
+`docs/schemas/research-state.schema.json`. Schema 1.2 adds `studies`, the study
+records that the selected claims' envelopes name, and `worth`, each such claim's
+worth with the numbers behind it. Use a closed package built from the
 selected admitted/reviewed revision. Package validation checks structure; it does
 not certify maintainer approval. The repository identity is supplied by the caller
 from its selected destination, not guessed from the package or an external page.

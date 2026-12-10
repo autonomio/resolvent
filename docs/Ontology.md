@@ -413,6 +413,22 @@ with no envelope, or an envelope without `design`, keeps the rule of independent
 inspected evidence. `independent` is deprecated for claims that name their
 studies.
 
+A later run can reveal sharing that lowers an existing low claim's worth below 1.8.
+The run is still admitted. Its admission lowers each such claim to medium through a
+reassessment operation in its closure, so the claim reads as medium everywhere from
+that moment and the previous grade stays in the operation's history. Closure 1.2
+lists each in `worth_reassessments` with the run and edition, the worth and the
+numbers behind it, and the sharing entries the run sent between the claim's
+studies. Scheduled maintenance puts these claims first until a later reassessment
+replaces the admission's or a completed workset reviews them.
+
+Query views and research-state exports show the worth of each claim whose envelope
+names its studies: `exact` as a fraction where it is rational, `decimal` to four
+places, `at_least_1_8`, the `studies` by `T-` ID and key, and for each pair whether
+it is `linked`, the `shared` count, the first study's `size` and the second's
+`other_size`, the `correlation` exact and to four places, and whether it is
+`flagged` for disagreeing entries or `unknown`.
+
 ## Identity and history
 
 UUID-based global IDs avoid collisions between concurrent researchers. Each
