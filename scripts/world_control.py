@@ -20,12 +20,14 @@ from pathlib import Path
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from scripts.model import MAX_FILE_BYTES, Invalid, digest, fail, indexes, load_state, read_data, validate_state
+from scripts.model import MAX_FILE_BYTES, Invalid, digest, fail, family, indexes, load_state, read_data, validate_state
 from scripts.multipart import part_path
 from scripts.temporal import merge_temporal, temporal_scope
-from scripts.model_operations import GroupedCycle, apply_operations, check_merges, equivalence_groups, model_digest
+from scripts.model_operations import (GroupedCycle, apply_operations, check_merges, current_assessments, equivalence_groups,
+                                     model_digest, operation_records)
 from scripts.recent_recovery import cycle_blocks, pending_recoveries, replay_operations
-from scripts.studies import canonical_envelope, comparable, joined_envelope, planned_studies
+from scripts.studies import (canonical_envelope, claim_worth_report, comparable, joined_envelope, lowered_claims,
+                             planned_studies, revealed_sharing)
 
 NAMESPACE = uuid.UUID('f546a1e4-a5b6-4a1d-9b85-d348abf54b03')
 FAMILIES = ('claims', 'evidence', 'sources', 'graph', 'questions', 'studies', 'briefs')
@@ -198,7 +200,27 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
         bid = submission_id.replace('RUN-', 'BR-')
         set_record(f'briefs/open/done/{bid}.yaml', {'id': bid, 'submission_id': submission_id, 'brief': p['brief']})
         set_record(f'briefs/ready/{bid}.yaml', {'id': bid, 'submission_id': submission_id, 'result': p['result']})
+    canonical_claims = {r['id']: r for path, r in after.items() if family(path) == 'claims'}
+    canonical_studies = {r['id']: r for path, r in after.items() if family(path) == 'studies'}
+    current = current_assessments(operation_records(state))
+    reassessments, worth_operations = [], []
+    for claim_id in lowered_claims(canonical_claims, canonical_studies):
+        claim = canonical_claims[claim_id]
+        report = claim_worth_report(claim, canonical_studies)
+        operation_id = 'worth-' + claim_id.lower()
+        worth_operations.append({
+            'id': operation_id, 'kind': 'reassessment', 'subject_ids': [claim_id], 'basis_ids': [submission_id],
+            'uncertainty': 'medium', 'predecessors': {claim_id: current.get(claim_id)},
+            'reason': (f"Run {submission_id} edition {edition} puts this claim's studies at a worth of {report['decimal']}, "
+                       'below the 1.8 that low uncertainty needs; it is held at medium until maintenance reassesses it.')})
+        reassessments.append({'claim_id': claim_id, 'operation_id': operation_id, 'submission_id': submission_id,
+                              'edition': edition, 'uncertainty_before': 'low', 'uncertainty_after': 'medium',
+                              'worth': report,
+                              'sharing': revealed_sharing(claim, p.get('studies', []), maps['studies'], canonical_studies)})
     operations = []
+    if worth_operations:
+        operations, worth_changes = apply_operations(after, worth_operations, read_state=state)
+        changes.update({path: record for path, record in worth_changes.items() if state.get(path) != record})
     if 'model_operations' in decisions:
         fail(isinstance(decisions['model_operations'],list), 'Model operations must be a list')
         selected = {v for mapping in maps.values() for v in mapping.values() if v is not None}
@@ -210,7 +232,8 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
             if op.get('kind') == 'reassessment':
                 fail(set(op['subject_ids']) <= set(idx.get('claims',{})).intersection(selected),
                      'Reassess only admitted claims in the selected context')
-        operations, operation_changes = apply_operations(after, decisions['model_operations'], read_state=state)
+        supplied, operation_changes = apply_operations(after, decisions['model_operations'], read_state=state)
+        operations = operations + supplied
         changes.update({path: record for path, record in operation_changes.items() if state.get(path) != record})
     categorized = {mode: {g: [] for g in FAMILIES} for mode in ('created', 'updated')}
     for path in changes:
@@ -231,9 +254,12 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
         'counts': {f'{n}_claims': sum(d['disposition'] == n for d in dispositions) for n in ('created', 'merged', 'rejected', 'deferred')}
     }
     closure['counts']['created_connectors'] = len(categorized['created']['graph'])
-    if extended:
+    if extended or operations:
         closure.update(schema_version='1.1', model_operations=operations,
-                       model_base_sha256=decisions['expected_model_sha256'], model_decisions_sha256=digest(decisions))
+                       model_base_sha256=decisions.get('expected_model_sha256', model_digest(state)),
+                       model_decisions_sha256=digest(decisions))
+    if reassessments:
+        closure.update(schema_version='1.2', worth_reassessments=reassessments)
     set_record(closed_path, closure)
     validate_state(after, policy_root)
     check_merges(state, after)

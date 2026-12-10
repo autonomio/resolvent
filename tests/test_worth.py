@@ -5,10 +5,12 @@ import unittest
 from fractions import Fraction
 
 from test_claim_envelope import study
-from test_envelope_admission import enveloped, records
+from test_envelope_admission import admit, enveloped, records
 from test_model import ROOT, admitted, state_for
 
+from scripts.gap_finder import awaiting_reassessment
 from scripts.model import Invalid, validate_state
+from scripts.model_operations import current_assessments, operation_records
 from scripts.studies import LOW_FLOOR, worth
 
 OUTCOME = {'name': 'HbA1c', 'time_point': '12 weeks'}
@@ -127,20 +129,38 @@ class LowUncertaintyTests(unittest.TestCase):
         p['claims'][0]['envelope'].pop('design')
         validate_state(state_for(p), ROOT)
 
-    def test_the_canonical_check_reads_sharing_from_every_run(self):
+    def test_a_later_run_revealing_sharing_holds_the_claim_at_medium_for_maintenance(self):
         s = admitted(two_studies(10))
+        [claim] = records(s, 'claims')
         later = two_studies(30, '2' * 32)
         later['claims'][0]['uncertainty'] = 'high'
-        s.update(state_for(later))
-        for path, rec in list(s.items()):
-            if path.startswith('studies/') and rec['key'] == 'euctr:2015-001234-56':
-                rec = copy.deepcopy(rec)
-                rec['records'].append({'submission_id': later['id'], 'edition': 1, 'study': later['studies'][0]})
-                s[path] = rec
-        with self.assertRaisesRegex(Invalid, 'worth of at least 1.8'):
-            validate_state(s, ROOT)
-        self.assertEqual(len(records(s, 'claims')), 1)
+        admit(s, later)
+        self.assertEqual(validate_state(s, ROOT, True)['claims'], 2)
+        held = s[f"claims/{claim['id']}.yaml"]
+        self.assertEqual(held['uncertainty'], 'medium')
+        closure = s['briefs/closed/BC-' + '2' * 32 + '.yaml']
+        self.assertEqual(closure['schema_version'], '1.2')
+        [item] = closure['worth_reassessments']
+        self.assertEqual((item['claim_id'], item['submission_id'], item['edition']), (claim['id'], later['id'], 1))
+        self.assertEqual((item['worth']['decimal'], item['worth']['at_least_1_8']), ('1.5385', False))
+        [pair] = item['worth']['pairs']
+        self.assertEqual((pair['shared'], pair['size'], pair['other_size'], pair['flagged']), (30, 100, 100, True))
+        self.assertEqual([e['entry']['shared'] for e in item['sharing']], [30])
+        [operation] = closure['model_operations']
+        self.assertEqual((operation['kind'], operation['previous_uncertainty'], operation['uncertainty']),
+                         ('reassessment', {claim['id']: 'low'}, 'medium'))
+        self.assertEqual(current_assessments(operation_records(s))[claim['id']], closure['id'] + '#' + operation['id'])
+        self.assertEqual(list(awaiting_reassessment(s)), [claim['id']])
+        self.assertIn(later['id'], awaiting_reassessment(s)[claim['id']])
 
+    def test_a_run_that_leaves_worth_at_or_above_1_8_changes_no_grade(self):
+        s = admitted(two_studies(10))
+        later = two_studies(11, '2' * 32)
+        later['claims'][0]['uncertainty'] = 'high'
+        admit(s, later)
+        self.assertEqual({c['uncertainty'] for c in records(s, 'claims')}, {'low', 'high'})
+        self.assertNotIn('worth_reassessments', s['briefs/closed/BC-' + '2' * 32 + '.yaml'])
+        self.assertEqual(awaiting_reassessment(s), {})
 
 if __name__ == '__main__':
     unittest.main()

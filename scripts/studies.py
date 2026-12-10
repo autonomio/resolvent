@@ -252,6 +252,7 @@ class Worth:
     studies: int
     correlations: tuple[tuple[Fraction, int], ...]
     flagged: tuple[tuple[str, str], ...]
+    pairs: tuple[dict, ...] = ()
 
     def _sums(self, digits: int) -> tuple[Fraction, Fraction]:
         bounds = [_bounds(term, digits) for term in self.correlations]
@@ -304,21 +305,108 @@ def worth(study_ids: list[str], outcome: Any, records: dict[str, list[dict]], re
                         first, second = sorted(pair)
                         entries.setdefault(pair, set()).add(
                             tuple(v if isinstance(v, int) else None for v in (entry['shared'], sizes[first], sizes[second])))
-    correlations, flagged = [], []
+    correlations, flagged, pairs = [], [], []
     for i, a in enumerate(ids):
         for b in ids[i + 1:]:
             pair = frozenset((a, b))
-            if pair not in linked:
-                correlations.append(NONE)
-                continue
-            found = [_correlation(*entry) for entry in sorted(entries.get(pair, set()), key=repr)] or [UNKNOWN]
-            highest = found[0]
-            for candidate in found[1:]:
-                highest = candidate if _higher(candidate, highest) else highest
+            listed = sorted(entries.get(pair, set()), key=repr)
+            chosen = (0, None, None) if pair not in linked else (None, None, None)
+            highest = NONE if pair not in linked else UNKNOWN
+            for index, entry in enumerate(listed):
+                found = _correlation(*entry)
+                if index == 0 or _higher(found, highest):
+                    highest, chosen = found, entry
             correlations.append(highest)
-            if len(found) > 1:
+            if len(listed) > 1:
                 flagged.append(tuple(sorted(pair)))
-    return Worth(len(ids), tuple(correlations), tuple(flagged))
+            pairs.append({'study_ids': sorted(pair), 'linked': pair in linked, 'shared': chosen[0], 'size': chosen[1],
+                          'other_size': chosen[2], 'correlation': highest, 'flagged': len(listed) > 1,
+                          'unknown': pair in linked and highest == UNKNOWN and None in chosen})
+    return Worth(len(ids), tuple(correlations), tuple(flagged), tuple(pairs))
+
+
+def _decimal(value: Fraction, places: int = 4) -> str:
+    scaled = round(value * 10 ** places)
+    sign = '-' if scaled < 0 else ''
+    whole, part = divmod(abs(scaled), 10 ** places)
+    return f'{sign}{whole}.{part:0{places}d}'
+
+
+def _exact(term: tuple[Fraction, int]) -> str | None:
+    value, root = term
+    exact = isqrt(root)
+    return str(value / exact) if exact * exact == root else None
+
+
+def _written(term: tuple[Fraction, int]) -> str:
+    return _exact(term) or f'{term[0]}/√{term[1]}'
+
+
+def worth_report(found: Worth, study_ids: list[str], keys: dict[str, str]) -> dict:
+    """The worth and the numbers behind it, for readers: exact where it is rational, and to four places. In each pair,
+    `size` is the first study's and `other_size` the second's."""
+    exact = [_exact(term) for term in found.correlations]
+    value = None
+    if all(e is not None for e in exact):
+        value = Fraction(found.studies ** 2) / (found.studies + 2 * sum((Fraction(e) for e in exact), Fraction(0)))
+    return {
+        'exact': None if value is None else str(value),
+        'decimal': _decimal(value if value is not None else found.approximate()),
+        'at_least_1_8': found.at_least(LOW_FLOOR),
+        'studies': [{'id': i, 'key': keys.get(i)} for i in dict.fromkeys(study_ids)],
+        'pairs': [{**{k: v for k, v in pair.items() if k != 'correlation'},
+                   'correlation': {'exact': _written(pair['correlation']),
+                                   'decimal': _decimal(sum(_bounds(pair['correlation'], 12)) / 2)}}
+                  for pair in found.pairs],
+    }
+
+
+def canonical_worth(claim: dict, studies: dict[str, dict]) -> Worth | None:
+    """The worth of a canonical claim whose envelope names its studies, from every run's records of them."""
+    design = claim.get('envelope', {}).get('design')
+    if not isinstance(design, dict) or 'study_ids' not in design:
+        return None
+    records = {i: [r['study'] for r in record['records']] for i, record in studies.items()}
+    return worth(design['study_ids'], claim['envelope'].get('outcome'), records, owners(studies))
+
+
+def claim_worth_report(claim: dict, studies: dict[str, dict]) -> dict | None:
+    """The worth report of a canonical claim, or None when its envelope does not name its studies."""
+    found = canonical_worth(claim, studies)
+    if found is None:
+        return None
+    ids = claim['envelope']['design']['study_ids']
+    return worth_report(found, ids, {i: studies[i]['key'] for i in ids if i in studies})
+
+
+def revealed_sharing(claim: dict, sent: list[dict], mapping: dict[str, str], studies: dict[str, dict]) -> list[dict]:
+    """The sharing entries a run sent between a claim's studies for the claim's outcome."""
+    named = set(claim['envelope']['design']['study_ids'])
+    outcome = claim['envelope'].get('outcome') if isinstance(claim['envelope'].get('outcome'), dict) else {}
+    resolve = owners(studies)
+    found = []
+    for study in sent:
+        if mapping.get(study['id']) not in named:
+            continue
+        for link in study.get('sharing', []):
+            other = resolve.get(link['study_id'])
+            if other in named and other != mapping[study['id']]:
+                found.extend({'study_id': mapping[study['id']], 'other_study_id': other, 'sent_study_key': study['id'],
+                              'sent_other_study_key': link['study_id'], 'entry': copy.deepcopy(entry)}
+                             for entry in link['outcomes'] if _matches(entry, outcome))
+    return found
+
+
+def lowered_claims(claims: dict[str, dict], studies: dict[str, dict]) -> list[str]:
+    """Active low-uncertainty claims whose envelope names studies now worth less than 1.8."""
+    lowered = []
+    for claim_id, claim in sorted(claims.items()):
+        if claim['state'] != 'active' or claim['uncertainty'] != 'low':
+            continue
+        found = canonical_worth(claim, studies)
+        if found is not None and not found.at_least(LOW_FLOOR):
+            lowered.append(claim_id)
+    return lowered
 
 
 def check_low(claim: dict, records: dict[str, list[dict]], resolve: dict[str, str], independent: bool,
