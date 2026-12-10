@@ -20,6 +20,7 @@ from scripts.model import (
     CANONICAL_ROOTS, MAX_FILE_BYTES, Invalid, digest, family, parse_data, safe_relative, unique_pairs, validate_state,
 )
 from scripts.model_operations import current_assessments, equivalence_groups, model_digest, operation_records
+from scripts.studies import claim_worth_report
 from scripts.multipart import multipart_parts, read_multipart
 from scripts.temporal import applicability, point
 from scripts.uncertainty_review import reviewed_claims, supplied_assessments
@@ -348,6 +349,8 @@ class Knowledge:
         if 'state' in record:
             states={self.by_id[cid][1]['state'] for cid in members}
             result['equivalence_group']['states']=sorted(states)
+        if group == 'claims' and (worth := claim_worth_report(record, self.records.get('studies', {}))) is not None:
+            result['worth'] = worth
         if group == 'claims':
             result['current_assessment'] = claim_assessment(
                 members, self.records['claims'], self.current_assessments, self.supplied_assessments,
@@ -377,6 +380,8 @@ class Knowledge:
                 item['equivalence_group']=view['equivalence_group']
                 if 'current_assessment' in view:
                     item['current_assessment']=view['current_assessment']
+                if 'worth' in view:
+                    item['worth']=view['worth']
                 items.append(item)
             if kind == 'evidence' and level < 2:
                 for item in items:

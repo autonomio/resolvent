@@ -1,18 +1,22 @@
 from __future__ import annotations
 
 import copy
+import json
 import unittest
 from fractions import Fraction
 
+import jsonschema
 from test_claim_envelope import study
 from test_envelope_admission import admit, enveloped, records
 from test_model import ROOT, admitted, state_for
+from test_model_operations import QueryFixture
 
 from scripts.gap_finder import awaiting_reassessment
 from scripts.model import Invalid, validate_state
 from scripts.model_operations import current_assessments, operation_records
 from scripts.studies import LOW_FLOOR, worth
 
+RESEARCH_STATE = json.loads((ROOT / 'docs/schemas/research-state.schema.json').read_text())
 OUTCOME = {'name': 'HbA1c', 'time_point': '12 weeks'}
 
 
@@ -161,6 +165,40 @@ class LowUncertaintyTests(unittest.TestCase):
         self.assertEqual({c['uncertainty'] for c in records(s, 'claims')}, {'low', 'high'})
         self.assertNotIn('worth_reassessments', s['briefs/closed/BC-' + '2' * 32 + '.yaml'])
         self.assertEqual(awaiting_reassessment(s), {})
+
+class WorthOutputTests(unittest.TestCase):
+    def test_query_and_research_state_show_worth_and_the_numbers_behind_it(self):
+        p = two_studies(1)
+        p['studies'][0]['sharing'][0]['outcomes'][0].update(size=9, other_size=9)
+        p['questions'] = [{'id': 'q1', 'question': 'Synthetic question?', 'claim_ids': ['c1']}]
+        fixture = QueryFixture(admitted(p))
+        self.addCleanup(fixture.temp.cleanup)
+        query = fixture.query
+        [claim_id] = query.records['claims']
+        [question_id] = query.records['questions']
+        studies = query.records['studies']
+        report = query.view(claim_id, 0, 100, 0)['worth']
+        self.assertEqual((report['exact'], report['decimal'], report['at_least_1_8']), ('9/5', '1.8000', True))
+        self.assertEqual([s['key'] for s in report['studies']], ['euctr:2015-001234-56', 'nct:NCT07654321'])
+        self.assertEqual({s['id'] for s in report['studies']}, set(studies))
+        [pair] = report['pairs']
+        self.assertEqual({k: pair[k] for k in ('linked', 'shared', 'flagged', 'unknown')},
+                         {'linked': True, 'shared': 1, 'flagged': False, 'unknown': False})
+        self.assertEqual(pair['correlation'], {'exact': '1/9', 'decimal': '0.1111'})
+        exported = query.research_state(question_id, repository='example/world', complete=True)
+        self.assertEqual(exported['worth'], {claim_id: report})
+        self.assertEqual({s['id'] for s in exported['studies']}, set(studies))
+        jsonschema.validate(exported, RESEARCH_STATE)
+
+    def test_claims_without_named_studies_show_no_worth(self):
+        p = enveloped()
+        p['claims'][0]['envelope'].pop('design')
+        p['claims'][0]['envelope']['assessments'] = []
+        fixture = QueryFixture(admitted(p))
+        self.addCleanup(fixture.temp.cleanup)
+        [claim_id] = fixture.query.records['claims']
+        self.assertNotIn('worth', fixture.query.view(claim_id, 0, 100, 0))
+
 
 if __name__ == '__main__':
     unittest.main()
