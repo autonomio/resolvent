@@ -33,7 +33,7 @@ of candidate claims and the relevant existing model; no fixed edge count is requ
 `method_metadata`: route-specific fields from ROUTES.md. Keep
 every ordinary route field. Use the selected world's approved protocol: optional
 `valid_time` requires 1.1 or later, source `ancestry` requires 1.2 or later,
-and `report_passage_target` requires 1.3.
+and `report_passage_target` requires 1.3 or later.
 Never silently omit a requested extension on an older world. Run the authoritative
 submission and canonical validators before publication. The plugin does not
 install or weaken repository governance.
@@ -44,6 +44,14 @@ external evidence. This mechanical floor does not prove source quality; independ
 repository review remains mandatory. Every claim references evidence in this package;
 every evidence record references a source in this package. Claims referenced as joint
 premises may be local candidate IDs or existing canonical C-IDs.
+
+## Versions
+
+A protocol version describes the structure of a contribution. A new version only
+adds fields. A field is deprecated before it is removed, is removed only in 2.0,
+and is never renamed or reused for another meaning. Earlier versions stay valid,
+and a contribution uses a version only once the selected world's governance
+accepts it.
 
 ## Optional valid time (1.1)
 

@@ -1,6 +1,6 @@
 # Resolvent plugin releases
 
-Resolvent 1.5.0 is the generic Autonomio plugin. The developer and website are
+Resolvent 1.6.0 is the generic Autonomio plugin. The developer and website are
 Autonomio and https://autonom.io. Its description identifies the supported task:
 update a Resolvent world model in a GitHub repository the user can access from
 the chat where the plugin is invoked.
@@ -51,7 +51,7 @@ repository operations remain in the invoking host or local session.
 - `.claude-plugin/marketplace.json`: local Claude catalog.
 - `assets/resolvent.svg` and `assets/resolvent.png`: original icon and directory PNG.
 - `docs/PLUGIN_README.md`: standalone README included in each plugin package.
-- `dist/chatgpt/resolvent-1.5.0.zip` and `dist/claude/resolvent-1.5.0.zip`: identical
+- `dist/chatgpt/resolvent-1.6.0.zip` and `dist/claude/resolvent-1.6.0.zip`: identical
   self-contained plugin distributions, with both host manifests.
 - `dist/plugin/resolvent/`: standalone local catalog source, generated from the same files.
 - `dist/resolvent.zip`: optional standalone Claude skill compatibility artifact.
@@ -465,3 +465,14 @@ bundles the updated schema and authoring guidance and rebuilds both host package
 The public workflow MCP recognizes world protocol 1.3. The fixed client protocol
 and live workflow remain at 1.0 and 1.0.3. Each world must adopt the released
 core before a contribution can use the target, regardless of plugin installation.
+
+## Claim envelope definitions (core 1.16.0)
+
+Core 1.16.0 defines claim envelopes, study records and editions for contribution
+protocol 1.4 in the submission schema, and writes down the protocol versioning
+rule. Version 1.4 is defined but not yet accepted: the schema's accepted versions,
+the contract registry's submission protocol versions, the public workflow MCP's
+world protocols and the admission writer are unchanged, so 1.0 through 1.3
+submissions validate exactly as before. Plugin 1.6.0 bundles the updated schema
+and the versioning rule in `SUBMISSION.md`, and rebuilds both host packages. The
+fixed client protocol and live workflow remain at 1.0 and 1.0.3.

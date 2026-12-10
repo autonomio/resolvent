@@ -195,6 +195,189 @@ Schema 1.3 changes canonical claim and question records only. Contribution proto
 contribution cannot carry these fields yet: they enter through reviewed maintenance.
 Letting contributions carry them is a separate protocol change and plugin release.
 
+## Protocol versions
+
+A protocol version describes the structure of a contribution; an edition
+describes its content. A new version only adds fields. A field is deprecated
+before it is removed, is removed only in 2.0, and is never renamed or reused for
+another meaning. Earlier versions stay valid, and a world accepts a new version
+through governance before any contribution uses it.
+
+## Claim envelopes (schema 1.4)
+
+A claim envelope is the claim's main structured record: the statement restated in
+typed parts. It sits on the claim as the optional `envelope` field, beside the
+statement, which stays the human-readable form. An envelope restates what the
+statement and its evidence say; it never strengthens, generalises or adds to them.
+Its parts are all optional:
+
+- `scope`: where the claim holds, twice over. `observed` is where the evidence was
+  gathered; `asserted` is where the claim says it applies. Each has `population`,
+  `interventions`, `comparators`, `setting`, `conditions` and `time`, as written.
+- `outcome`: what the assertion is about: `name`, `measurement`, `metric`, `unit`,
+  `time_point` and `comparison`, as written. Units are never converted.
+- `assertion`: the `relation` (causal, associative, descriptive, comparative,
+  predictive or existential), the `value` and the statistical `uncertainty`.
+- `design`: the `study_ids` of the study records the evidence comes from.
+- `provenance`: the claim's own `evidence_ids` and `source_ids`, and a `derivation`
+  saying whether the value was `reported` or `calculated`, with the method and its
+  inputs.
+- `assessments`: study bias, bias from missing results and certainty of the
+  evidence. Each names its `method`, its `judgement` as decided and who decided it
+  (`decided_by`). A study-bias assessment judges one study and always names it in
+  `study_id`, one of the envelope's `design.study_ids`.
+
+A value has a `type`, and each type has one shape:
+
+| Type | Fields | Example |
+| --- | --- | --- |
+| `quantitative` | `number` | an increase of 23% |
+| `interval` | `low`, `high` | an increase of between 15% and 31% |
+| `distributional` | `statistic`, `centre` | a mean of 23% |
+| `directional` | `direction`: increase, decrease or no_change | an increase |
+| `boolean` | `present` | present |
+| `qualitative` | `text` | altered morphology |
+
+Statistical uncertainty is typed as the source reports it: a `confidence_interval`
+with its `level`, `low` and `high`; a `standard_deviation` or `standard_error` with
+one `number`; or an `interquartile_range` with `low` and `high`. A distribution's
+spread, such as "mean 23%, SD 4%", is the mean as a distributional value and the SD
+as its uncertainty. Statistical uncertainty is a property of a number. The claim's
+ordinal `uncertainty` and the envelope's assessments are separate judgements, and
+none of the three is derived from another.
+
+Every number is exact decimal text in `decimal`, as answer ranges are, so `0.10`
+stays `0.10`. A number may carry a `span`: its `start` and `end` in the statement,
+counted in Unicode code points with the end excluded, and the `text` found there.
+The span's text is in the statement at that position, and its digits are the
+decimal's digits in order.
+
+Partial specification has four states. An absent part or field was not recorded.
+A field set to `{"state": ...}` was looked for, and is `unknown`, `unreported` by the
+source, or `not_applicable` to this claim, with an optional `note`. The state
+applies to one field, so the rest are kept: a confidence interval whose level is
+unreported keeps its bounds, and an interval with one reported bound keeps that
+bound, and a calculated value whose method is unreported keeps its inputs. A
+value's `type`, an uncertainty's, derivation's or assessment's `kind`, a number's
+`decimal`, a span, and the identifiers and references a record points with are
+always stated. An empty envelope is valid.
+
+Schema 1.4 defines the envelope in `docs/schemas/submission.schema.json`. Version
+1.4 is not yet accepted, so no contribution carries an envelope until admission
+can carry it into the canonical claim. Earlier versions reject the field. The
+existing claim fields remain, and are deprecated only once readers use the envelope.
+
+## Study records (schema 1.4)
+
+A study record describes one study once, for every claim that rests on it. A
+contribution lists them in the optional top-level `studies`, and an envelope's
+`design.study_ids` points to them.
+
+A study's `id` is one of the identifiers it already has, used as given with a
+lowercase prefix: a registration number prefixed with its registry, such as
+`nct:NCT01234567` or `isrctn:ISRCTN12345678`, a report's DOI, such as
+`doi:10.1056/…`, or a report's OpenAlex work ID or PubMed ID, such as
+`openalex:W2741809807` or `pmid:31043290`. The contribution refers to the study by
+it.
+
+`identifiers` lists everything known: every `registrations` entry, and for each of
+the study's `reports` its `doi`, `openalex` and `pmid` where known, whether it is
+the `main` report, and the `source_ids` of the sources that hold it. A study with
+reports names exactly one as `main`; the schema checks that one is, and admission
+that no second one is. A producer sends every registration and report identifier
+the study has, at least one, and the `id` is one of them, which admission checks.
+Records that share any identifier are the same study. A contribution lists each
+study, each of its groups and each shared outcome once.
+
+The producer never chooses the study's key. Resolvent assigns it from the study's
+identifiers in a fixed registry order, never hashed, and an assigned key never
+changes. When two records turn out to be the same study, the key that comes first
+in that order wins, and the other stays an alias that still resolves.
+
+`design` holds the study's `type`, `population`, `sample_size`, `groups` with their
+sizes, `controls`, `procedures`, `analysis` and `funding`, each as reported or in
+one of the unstated states. Counts are integers.
+
+`sharing` lists the other studies this one shares `participants` or `data` with.
+For each outcome they share, a link records the `shared` count, this study's
+`size` and the other study's `other_size`, all counted for that outcome. The
+`outcome` names it by `name` and `time_point`, and by `measurement` where two
+measurements of the same outcome differ, because overlap can differ between
+them: HbA1c at 12 weeks and HbA1c at 24 weeks are separate entries. An unknown
+count is `{"state": "unknown"}`; it still names the outcome, so the link stays
+visible. These counts are the inputs to worth.
+
+## Editions (schema 1.4)
+
+An edition is one complete version of a run's contribution. A version describes
+the structure of a contribution; an edition describes its content. A correction to
+an existing run arrives as its next edition: the whole contribution again, under
+the same run `id`, never a patch.
+
+The optional top-level `edition` has a `number` and `replaces_sha256`. Edition 1
+replaces nothing, so its `replaces_sha256` is null; an absent `edition` is edition 1.
+Edition *n* replaces edition *n* − 1 and carries that edition's digest: the
+lowercase hexadecimal SHA-256 of its JSON object serialised with sorted keys, no
+whitespace between tokens, and non-ASCII characters as UTF-8. This is the same
+digest a closure records as `submission_sha256`.
+
+An edition never changes once sent; a later one replaces it, and the earlier
+edition stays byte-identical. `parent_run_id` keeps its meaning: continued research
+is a new run linked to its parent. Until a world accepts 1.4, a correction is still
+a new run linked through `parent_run_id`.
+
+## Worth (schema 1.4)
+
+Worth is the number of independent studies a claim's evidence amounts to. It is
+computed from the study records in the envelope's `design.study_ids` and is never
+supplied as a number. For each pair it uses the sharing entries for the envelope's
+outcome: the entries whose `name` and `time_point` equal the envelope's
+`outcome.name` and `outcome.time_point`, and whose `measurement`, where they give
+one, equals `outcome.measurement`. A link may be on either study's record or on
+both.
+
+For two studies, the correlation between their results is taken as its upper
+bound: the shared count divided by the square root of the product of the two
+sizes.
+
+    correlation = shared ÷ √(size × other_size)
+
+The pair is worth 2 ÷ (1 + correlation). Studies with no sharing link have a
+correlation of 0, and two of them are worth 2. Entries for the same pair and
+outcome that agree, with the same shared count and the same two sizes, count as
+one. When they disagree, including entries from different runs, the pair takes the
+highest correlation any of them gives and is flagged for review. A pair whose
+shared count for the outcome is unknown has a correlation of 1 and is worth 1 until
+the count is known. The count is treated as unknown when an entry marks it or
+either size unknown, when the link has no entry for the outcome, and for every pair
+when the envelope does not state its outcome's name and time point. A size of 0
+gives a correlation of 0. A shared count larger than either size is invalid.
+
+A set of *n* studies is worth
+
+    n² ÷ (n + 2 × the sum of the correlations of each pair)
+
+which is the same as dividing by the sum of the correlations over every ordered
+pair with each study counted against itself as 1. For two studies it reduces to
+the pair formula. One study is worth 1.
+
+| Studies | Sharing | Worth |
+| --- | --- | --- |
+| 1 | none | 1 |
+| 2, 100 and 100 participants | none | 2 |
+| 2, 100 and 100 participants | 10 shared | 1.82 |
+| 2, 100 and 100 participants | 12 shared | 1.79 |
+| 2, 400 and 100 participants | 40 shared | 1.67 |
+| 2 | count unknown | 1 |
+| 3 | one pair shares a tenth | 2.81 |
+
+Worth is compared exactly, never in binary floating point: two equal studies
+sharing a ninth of their participants are worth exactly 1.8, which floating point
+computes as 1.7999999999999998. Worth is planned to replace evidence `independent`
+in the rule for low uncertainty, with a floor of 1.8, so that one study never
+qualifies and two studies of similar size qualify when they share at most about a
+tenth of their participants. `independent` is deprecated when that rule changes.
+
 ## Identity and history
 
 UUID-based global IDs avoid collisions between concurrent researchers. Each
