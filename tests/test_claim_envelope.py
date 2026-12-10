@@ -332,15 +332,13 @@ class StudyRecordTests(unittest.TestCase):
             with self.subTest(duplicate=duplicate):
                 self.assertTrue(errors(p))
 
-    def test_a_study_with_reports_names_exactly_one_main_report(self):
+    def test_a_study_with_reports_names_a_main_report(self):
         p = submission()
-        for mains in ((False, False), (True, True)):
-            record = study()
-            for report, main in zip(record['identifiers']['reports'], mains):
-                report['main'] = main
-            p['studies'] = [record]
-            with self.subTest(mains=mains):
-                self.assertTrue(errors(p))
+        record = study()
+        for report in record['identifiers']['reports']:
+            report['main'] = False
+        p['studies'] = [record]
+        self.assertTrue(errors(p))
         record = study()
         record['identifiers']['reports'] = []
         p['studies'] = [record]

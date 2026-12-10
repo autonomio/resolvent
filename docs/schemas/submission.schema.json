@@ -1605,18 +1605,15 @@
                 "minItems": 1
               },
               "then": {
-                "contains": {
-                  "properties": {
-                    "main": {
-                      "const": true
+                "not": {
+                  "items": {
+                    "properties": {
+                      "main": {
+                        "const": false
+                      }
                     }
-                  },
-                  "required": [
-                    "main"
-                  ]
-                },
-                "minContains": 1,
-                "maxContains": 1
+                  }
+                }
               }
             }
           },
