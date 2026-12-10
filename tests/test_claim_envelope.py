@@ -320,6 +320,32 @@ class StudyRecordTests(unittest.TestCase):
         record['identifiers']['reports'][-1]['doi'] = 'nct:NCT01234567'
         self.assertTrue(errors(p))
 
+    def test_a_study_and_its_groups_and_shared_outcomes_are_listed_once(self):
+        p = submission()
+        p['studies'] = [study(), study()]
+        self.assertTrue(errors(p))
+        for duplicate in ('groups', 'outcomes'):
+            record = study()
+            listed = record['design']['groups'] if duplicate == 'groups' else record['sharing'][0]['outcomes']
+            listed.append(dict(listed[0]))
+            p['studies'] = [record]
+            with self.subTest(duplicate=duplicate):
+                self.assertTrue(errors(p))
+
+    def test_a_study_with_reports_names_exactly_one_main_report(self):
+        p = submission()
+        for mains in ((False, False), (True, True)):
+            record = study()
+            for report, main in zip(record['identifiers']['reports'], mains):
+                report['main'] = main
+            p['studies'] = [record]
+            with self.subTest(mains=mains):
+                self.assertTrue(errors(p))
+        record = study()
+        record['identifiers']['reports'] = []
+        p['studies'] = [record]
+        self.assertEqual(errors(p), [])
+
     def test_sharing_records_counts_and_both_sizes_for_each_outcome(self):
         p = submission()
         record = study()

@@ -568,7 +568,8 @@
       "items": {
         "$ref": "#/$defs/study"
       },
-      "minItems": 1
+      "minItems": 1,
+      "uniqueItems": true
     },
     "edition": {
       "$ref": "#/$defs/edition"
@@ -1599,6 +1600,23 @@
                     ]
                   }
                 ]
+              },
+              "if": {
+                "minItems": 1
+              },
+              "then": {
+                "contains": {
+                  "properties": {
+                    "main": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "main"
+                  ]
+                },
+                "minContains": 1,
+                "maxContains": 1
               }
             }
           },
@@ -1688,7 +1706,8 @@
                       "name"
                     ],
                     "additionalProperties": false
-                  }
+                  },
+                  "uniqueItems": true
                 },
                 {
                   "$ref": "#/$defs/unstated"
@@ -1814,7 +1833,8 @@
                     "other_size"
                   ],
                   "additionalProperties": false
-                }
+                },
+                "uniqueItems": true
               }
             },
             "required": [
