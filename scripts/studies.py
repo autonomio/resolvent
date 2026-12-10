@@ -6,11 +6,17 @@ A contribution names a study by a key it already has; the canonical model names 
 from __future__ import annotations
 
 import copy
+from dataclasses import dataclass
+from fractions import Fraction
+from math import isqrt
 from typing import Any
 
 from scripts import model
 
 REPORT_KEYS = ('doi', 'openalex', 'pmid')
+LOW_FLOOR = Fraction(9, 5)
+UNKNOWN = (Fraction(1), 1)
+NONE = (Fraction(0), 1)
 
 
 def registry_order(studies: list[dict]) -> list[str]:
@@ -213,3 +219,121 @@ def canonical_envelope(envelope: dict, studies: dict[str, str], evidence: dict[s
         if 'study_id' in assessment:
             assessment['study_id'] = mapped(studies, assessment['study_id'], 'study')
     return result
+
+
+def _correlation(shared: Any, size: Any, other_size: Any) -> tuple[Fraction, int]:
+    """The upper bound of the correlation between two studies' results, as numerator and the integer under the root."""
+    if not all(isinstance(v, int) and not isinstance(v, bool) for v in (shared, size, other_size)):
+        return UNKNOWN
+    if size == 0 or other_size == 0:
+        return NONE
+    return Fraction(shared), size * other_size
+
+
+def _higher(a: tuple[Fraction, int], b: tuple[Fraction, int]) -> bool:
+    return a[0] * a[0] * b[1] > b[0] * b[0] * a[1]
+
+
+def _bounds(term: tuple[Fraction, int], digits: int) -> tuple[Fraction, Fraction]:
+    value, root = term
+    exact = isqrt(root)
+    if exact * exact == root:
+        return value / exact, value / exact
+    scale = 10 ** digits
+    low = Fraction(isqrt(root * scale * scale), scale)
+    return value / (low + Fraction(1, scale)), value / low
+
+
+@dataclass(frozen=True)
+class Worth:
+    """How many independent studies a claim's evidence amounts to, kept exact: each pair's correlation is a numerator
+    over the square root of an integer."""
+
+    studies: int
+    correlations: tuple[tuple[Fraction, int], ...]
+    flagged: tuple[tuple[str, str], ...]
+
+    def _sums(self, digits: int) -> tuple[Fraction, Fraction]:
+        bounds = [_bounds(term, digits) for term in self.correlations]
+        return sum((b[0] for b in bounds), Fraction(0)), sum((b[1] for b in bounds), Fraction(0))
+
+    def at_least(self, floor: Fraction) -> bool:
+        """Whether the worth is at least the floor, decided exactly."""
+        n = self.studies
+        limit = (Fraction(n * n) / floor - n) / 2
+        digits = 8
+        while True:
+            low, high = self._sums(digits)
+            if high <= limit:
+                return True
+            if low > limit:
+                return False
+            digits *= 2
+
+    def approximate(self, digits: int = 12) -> Fraction:
+        """The worth to within 10^-digits, for display."""
+        low, high = self._sums(digits)
+        return Fraction(self.studies ** 2) / (self.studies + low + high)
+
+
+def _matches(entry: dict, outcome: dict) -> bool:
+    identity = entry['outcome']
+    measurement = identity.get('measurement')
+    return (identity['name'] == outcome.get('name') and identity['time_point'] == outcome.get('time_point')
+            and (not isinstance(measurement, str) or measurement == outcome.get('measurement')))
+
+
+def worth(study_ids: list[str], outcome: Any, records: dict[str, list[dict]], resolve: dict[str, str]) -> Worth:
+    """The worth of the studies named, from every record of each, using the sharing entries for the outcome."""
+    ids = list(dict.fromkeys(study_ids))
+    outcome = outcome if isinstance(outcome, dict) else {}
+    stated = isinstance(outcome.get('name'), str) and isinstance(outcome.get('time_point'), str)
+    linked: set[frozenset] = set()
+    entries: dict[frozenset, set] = {}
+    for study_id in ids:
+        for study in records.get(study_id, []):
+            for link in study.get('sharing', []):
+                other = resolve.get(link['study_id'])
+                if other not in ids or other == study_id:
+                    continue
+                pair = frozenset((study_id, other))
+                linked.add(pair)
+                for entry in link['outcomes']:
+                    if stated and _matches(entry, outcome):
+                        sizes = {study_id: entry['size'], other: entry['other_size']}
+                        first, second = sorted(pair)
+                        entries.setdefault(pair, set()).add(
+                            tuple(v if isinstance(v, int) else None for v in (entry['shared'], sizes[first], sizes[second])))
+    correlations, flagged = [], []
+    for i, a in enumerate(ids):
+        for b in ids[i + 1:]:
+            pair = frozenset((a, b))
+            if pair not in linked:
+                correlations.append(NONE)
+                continue
+            found = [_correlation(*entry) for entry in sorted(entries.get(pair, set()), key=repr)] or [UNKNOWN]
+            highest = found[0]
+            for candidate in found[1:]:
+                highest = candidate if _higher(candidate, highest) else highest
+            correlations.append(highest)
+            if len(found) > 1:
+                flagged.append(tuple(sorted(pair)))
+    return Worth(len(ids), tuple(correlations), tuple(flagged))
+
+
+def check_low(claim: dict, records: dict[str, list[dict]], resolve: dict[str, str], independent: bool,
+              lacking: str) -> None:
+    """A low-uncertainty claim whose envelope names its studies needs a worth of at least 1.8; one whose studies are
+    unstated cannot be low; any other keeps the rule of independent evidence."""
+    if claim['uncertainty'] != 'low':
+        return
+    design = claim.get('envelope', {}).get('design')
+    if design is None:
+        model.fail(independent, f"{claim['id']}: {lacking}")
+    elif 'state' in design:
+        model.fail(False, f"{claim['id']}: low uncertainty needs its studies known, and design is {design['state']}")
+    else:
+        found = worth(design['study_ids'], claim['envelope'].get('outcome'), records, resolve)
+        model.fail(found.at_least(LOW_FLOOR),
+                   f"{claim['id']}: low uncertainty needs a worth of at least 1.8, and its studies are worth "
+                   f"{float(found.approximate()):.2f}")

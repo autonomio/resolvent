@@ -16,7 +16,7 @@ import yaml
 from jsonschema import Draft202012Validator, FormatChecker
 from scripts.answers import validate_answers, validate_space
 from scripts.temporal import validate_temporal
-from scripts.studies import check_canonical, check_envelopes
+from scripts.studies import check_canonical, check_envelopes, check_low, identifier_keys, owners
 
 DATA_ROOTS = ("claims", "evidence", "sources", "graph", "questions", "studies", "input-artefacts", "briefs", "maintenance")
 CANONICAL_ROOTS = ("claims", "evidence", "sources", "graph", "questions", "studies")
@@ -296,13 +296,14 @@ def validate_submission(p: dict, existing: dict[str, dict], existing_sources: di
                 fail(s["kind"] in ("publication", "web") and s["access"] == "inspected" and bool(s["uri"]),
                      f"{e['id']}: independent evidence needs an inspected, addressable external source")
     check_envelopes(p)
+    local_studies = {s["id"]: [s] for s in p.get("studies", [])}
+    local_keys = {key: s["id"] for s in p.get("studies", []) for key in identifier_keys(s)}
     for c in p["claims"]:
         check_temporal(c)
         no_duplicates(c["evidence_ids"], c["id"] + ".evidence_ids")
         fail(set(c["evidence_ids"]) <= local["evidence"], f"{c['id']}: unresolved evidence")
-        if c["uncertainty"] == "low":
-            fail(any(evidence[e]["independent"] for e in c["evidence_ids"]),
-                 f"{c['id']}: low uncertainty requires independent inspected evidence in the contribution")
+        check_low(c, local_studies, local_keys, any(evidence[e]["independent"] for e in c["evidence_ids"]),
+                  "low uncertainty requires independent inspected evidence in the contribution")
     for r in p["connectors"]:
         fail(r["from"] in known_claims and r["to"] in known_claims, f"{r['id']}: unknown connector endpoint")
         fail(r["from"] != r["to"], f"{r['id']}: self-connector")
@@ -385,6 +386,7 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
     acyclic([(source['id'], parent) for source in sources.values()
              for parent in source.get('ancestry', {}).get('parent_source_ids', [])], 'source ancestry')
     check_canonical(claims, idx.get("studies", {}), evidence, sources)
+    canonical_studies = {i: [r["study"] for r in record["records"]] for i, record in idx.get("studies", {}).items()}
     for c in claims.values():
         check_temporal(c)
         check_answers(c, idx.get("questions", {}))
@@ -393,8 +395,8 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
         for eid in c["evidence_ids"]:
             fail(c["id"] in evidence[eid]["claim_ids"], f"Missing evidence backlink {eid} -> {c['id']}")
             premise_edges.extend((c["id"], premise) for premise in evidence[eid]["premise_claim_ids"])
-        if c["uncertainty"] == "low":
-            fail(any(evidence[e]["independent"] for e in c["evidence_ids"]), f"{c['id']}: low uncertainty lacks independent evidence")
+        check_low(c, canonical_studies, owners(idx.get("studies", {})), any(evidence[e]["independent"] for e in c["evidence_ids"]),
+                  "low uncertainty lacks independent evidence")
     for e in evidence.values():
         fail(set(e["source_ids"]) <= set(sources), f"{e['id']}: unresolved source")
         fail(set(e["premise_claim_ids"]) <= set(claims), f"{e['id']}: unresolved derivation premise")
