@@ -297,6 +297,13 @@ class StudyRecordTests(unittest.TestCase):
         p['studies'][0].pop('identifiers')
         self.assertTrue(errors(p))
 
+    def test_a_study_record_has_at_least_one_identifier(self):
+        p = submission()
+        p['studies'] = [{'id': 'doi:10.1000/example.1', 'identifiers': {'registrations': [], 'reports': []}}]
+        self.assertTrue(errors(p))
+        p['studies'] = [{'id': 'nct:NCT01234567', 'identifiers': {'registrations': ['nct:NCT01234567'], 'reports': []}}]
+        self.assertEqual(errors(p), [])
+
     def test_keys_are_prefixed_identifiers_used_as_given(self):
         for key in ('NCT01234567', 'S-1', 'Nct:NCT01234567', 'doi:10.1000/x y', 'pmid:abc'):
             p = submission()

@@ -283,8 +283,8 @@ it.
 `identifiers` lists everything known: every `registrations` entry, and for each of
 the study's `reports` its `doi`, `openalex` and `pmid` where known, whether it is the
 `main` report, and the `source_ids` of the sources that hold it. A producer sends
-every registration and report identifier the study has, and the `id` is one of
-them. Records that share any identifier are the same study.
+every registration and report identifier the study has, at least one, and the
+`id` is one of them. Records that share any identifier are the same study.
 
 The producer never chooses the study's key. Resolvent assigns it from the study's
 identifiers in a fixed registry order, never hashed, and an assigned key never
