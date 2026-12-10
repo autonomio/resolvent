@@ -488,10 +488,10 @@
       "sha256": "4d5e9b84b2c97e253b7a32553eda2f44129012ba465cb0020bfee05e1734b517"
     },
     "docs/Ontology.md": {
-      "bytes": 32835,
-      "git_blob": "d09fb48dc3265544c482ca2fea0f50a6b1dc7260",
+      "bytes": 32987,
+      "git_blob": "74776319ad9835cb5be99e1837e0de9fed6f3344",
       "mode": "100644",
-      "sha256": "2484177584ba183c1089ece2fe22289d0584e41a70a62a24674b8cbb4b3f94de"
+      "sha256": "8f1fa26a40d37127442c59489c2b93903399ebed7369aa6f4947058b11443e72"
     },
     "docs/PLUGIN_DESIGN.md": {
       "bytes": 13922,
@@ -674,10 +674,10 @@
       "sha256": "cfccf54aea52711afc235c554df6328315079cd44ffae68c6fb8cce63ab04ad4"
     },
     "docs/schemas/submission.schema.json": {
-      "bytes": 44519,
-      "git_blob": "e17f0b24220fc0a6c6604ab93058909fca6edcc2",
+      "bytes": 45577,
+      "git_blob": "64725a14e475d9c47fdadef0a465a65e495837cb",
       "mode": "100644",
-      "sha256": "d805d2d799180bc355aadbf9daa0a6cff0664b954a32cc767a9daf8673cdc6a6"
+      "sha256": "3fde60d321024f0077c6a3d989f08d40e86099ccafc777b3251b697f7d2ec69d"
     },
     "plugin.json": {
       "bytes": 7438,
@@ -1142,10 +1142,10 @@
       "sha256": "dc544031d6acfced8ef4816b57aefe3fab24b41f60e0e953b878108ef3d2f299"
     },
     "skills/resolvent/references/submission.schema.json": {
-      "bytes": 44519,
-      "git_blob": "e17f0b24220fc0a6c6604ab93058909fca6edcc2",
+      "bytes": 45577,
+      "git_blob": "64725a14e475d9c47fdadef0a465a65e495837cb",
       "mode": "100644",
-      "sha256": "d805d2d799180bc355aadbf9daa0a6cff0664b954a32cc767a9daf8673cdc6a6"
+      "sha256": "3fde60d321024f0077c6a3d989f08d40e86099ccafc777b3251b697f7d2ec69d"
     },
     "skills/resolvent/scripts/load_workflow.py": {
       "bytes": 5643,
@@ -1184,10 +1184,10 @@
       "sha256": "2aadcca5857e78007915a7cec71b7bac726bd7504ddc093f074341629d763eac"
     },
     "tests/test_claim_envelope.py": {
-      "bytes": 19142,
-      "git_blob": "da1c365f9e33bd335835a24e505cc7524a49aebd",
+      "bytes": 20115,
+      "git_blob": "60332f6140b5dff09a800704f48c6910761d6703",
       "mode": "100644",
-      "sha256": "10d6557557a106d7e795712b89f160e75c537670791669304f6f45dd62d23409"
+      "sha256": "118462a677eea74f5a0e6d3a8fee185fc6fb39abb7f59311ae434002ed4aa3a2"
     },
     "tests/test_core_merge.py": {
       "bytes": 21577,
