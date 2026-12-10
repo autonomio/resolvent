@@ -20,13 +20,13 @@ NONE = (Fraction(0), 1)
 
 
 def registry_order(studies: list[dict]) -> list[str]:
-    """Every identifier of one study's records as keys, in the fixed registry order: registration numbers sorted, then
-    the main reports' DOIs, OpenAlex IDs and PubMed IDs, then the other reports' in the order listed."""
+    """Every identifier of one study's records as keys, in the fixed registry order: registration numbers sorted; then
+    the main report's DOI, OpenAlex ID and PubMed ID, in that order; then each other report's in the same order, in the
+    order listed. With several records, their main reports come first, in record order."""
     reports = [r for study in studies for r in study['identifiers']['reports']]
-    main = [r for r in reports if r['main']]
     ordered = sorted({k for study in studies for k in study['identifiers']['registrations']})
-    ordered.extend(r[name] for name in REPORT_KEYS for r in main if name in r)
-    ordered.extend(r[name] for r in reports if not r['main'] for name in REPORT_KEYS if name in r)
+    for report in [r for r in reports if r['main']] + [r for r in reports if not r['main']]:
+        ordered.extend(report[name] for name in REPORT_KEYS if name in report)
     return list(dict.fromkeys(ordered))
 
 

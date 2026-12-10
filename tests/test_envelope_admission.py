@@ -7,6 +7,7 @@ from test_claim_envelope import envelope, study, submission
 from test_model import ROOT, admitted, contribution, decisions, state_for
 
 from scripts.model import Invalid, validate_state
+from scripts.studies import identifier_keys, registry_order
 from scripts.world_control import plan_admission
 
 STATEMENT = 'HbA1c fell by -0.50 percentage points against placebo.'
@@ -175,6 +176,19 @@ def keyed_by_doi(token, registrations=()):
 
 
 class StudyMatchingTests(unittest.TestCase):
+    def test_registry_order_is_registrations_then_each_report_main_first(self):
+        first = {'id': 'pmid:3', 'identifiers': {'registrations': ['nct:NCT2', 'isrctn:ISRCTN1'], 'reports': [
+            {'main': False, 'doi': 'doi:10.1000/other', 'pmid': 'pmid:4'},
+            {'main': True, 'openalex': 'openalex:W1', 'pmid': 'pmid:3'}]}}
+        self.assertEqual(identifier_keys(first), ['isrctn:ISRCTN1', 'nct:NCT2', 'openalex:W1', 'pmid:3',
+                                                  'doi:10.1000/other', 'pmid:4'])
+        second = {'id': 'doi:10.1000/main', 'identifiers': {'registrations': [], 'reports': [
+            {'main': True, 'doi': 'doi:10.1000/main', 'pmid': 'pmid:5'},
+            {'main': False, 'openalex': 'openalex:W9'}]}}
+        self.assertEqual(registry_order([first, second]), [
+            'isrctn:ISRCTN1', 'nct:NCT2', 'openalex:W1', 'pmid:3', 'doi:10.1000/main', 'pmid:5',
+            'doi:10.1000/other', 'pmid:4', 'openalex:W9'])
+
     def test_the_same_study_from_two_runs_is_one_record_with_a_match_log(self):
         s = admitted(enveloped())
         [first] = records(s, 'studies')
