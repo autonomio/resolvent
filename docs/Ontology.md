@@ -299,10 +299,16 @@ Records that share any identifier are the same study. A contribution lists each
 study, each of its groups and each shared outcome once.
 
 The producer never chooses the study's key. Resolvent assigns it from the study's
-identifiers in a fixed registry order, never hashed: its registration numbers in
-sorted order, then the main report's DOI, OpenAlex ID and PubMed ID, then the
-other reports' in the order listed. Its first identifier is the key; the others
-are aliases. When two records turn out to be the same study, the key that comes first
+identifiers in a fixed registry order, never hashed:
+
+1. its registration numbers, sorted;
+2. the main report's DOI, OpenAlex ID and PubMed ID, in that order;
+3. each other report's DOI, OpenAlex ID and PubMed ID, in that order, report by
+   report in the order listed.
+
+When several runs' records describe one study, their main reports come first, in
+the order the records arrived, and then their other reports. The first identifier
+is the key; the others are aliases. When two records turn out to be the same study, the key that comes first
 in that order wins, and the other stays an alias that still resolves. A study one
 run sends that shares an identifier with one canonical study record joins it, and
 the key is assigned again over every run's identifiers, so a later run that adds a
