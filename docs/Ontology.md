@@ -262,10 +262,17 @@ value's `type`, an uncertainty's, derivation's or assessment's `kind`, a number'
 `decimal`, a span, and the identifiers and references a record points with are
 always stated. An empty envelope is valid.
 
-Schema 1.4 defines the envelope in `docs/schemas/submission.schema.json`. Version
-1.4 is not yet accepted, so no contribution carries an envelope until admission
-can carry it into the canonical claim. Earlier versions reject the field. The
-existing claim fields remain, and are deprecated only once readers use the envelope.
+Schema 1.4 defines the envelope in `docs/schemas/submission.schema.json`, and
+earlier versions reject the field. Admission checks what the schema cannot: each
+span holds its text at its position in the statement and carries the decimal's
+digits, `design.study_ids` names study records in the same contribution, the
+provenance names the claim's own evidence and the contribution's sources, and a
+study-bias assessment names a study in `design`. The canonical claim keeps the
+envelope with every reference replaced by a canonical ID, and its studies by
+[study record](#study-records-schema-14) IDs. A candidate joins an existing claim
+only when that claim has no envelope or the same one; otherwise it becomes a claim
+of its own. The existing claim fields remain, and are deprecated only once readers
+use the envelope.
 
 ## Study records (schema 1.4)
 
@@ -290,8 +297,10 @@ Records that share any identifier are the same study. A contribution lists each
 study, each of its groups and each shared outcome once.
 
 The producer never chooses the study's key. Resolvent assigns it from the study's
-identifiers in a fixed registry order, never hashed, and an assigned key never
-changes. When two records turn out to be the same study, the key that comes first
+identifiers in a fixed registry order, never hashed: its registration numbers in
+sorted order, then the main report's DOI, OpenAlex ID and PubMed ID, then the
+other reports' in the order listed. Its first identifier is the key; the others
+are aliases. When two records turn out to be the same study, the key that comes first
 in that order wins, and the other stays an alias that still resolves.
 
 `design` holds the study's `type`, `population`, `sample_size`, `groups` with their
@@ -306,6 +315,13 @@ measurements of the same outcome differ, because overlap can differ between
 them: HbA1c at 12 weeks and HbA1c at 24 weeks are separate entries. An unknown
 count is `{"state": "unknown"}`; it still names the outcome, so the link stays
 visible. These counts are the inputs to worth.
+
+Admission stores each study as a canonical study record, `studies/T-<id>.yaml`,
+described by `docs/schemas/studies.schema.json`. It holds the assigned `key`, its
+`aliases`, every run's record as that run sent it (`records`) and a log of every
+match and the identifiers it rested on (`matches`). Canonical claims point to the
+record's `T-` ID, never to its key, so a key that changes rewrites no claim. The
+key a producer sent stays in its input artefact as sent.
 
 ## Editions (schema 1.4)
 
