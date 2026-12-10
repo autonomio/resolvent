@@ -206,7 +206,7 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
     reassessments, worth_operations = [], []
     for claim_id in lowered_claims(canonical_claims, canonical_studies):
         claim = canonical_claims[claim_id]
-        report = claim_worth_report(claim, canonical_studies)
+        report = claim_worth_report(claim, canonical_studies.__getitem__)
         operation_id = 'worth-' + claim_id.lower()
         worth_operations.append({
             'id': operation_id, 'kind': 'reassessment', 'subject_ids': [claim_id], 'basis_ids': [submission_id],

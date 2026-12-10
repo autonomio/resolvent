@@ -6,6 +6,7 @@ A contribution names a study by a key it already has; the canonical model names 
 from __future__ import annotations
 
 import copy
+from collections.abc import Callable
 from dataclasses import dataclass
 from fractions import Fraction
 from math import isqrt
@@ -361,22 +362,29 @@ def worth_report(found: Worth, study_ids: list[str], keys: dict[str, str]) -> di
     }
 
 
+def named_studies(claim: dict) -> list[str] | None:
+    """The study record IDs a canonical claim's envelope names, or None when it names none."""
+    design = claim.get('envelope', {}).get('design')
+    return design['study_ids'] if isinstance(design, dict) and 'study_ids' in design else None
+
+
 def canonical_worth(claim: dict, studies: dict[str, dict]) -> Worth | None:
     """The worth of a canonical claim whose envelope names its studies, from every run's records of them."""
-    design = claim.get('envelope', {}).get('design')
-    if not isinstance(design, dict) or 'study_ids' not in design:
+    ids = named_studies(claim)
+    if ids is None:
         return None
-    records = {i: [r['study'] for r in record['records']] for i, record in studies.items()}
-    return worth(design['study_ids'], claim['envelope'].get('outcome'), records, owners(studies))
+    named = {i: studies[i] for i in ids if i in studies}
+    records = {i: [r['study'] for r in record['records']] for i, record in named.items()}
+    return worth(ids, claim['envelope'].get('outcome'), records, owners(named))
 
 
-def claim_worth_report(claim: dict, studies: dict[str, dict]) -> dict | None:
-    """The worth report of a canonical claim, or None when its envelope does not name its studies."""
-    found = canonical_worth(claim, studies)
-    if found is None:
+def claim_worth_report(claim: dict, study: Callable[[str], dict]) -> dict | None:
+    """The worth report of a canonical claim, reading each study record it names, or None when it names none."""
+    ids = named_studies(claim)
+    if ids is None:
         return None
-    ids = claim['envelope']['design']['study_ids']
-    return worth_report(found, ids, {i: studies[i]['key'] for i in ids if i in studies})
+    named = {i: study(i) for i in ids}
+    return worth_report(canonical_worth(claim, named), ids, {i: record['key'] for i, record in named.items()})
 
 
 def revealed_sharing(claim: dict, sent: list[dict], mapping: dict[str, str], studies: dict[str, dict]) -> list[dict]:

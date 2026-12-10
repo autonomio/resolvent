@@ -498,7 +498,7 @@ def continuation_view(knowledge, reference, repository, reference_pointer, sourc
         **{kind: [knowledge.by_id[i][1] for i in sorted(grouped[kind])] for kind in CANONICAL_ROOTS},
         'assessments': {cid: knowledge.assessment(cid) for cid in sorted(grouped['claims'])},
         'worth': {cid: report for cid in sorted(grouped['claims'])
-                  if (report := claim_worth_report(knowledge.by_id[cid][1], knowledge.records.get('studies', {}))) is not None},
+                  if (report := claim_worth_report(knowledge.by_id[cid][1], lambda i: knowledge.by_id[i][1])) is not None},
         'references': list(references.values()), 'reviewed_papers': list(reviewed.values()),
         'review_coverage': {'submissions': coverage, 'unidentified_references': list(unidentified.values()),
             'other_reviews': list(other_reviews.values()),

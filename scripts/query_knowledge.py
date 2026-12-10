@@ -349,7 +349,7 @@ class Knowledge:
         if 'state' in record:
             states={self.by_id[cid][1]['state'] for cid in members}
             result['equivalence_group']['states']=sorted(states)
-        if group == 'claims' and (worth := claim_worth_report(record, self.records.get('studies', {}))) is not None:
+        if group == 'claims' and (worth := claim_worth_report(record, lambda i: self.by_id[i][1])) is not None:
             result['worth'] = worth
         if group == 'claims':
             result['current_assessment'] = claim_assessment(
