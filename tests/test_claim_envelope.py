@@ -14,9 +14,7 @@ SCHEMA = json.loads((ROOT / 'docs/schemas/submission.schema.json').read_bytes())
 
 
 def accepting_1_4():
-    schema = copy.deepcopy(SCHEMA)
-    schema['properties']['schema_version']['enum'].append('1.4')
-    return Draft202012Validator(schema)
+    return Draft202012Validator(SCHEMA)
 
 
 def submission(**claim_fields):
@@ -60,9 +58,6 @@ def errors(record):
 
 
 class EnvelopeVersionTests(unittest.TestCase):
-    def test_1_4_is_defined_but_not_yet_accepted(self):
-        with self.assertRaisesRegex(Invalid, 'schema_version'):
-            validate_state(state_for(submission(envelope=envelope())), ROOT)
 
     def test_earlier_versions_reject_an_envelope(self):
         for version in ('1.0', '1.1', '1.2', '1.3'):

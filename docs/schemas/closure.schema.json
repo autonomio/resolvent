@@ -120,6 +120,14 @@
           },
           "uniqueItems": true
         },
+        "studies": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
         "briefs": {
           "type": "array",
           "items": {
@@ -175,6 +183,14 @@
           "uniqueItems": true
         },
         "questions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "studies": {
           "type": "array",
           "items": {
             "type": "string",

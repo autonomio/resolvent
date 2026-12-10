@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Resolvent portable question research state 1.1",
+  "title": "Resolvent portable question research state 1.2",
   "type": "object",
   "required": [
     "schema_version",
@@ -17,6 +17,7 @@
     "sources",
     "graph",
     "questions",
+    "studies",
     "references",
     "reviewed_papers",
     "review_coverage",
@@ -29,7 +30,7 @@
   ],
   "additionalProperties": false,
   "properties": {
-    "schema_version": {"const": "1.1"},
+    "schema_version": {"const": "1.2"},
     "kind": {"const": "resolvent.research-state"},
     "repository": {"type": "string", "minLength": 1, "maxLength": 2048},
     "build": {
@@ -100,6 +101,7 @@
     "sources": {"$ref": "#/$defs/records"},
     "graph": {"$ref": "#/$defs/records"},
     "questions": {"$ref": "#/$defs/records"},
+    "studies": {"$ref": "#/$defs/records"},
     "references": {
       "type": "array",
       "items": {

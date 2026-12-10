@@ -16,12 +16,13 @@ import yaml
 from jsonschema import Draft202012Validator, FormatChecker
 from scripts.answers import validate_answers, validate_space
 from scripts.temporal import validate_temporal
+from scripts.studies import check_canonical, check_envelopes
 
-DATA_ROOTS = ("claims", "evidence", "sources", "graph", "questions", "input-artefacts", "briefs", "maintenance")
-CANONICAL_ROOTS = ("claims", "evidence", "sources", "graph", "questions")
-PREFIXES = {"claims": "C", "evidence": "E", "sources": "S", "graph": "R", "questions": "Q"}
+DATA_ROOTS = ("claims", "evidence", "sources", "graph", "questions", "studies", "input-artefacts", "briefs", "maintenance")
+CANONICAL_ROOTS = ("claims", "evidence", "sources", "graph", "questions", "studies")
+PREFIXES = {"claims": "C", "evidence": "E", "sources": "S", "graph": "R", "questions": "Q", "studies": "T"}
 MAX_FILE_BYTES = 10 * 1024 * 1024
-ID = re.compile(r"^(?:C|E|S|R|Q|RUN|BR|BC|M)-[0-9a-f]{32}$")
+ID = re.compile(r"^(?:C|E|S|R|Q|T|RUN|BR|BC|M)-[0-9a-f]{32}$")
 
 
 class Invalid(ValueError):
@@ -294,6 +295,7 @@ def validate_submission(p: dict, existing: dict[str, dict], existing_sources: di
                 s = sources[sid]
                 fail(s["kind"] in ("publication", "web") and s["access"] == "inspected" and bool(s["uri"]),
                      f"{e['id']}: independent evidence needs an inspected, addressable external source")
+    check_envelopes(p)
     for c in p["claims"]:
         check_temporal(c)
         no_duplicates(c["evidence_ids"], c["id"] + ".evidence_ids")
@@ -382,6 +384,7 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
         check_ancestry(source, set(sources))
     acyclic([(source['id'], parent) for source in sources.values()
              for parent in source.get('ancestry', {}).get('parent_source_ids', [])], 'source ancestry')
+    check_canonical(claims, idx.get("studies", {}), evidence, sources)
     for c in claims.values():
         check_temporal(c)
         check_answers(c, idx.get("questions", {}))

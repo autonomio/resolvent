@@ -310,6 +310,9 @@ def export_state(knowledge, reference, *, repository, reference_pointer=None, so
             linked.update(record['claim_ids'])
         elif kind == 'claims':
             linked.update(record['evidence_ids'])
+            design = record.get('envelope', {}).get('design')
+            if isinstance(design, dict):
+                linked.update(design['study_ids'])
         elif kind == 'evidence':
             linked.update(record['premise_claim_ids'])
             linked.update(knowledge.source_ancestors(record['source_ids']))
@@ -486,7 +489,7 @@ def continuation_view(knowledge, reference, repository, reference_pointer, sourc
                 proposals.append({'submission_id': run['id'], 'basis': path,
                     'dispositions': dispositions, 'claims': claims, 'evidence': evidence,
                     'sources': [{k: v[k] for k in ('id', 'kind', 'title', 'uri', 'locator', 'access')} for v in run['sources'] if v['id'] in sids]})
-    return copy.deepcopy({'schema_version': '1.1', 'kind': 'resolvent.research-state',
+    return copy.deepcopy({'schema_version': '1.2', 'kind': 'resolvent.research-state',
         'repository': repository, 'build': dict(knowledge.build), 'model_sha256': knowledge.model_sha256,
         'question': {'reference': reference, 'recorded_texts': question_texts},
         'selection': {'kind': selection_kind, 'reference': reference, 'reference_pointer': reference_pointer,
@@ -522,4 +525,4 @@ def research_state(knowledge, reference, *, repository, reference_pointer=None, 
     text = json.dumps(state, ensure_ascii=False, sort_keys=True, indent=2)
     return text_page(knowledge, 'research_state', text, offset=offset, max_bytes=max_bytes,
                        include_truncated=True,
-                       research_state_schema='1.1', state_sha256=sha256(text.encode()))
+                       research_state_schema='1.2', state_sha256=sha256(text.encode()))

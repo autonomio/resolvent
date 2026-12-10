@@ -1,0 +1,169 @@
+from __future__ import annotations
+
+import copy
+import unittest
+
+from test_claim_envelope import envelope, study, submission
+from test_model import ROOT, admitted, contribution, decisions, state_for
+
+from scripts.model import Invalid, validate_state
+from scripts.world_control import plan_admission
+
+STATEMENT = 'HbA1c fell by -0.50 percentage points against placebo.'
+
+
+def enveloped(token='1' * 32, **changes):
+    found = envelope()
+    found['design'] = {'study_ids': ['nct:NCT01234567']}
+    found['assertion']['value']['number']['span'] = {'start': STATEMENT.index('-0.50'), 'end': STATEMENT.index('-0.50') + 5,
+                                                     'text': '-0.50'}
+    found.update(changes)
+    p = submission(statement=STATEMENT, envelope=found)
+    p['id'] = 'RUN-' + token
+    p['studies'] = [study()]
+    return p
+
+
+def records(state, family):
+    return [v for k, v in state.items() if k.startswith(family + '/')]
+
+
+def admit(state, p, decided=None):
+    state.update(state_for(p))
+    state.update(plan_admission(state, p['id'], decided or decisions(p), ROOT))
+    return state
+
+
+class EnvelopeAdmissionTests(unittest.TestCase):
+    def test_an_envelope_and_its_study_record_reach_the_canonical_model(self):
+        s = admitted(enveloped())
+        counts = validate_state(s, ROOT, True)
+        self.assertEqual((counts['claims'], counts['studies']), (1, 1))
+        [claim], [record], [evidence], [source] = (records(s, f) for f in ('claims', 'studies', 'evidence', 'sources'))
+        self.assertEqual(claim['envelope']['design']['study_ids'], [record['id']])
+        self.assertTrue(record['id'].startswith('T-'))
+        self.assertEqual(claim['envelope']['provenance']['evidence_ids'], [evidence['id']])
+        self.assertEqual(claim['envelope']['provenance']['source_ids'], [source['id']])
+        self.assertEqual(claim['envelope']['assessments'][0]['study_id'], record['id'])
+        self.assertEqual(claim['envelope']['outcome'], envelope()['outcome'])
+        self.assertEqual(record['key'], 'euctr:2015-001234-56')
+        self.assertEqual(record['aliases'], ['nct:NCT01234567', 'doi:10.1000/example.1', 'openalex:W2741809807',
+                                             'pmid:31043290', 'pmid:32000001'])
+        self.assertEqual(record['records'], [{'submission_id': 'RUN-' + '1' * 32, 'edition': 1, 'study': study()}])
+        self.assertEqual(s['input-artefacts/RUN-' + '1' * 32 + '.json']['claims'][0]['envelope']['design']['study_ids'],
+                         ['nct:NCT01234567'])
+
+    def test_canonical_envelopes_and_study_records_are_checked(self):
+        def dangling(s, claim, record):
+            claim['envelope']['design']['study_ids'] = ['T-' + '0' * 32]
+
+        def foreign_evidence(s, claim, record):
+            claim['envelope']['provenance']['evidence_ids'] = ['E-' + '0' * 32]
+
+        def shared_alias(s, claim, record):
+            twin = dict(copy.deepcopy(record), id='T-' + '0' * 32, key='nct:NCT07654321')
+            s[f"studies/{twin['id']}.yaml"] = twin
+
+        for message, change in (('unknown study record', dangling), ('does not use', foreign_evidence),
+                                ('also resolves', shared_alias)):
+            s = admitted(enveloped())
+            [claim], [record] = records(s, 'claims'), records(s, 'studies')
+            change(s, claim, record)
+            with self.subTest(message), self.assertRaisesRegex(Invalid, message):
+                validate_state(s, ROOT, True)
+
+    def test_a_claim_without_an_envelope_still_admits_under_1_4(self):
+        p = submission()
+        self.assertEqual(validate_state(admitted(p), ROOT, True)['claims'], 1)
+        self.assertNotIn('envelope', records(admitted(p), 'claims')[0])
+
+    def test_a_span_must_hold_its_text_and_the_decimals_digits(self):
+        for span, decimal in (({'start': 0, 'end': 5, 'text': '-0.50'}, '-0.50'),
+                              ({'start': STATEMENT.index('-0.50'), 'end': STATEMENT.index('-0.50') + 5, 'text': '-0.50'}, '-0.05'),
+                              ({'start': STATEMENT.index('-0.50'), 'end': len(STATEMENT) + 3, 'text': '-0.50'}, '-0.50')):
+            p = enveloped()
+            p['claims'][0]['envelope']['assertion']['value']['number'] = {'decimal': decimal, 'span': span}
+            with self.subTest(span=span, decimal=decimal), self.assertRaisesRegex(Invalid, 'span'):
+                validate_state(state_for(p), ROOT)
+
+    def test_a_span_counts_code_points(self):
+        p = enveloped()
+        statement = 'Δ HbA1c 😀 fell by 0.5.'
+        p['claims'][0]['statement'] = statement
+        p['claims'][0]['envelope']['assertion']['value']['number'] = {
+            'decimal': '0.5', 'span': {'start': 18, 'end': 21, 'text': '0.5'}}
+        self.assertEqual(statement[18:21], '0.5')
+        validate_state(state_for(p), ROOT)
+
+    def test_references_must_resolve_within_the_contribution(self):
+        cases = {
+            'study without a study record': lambda e: e['design']['study_ids'].append('doi:10.1000/example.2'),
+            'evidence the claim does not use': lambda e: e['provenance']['evidence_ids'].append('e9'),
+            'unknown source': lambda e: e['provenance']['source_ids'].append('s9'),
+            'outside design': lambda e: e['assessments'][0].update(study_id='pmid:31043290'),
+        }
+        for message, change in cases.items():
+            p = enveloped()
+            change(p['claims'][0]['envelope'])
+            with self.subTest(message), self.assertRaisesRegex(Invalid, message):
+                validate_state(state_for(p), ROOT)
+
+    def test_study_records_are_checked_beyond_their_shape(self):
+        def second_main(r):
+            r['identifiers']['reports'][1]['main'] = True
+
+        def shared_identifier(p):
+            p['studies'].append({'id': 'pmid:32000001', 'identifiers': {'registrations': [], 'reports': [
+                {'main': True, 'pmid': 'pmid:32000001'}]}})
+
+        def oversized(r):
+            r['sharing'][0]['outcomes'][0]['shared'] = 101
+
+        cases = {
+            'one of its identifiers': lambda p: p['studies'][0].update(id='nct:NCT09999999'),
+            'one main report': lambda p: second_main(p['studies'][0]),
+            'unknown source': lambda p: p['studies'][0]['identifiers']['reports'][0].update(source_ids=['s9']),
+            'shares identifier': shared_identifier,
+            'exceeds': lambda p: oversized(p['studies'][0]),
+        }
+        for message, change in cases.items():
+            p = enveloped()
+            change(p)
+            with self.subTest(message), self.assertRaisesRegex(Invalid, message):
+                validate_state(state_for(p), ROOT)
+        p = enveloped()
+        p['studies'][0]['sharing'][0]['outcomes'][0]['shared'] = 100
+        validate_state(state_for(p), ROOT)
+
+    def test_a_merge_gives_an_envelope_only_to_a_claim_without_one(self):
+        first = contribution()
+        first['schema_version'] = '1.4'
+        first['claims'][0]['statement'] = STATEMENT
+        s = admitted(first)
+        [target] = records(s, 'claims')
+        admit(s, enveloped('2' * 32))
+        self.assertEqual(validate_state(s, ROOT, True)['claims'], 1)
+        [merged] = records(s, 'claims')
+        self.assertEqual(merged['id'], target['id'])
+        self.assertEqual(merged['envelope']['design']['study_ids'], [records(s, 'studies')[0]['id']])
+
+    def test_a_different_envelope_never_joins_an_existing_one(self):
+        s = admitted(enveloped())
+        [target] = records(s, 'claims')
+        other = enveloped('2' * 32)
+        other['claims'][0]['envelope']['outcome']['time_point'] = '24 weeks'
+        other['studies'] = [{'id': 'nct:NCT07654321', 'identifiers': {'registrations': ['nct:NCT07654321'], 'reports': []}}]
+        other['claims'][0]['envelope']['design']['study_ids'] = ['nct:NCT07654321']
+        other['claims'][0]['envelope']['assessments'][0]['study_id'] = 'nct:NCT07654321'
+        admit(s, other)
+        self.assertEqual(validate_state(s, ROOT, True)['claims'], 2)
+        decided = decisions(other)
+        decided['claims']['c1'] = {'action': 'merge', 'target': target['id'], 'reason': 'Synthetic merge.'}
+        third = copy.deepcopy(other)
+        third['id'] = 'RUN-' + '3' * 32
+        with self.assertRaisesRegex(Invalid, 'envelope differs'):
+            admit(s, third, decided)
+
+
+if __name__ == '__main__':
+    unittest.main()
