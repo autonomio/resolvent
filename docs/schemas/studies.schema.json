@@ -110,6 +110,9 @@
               "minLength": 1
             },
             {
+              "$ref": "#/$defs/time_point"
+            },
+            {
               "$ref": "#/$defs/unstated"
             }
           ]
@@ -526,6 +529,84 @@
           "$ref": "#/$defs/unstated"
         }
       ]
+    },
+    "decimal": {
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?(?![\\s\\S])",
+      "maxLength": 40
+    },
+    "time_point": {
+      "description": "When an outcome was measured, typed: a value, its unit, and the start it is counted from (randomization, the start or end of treatment, or another the study names). Each part may be unknown, unreported or not applicable. A time point the study gives in words only stays text.",
+      "type": "object",
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "decimal": {
+                  "$ref": "#/$defs/decimal"
+                }
+              },
+              "required": [
+                "decimal"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "$ref": "#/$defs/unstated"
+            }
+          ]
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "enum": [
+                "day",
+                "week",
+                "month",
+                "year"
+              ]
+            },
+            {
+              "$ref": "#/$defs/unstated"
+            }
+          ]
+        },
+        "from": {
+          "anyOf": [
+            {
+              "enum": [
+                "randomization",
+                "start_of_treatment",
+                "end_of_treatment"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "other": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "other"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "$ref": "#/$defs/unstated"
+            }
+          ]
+        }
+      },
+      "required": [
+        "value",
+        "unit",
+        "from"
+      ],
+      "additionalProperties": false
     }
   }
 }

@@ -751,6 +751,9 @@
               "minLength": 1
             },
             {
+              "$ref": "#/$defs/time_point"
+            },
+            {
               "$ref": "#/$defs/unstated"
             }
           ]
@@ -965,7 +968,7 @@
         "text"
       ],
       "additionalProperties": false,
-      "description": "The span of the statement that writes a number: its start and end, counted in code points, and its text. The text's digits are the decimal's digits, or it writes the number with a power of ten (a mantissa, then \u00d7, x or \u00b7, then 10 with an exponent after ^ or in superscript, or the e form such as 5e9) whose value is exactly the decimal."
+      "description": "The span of the statement that writes a number: its start and end, counted in code points, and its text. The text's digits are the decimal's digits, or it writes the number with a power of ten (a mantissa, then ×, x or ·, then 10 with an exponent after ^ or in superscript, or the e form such as 5e9) whose value is exactly the decimal."
     },
     "statistical_uncertainty": {
       "oneOf": [
@@ -1129,7 +1132,7 @@
         },
         {
           "type": "object",
-          "description": "A precision whose kind the study does not state, such as \"\u00b1 2.1\" with no label. Its value is kept and it is never treated as a standard deviation.",
+          "description": "A precision whose kind the study does not state, such as \"± 2.1\" with no label. Its value is kept and it is never treated as a standard deviation.",
           "properties": {
             "kind": {
               "$ref": "#/$defs/unstated"
@@ -1486,6 +1489,70 @@
           "$ref": "#/$defs/unstated"
         }
       ]
+    },
+    "time_point": {
+      "description": "When an outcome was measured, typed: a value, its unit, and the start it is counted from (randomization, the start or end of treatment, or another the study names). Each part may be unknown, unreported or not applicable. A time point the study gives in words only stays text.",
+      "type": "object",
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "$ref": "#/$defs/unstated"
+            }
+          ]
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "enum": [
+                "day",
+                "week",
+                "month",
+                "year"
+              ]
+            },
+            {
+              "$ref": "#/$defs/unstated"
+            }
+          ]
+        },
+        "from": {
+          "anyOf": [
+            {
+              "enum": [
+                "randomization",
+                "start_of_treatment",
+                "end_of_treatment"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "other": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "other"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "$ref": "#/$defs/unstated"
+            }
+          ]
+        }
+      },
+      "required": [
+        "value",
+        "unit",
+        "from"
+      ],
+      "additionalProperties": false
     }
   },
   "$comment": "Schema 1.3: optional evidence-linked answers to declared questions. Schema 1.1: optional, evidence-linked claim valid time. Legacy records remain valid."

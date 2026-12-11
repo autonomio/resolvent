@@ -108,6 +108,18 @@ class EnvelopeAdmissionTests(unittest.TestCase):
         self.assertEqual(statement[18:21], '0.5')
         validate_state(state_for(p), ROOT)
 
+    def test_a_span_ties_a_typed_time_point_to_the_statement(self):
+        p = enveloped()
+        statement = 'HbA1c fell by -0.50 percentage points against placebo at week 6.'
+        p['claims'][0]['statement'] = statement
+        p['claims'][0]['envelope']['outcome']['time_point'] = {
+            'value': {'decimal': '6', 'span': {'start': statement.index('6.'), 'end': statement.index('6.') + 1, 'text': '6'}},
+            'unit': 'week', 'from': 'randomization'}
+        validate_state(state_for(p), ROOT)
+        p['claims'][0]['envelope']['outcome']['time_point']['value']['decimal'] = '8'
+        with self.assertRaisesRegex(Invalid, 'does not write'):
+            validate_state(state_for(p), ROOT)
+
     def test_a_span_may_write_its_number_with_a_power_of_ten(self):
         for written, decimal in (('5 × 10^9', '5000000000'), ('5×10⁹', '5000000000'), ('2.5e3', '2500'),
                                  ('1.5 × 10^-3', '0.0015')):

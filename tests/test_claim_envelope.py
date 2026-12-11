@@ -320,6 +320,22 @@ class EnvelopeShapeTests(unittest.TestCase):
             with self.subTest(name):
                 self.assertTrue(errors(submission(envelope={'scope': {'asserted': {'quantities': [quantity]}}})))
 
+    def test_an_outcome_time_point_is_typed_text_or_unstated(self):
+        typed = {'value': {'decimal': '6'}, 'unit': 'week', 'from': 'start_of_treatment'}
+        for time_point in (typed, '12 weeks', {'state': 'unreported'},
+                           {**typed, 'from': {'other': 'first dose of the synbiotic'}},
+                           {'value': {'state': 'unknown'}, 'unit': 'month', 'from': {'state': 'unreported'}}):
+            with self.subTest(time_point=time_point):
+                self.assertEqual(errors(submission(envelope={'outcome': {'name': 'eradication', 'time_point': time_point}})), [])
+        wrong = {'a unit outside the list': {**typed, 'unit': 'fortnight'},
+                 'a start outside the list': {**typed, 'from': 'baseline visit'},
+                 'a value as a number': {**typed, 'value': 6},
+                 'a missing start': {'value': {'decimal': '6'}, 'unit': 'week'},
+                 'an unknown part': {**typed, 'label': 'week 6'}}
+        for name, time_point in wrong.items():
+            with self.subTest(name):
+                self.assertTrue(errors(submission(envelope={'outcome': {'name': 'eradication', 'time_point': time_point}})))
+
     def test_unknown_envelope_fields_are_rejected(self):
         self.assertTrue(errors(submission(envelope={'confidence': 'high'})))
         self.assertTrue(errors(submission(envelope={'outcome': {'units': 'mg'}})))
@@ -453,6 +469,9 @@ class StudyRecordTests(unittest.TestCase):
         record = study()
         p['studies'] = [record]
         record['sharing'][0]['outcomes'][0]['outcome'] = {'name': 'HbA1c', 'time_point': {'state': 'not_applicable'}}
+        self.assertEqual(errors(p), [])
+        record['sharing'][0]['outcomes'][0]['outcome'] = {
+            'name': 'HbA1c', 'time_point': {'value': {'decimal': '12'}, 'unit': 'week', 'from': 'randomization'}}
         self.assertEqual(errors(p), [])
         for outcome in ('HbA1c at 12 weeks', {'name': 'HbA1c'}, {'time_point': '12 weeks'},
                         {'name': 'HbA1c', 'time_point': '12 weeks', 'unit': '%'}):
