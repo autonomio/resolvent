@@ -412,6 +412,35 @@ edition stays byte-identical. `parent_run_id` keeps its meaning: continued resea
 is a new run linked to its parent. Until a world accepts 1.4, a correction is still
 a new run linked through `parent_run_id`.
 
+The latest edition is at `input-artefacts/RUN-x.json`. Every edition, the first
+included, is kept at `input-artefacts/editions/RUN-x/<n>.json`, and each admitted
+edition has its own closure at `briefs/closed/editions/BC-x/<n>.yaml`; the closure
+of the latest admitted edition is also at `briefs/closed/BC-x.yaml`. A closure of
+a 1.4 contribution is closure schema 1.3 and names its `edition`. The next edition
+can be sent once the one before it is closed; until it is admitted, the run awaits
+admission. Earlier editions and their closures never change.
+
+Each claim a 1.4 contribution creates or changes records that edition in
+`edition`. A later edition treats each claim the run sent before as follows:
+
+- **Sent again with the same statement and class**: the claim is updated in
+  place. This run's earlier evidence is replaced by the edition's; the envelope and
+  valid time are replaced when the run created the claim, or joined as at a merge
+  when another run did. What the claim held before is kept in its `history`.
+- **Sent with a changed statement or class**: the earlier claim is released and
+  the new statement is admitted as a new claim with a new ID. The new claim's
+  `replaces` names the earlier one, and the earlier one's `replaced_by` names the
+  new one when it is withdrawn. No statement changes in place.
+- **Missing, rejected or deferred**: the claim is released.
+
+A released claim left with no other run's evidence is withdrawn: its state becomes
+`withdrawn` and it never changes again. One that keeps other runs' evidence stays
+active without this run's. The closure lists each in `releases`, with the claims
+that use it as an evidence premise. Maintenance rechecks each released claim that
+stays active and each of those dependents until a pass completed after the edition
+reviews it. A later edition's record of a study replaces the run's earlier record
+in the canonical study record.
+
 ## Worth (schema 1.4)
 
 Worth is the number of independent studies a claim's evidence amounts to. It is
