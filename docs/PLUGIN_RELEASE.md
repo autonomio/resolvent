@@ -476,3 +476,16 @@ world protocols and the admission writer are unchanged, so 1.0 through 1.3
 submissions validate exactly as before. Plugin 1.6.0 bundles the updated schema
 and the versioning rule in `SUBMISSION.md`, and rebuilds both host packages. The
 fixed client protocol and live workflow remain at 1.0 and 1.0.3.
+
+## Envelope admission and editions (core 1.17.0)
+
+Core 1.17.0 admits what core 1.16.0 defined. Admission carries claim envelopes into
+canonical claims, stores each study once as a study record, and computes worth
+across runs; a low-uncertainty claim whose envelope names its studies needs a worth
+of at least 1.8. A contribution's later editions are admitted: every edition and
+its closure are kept, claims a later edition drops or changes are withdrawn or
+replaced, and maintenance reassesses what they leave behind. Version 1.4 is still
+not accepted: the contract registry's submission protocol versions, the ingestion
+contract and the public workflow MCP's world protocols list 1.0 through 1.3. Plugin
+1.6.0 is unchanged, and the fixed client protocol and live workflow remain at 1.0
+and 1.0.3.
