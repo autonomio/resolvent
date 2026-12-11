@@ -9,6 +9,7 @@ from test_claim_envelope import submission
 from test_envelope_admission import enveloped, records
 from test_model import ROOT, contribution, decisions, state_for, write_state
 
+from scripts.gap_finder import awaiting_recheck
 from scripts.model import Invalid, digest, edition_number, edition_path, validate_delta, validate_state
 from scripts.world_control import canonical_id, plan_admission
 
@@ -158,6 +159,23 @@ class EditionAdmissionTests(unittest.TestCase):
         updated = claim(s, p['id'], 'c1')
         self.assertEqual(updated['envelope']['outcome']['metric'], 'mean change')
         self.assertEqual(updated['history'][0]['envelope']['outcome']['metric'], 'mean difference')
+
+    def test_maintenance_rechecks_released_claims_and_their_dependents_until_reviewed(self):
+        s = admit({}, first())
+        other = contribution(token='3' * 32)
+        other['claims'][0].update(statement='The synthetic value is 7.', **{'class': 'hypothesis'})
+        admit(s, other)
+        admit(s, leaning_on(s, 'c3'))
+        admit(s, following(s[f'input-artefacts/{RUN}.json'], lambda q: q['claims'].pop(0) and q['claims'].pop(1)))
+        kept, dependent = claim(s, RUN, 'c1')['id'], claim(s, 'RUN-' + '2' * 32, 'c1')['id']
+        waiting = awaiting_recheck(s)
+        self.assertEqual(set(waiting), {kept, dependent})
+        self.assertIn('no longer supports', waiting[kept])
+        self.assertIn('uses as a premise', waiting[dependent])
+        later = '2999-01-01T00:00:00Z'
+        s['maintenance/M-' + 'a' * 32 + '.yaml'] = {'id': 'M-' + 'a' * 32, 'status': 'completed', 'created_at': later,
+                                                   'claim_ids': [kept], 'reviewed_claim_ids': [kept]}
+        self.assertEqual(set(awaiting_recheck(s)), {dependent})
 
 
 class EditionStateTests(unittest.TestCase):

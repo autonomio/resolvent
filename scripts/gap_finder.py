@@ -54,6 +54,24 @@ def awaiting_reassessment(state: dict) -> dict[str, str]:
     return waiting
 
 
+def awaiting_recheck(state: dict) -> dict[str, str]:
+    """Claims a later edition released while they keep other runs' evidence, and claims using a released claim as a
+    premise, with why, until a maintenance pass completed after that edition reviews them."""
+    idx = indexes(state)
+    maintenance = [m for m in idx.get('maintenance', {}).values() if m['status'] == 'completed']
+    waiting = {}
+    for closure in idx.get('edition_closure', {}).values():
+        for release in closure.get('releases', []):
+            what = (f"run {closure['submission_id']} edition {closure['edition']} "
+                    + ('withdrew' if release['withdrawn'] else 'no longer supports') + f" {release['claim_id']}")
+            found = [] if release['withdrawn'] else [(release['claim_id'], f"{release['claim_id']}: {what}; recheck it")]
+            found += [(cid, f'{cid}: {what}, which it uses as a premise; recheck it') for cid in release['dependents']]
+            for cid, why in found:
+                if not any(cid in m['reviewed_claim_ids'] and m['created_at'] > closure['completed_at'] for m in maintenance):
+                    waiting.setdefault(cid, why)
+    return waiting
+
+
 def workset(root: Path, limit: int = 40) -> dict | None:
     if limit < 2:
         raise ValueError('Maintenance workset limit must be at least 2')
@@ -61,7 +79,8 @@ def workset(root: Path, limit: int = 40) -> dict | None:
     idx = indexes(state)
     claims = idx.get('claims', {})
     active = sorted(cid for cid, c in claims.items() if c['state'] == 'active')
-    waiting = {cid: why for cid, why in awaiting_reassessment(state).items() if cid in active}
+    waiting = {cid: why for cid, why in {**awaiting_recheck(state), **awaiting_reassessment(state)}.items()
+               if cid in active}
     if not active:
         return None
     reviewed = set()
