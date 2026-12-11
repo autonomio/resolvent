@@ -87,6 +87,18 @@ class EnvelopeAdmissionTests(unittest.TestCase):
             with self.subTest(span=span, decimal=decimal), self.assertRaisesRegex(Invalid, 'span'):
                 validate_state(state_for(p), ROOT)
 
+    def test_a_binary_group_has_no_more_events_than_its_total(self):
+        def compared(events):
+            p = enveloped()
+            p['claims'][0]['envelope']['assertion']['value'] = {
+                'type': 'group_comparison', 'outcome_kind': 'binary',
+                'groups': [{'role': 'intervention', 'events': {'decimal': events}, 'total': {'decimal': '20'}},
+                           {'role': 'comparator', 'events': {'decimal': '19'}, 'total': {'state': 'unreported'}}]}
+            return p
+        validate_state(state_for(compared('20')), ROOT)
+        with self.assertRaisesRegex(Invalid, '21 events of 20'):
+            validate_state(state_for(compared('21')), ROOT)
+
     def test_a_span_counts_code_points(self):
         p = enveloped()
         statement = 'Δ HbA1c 😀 fell by 0.5.'

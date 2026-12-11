@@ -59,6 +59,18 @@ def check_spans(claim: dict) -> None:
              f"{claim['id']}: span {span['text']!r} does not carry the digits of {number['decimal']}")
 
 
+def check_groups(claim: dict) -> None:
+    """A binary group in a group comparison has no more events than its total."""
+    value = (claim['envelope'].get('assertion') or {}).get('value')
+    if not isinstance(value, dict) or value.get('type') != 'group_comparison' or value['outcome_kind'] != 'binary':
+        return
+    for group in value['groups']:
+        events, total = group.get('events', {}).get('decimal'), group.get('total', {}).get('decimal')
+        if events is not None and total is not None:
+            model.fail(Fraction(events) <= Fraction(total),
+                       f"{claim['id']}: the {group['role']} group has {events} events of {total}")
+
+
 def check_studies(p: dict) -> None:
     """Each study is listed once, under one of its own identifiers, with at most one main report, sources that
     resolve, and shared counts no larger than either size."""
@@ -92,6 +104,7 @@ def check_envelopes(p: dict) -> None:
             continue
         envelope = claim['envelope']
         check_spans(claim)
+        check_groups(claim)
         design = envelope.get('design')
         named = design.get('study_ids', []) if isinstance(design, dict) else []
         if isinstance(design, dict):
