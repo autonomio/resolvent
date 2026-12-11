@@ -384,6 +384,19 @@ def validate_submission(p: dict, existing: dict[str, dict], existing_sources: di
              "Liminal claims are capped at assumption/high uncertainty")
 
 
+CHECKED_VALIDATORS: dict[str, Draft202012Validator] = {}
+
+
+def checked_validator(schema: dict) -> Draft202012Validator:
+    """A validator for a schema checked against the metaschema once per distinct content: a schema whose content
+    changes is checked again."""
+    key = digest(schema)
+    if key not in CHECKED_VALIDATORS:
+        Draft202012Validator.check_schema(schema)
+        CHECKED_VALIDATORS[key] = Draft202012Validator(schema, format_checker=FormatChecker())
+    return CHECKED_VALIDATORS[key]
+
+
 def validate_state(state: dict[str, dict], policy_root: Path, require_closure: bool = False) -> dict[str, int]:
     schemas: dict[str, Draft202012Validator] = {}
     for path, record in state.items():
@@ -393,9 +406,7 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
         else:
             named = EDITION_FAMILIES.get(kind, (kind,))[0]
             if named not in schemas:
-                schema = read_data(policy_root / "docs/schemas" / f"{named}.schema.json")
-                Draft202012Validator.check_schema(schema)
-                schemas[named] = Draft202012Validator(schema, format_checker=FormatChecker())
+                schemas[named] = checked_validator(read_data(policy_root / "docs/schemas" / f"{named}.schema.json"))
             errors = sorted(schemas[named].iter_errors(record), key=lambda e: str(list(e.path)))
             if errors:
                 err = errors[0]

@@ -22,7 +22,8 @@ def protocol_1_4_root() -> Path:
 
 PROTOCOL_1_4=protocol_1_4_root()
 from scripts import model
-from scripts.model import Invalid,load_state,read_data,validate_delta,validate_state
+from jsonschema.exceptions import SchemaError
+from scripts.model import Invalid,checked_validator,load_state,read_data,validate_delta,validate_state
 from scripts.world_control import apply_changes,canonical_id,plan_admission
 # libyaml is None only where PyYAML was built without it.
 PARSERS={'libyaml':model.LibyamlLoader,'pure Python':model.PythonLoader}
@@ -67,6 +68,12 @@ def write_state(root,state):
   else:apply_changes(root,{path:record})
 
 class ModelTests(unittest.TestCase):
+ def test_each_distinct_schema_is_checked_against_the_metaschema_once(self):
+  schema={'type':'object','required':['id']}
+  self.assertIs(checked_validator(schema),checked_validator(dict(schema)))
+  self.assertIsNot(checked_validator(schema),checked_validator({**schema,'required':['name']}))
+  with self.assertRaises(SchemaError):checked_validator({'type':5})
+
  def test_empty(self):self.assertEqual(validate_state({},ROOT,True),{})
  def test_schema_1_4_is_not_yet_accepted(self):
   p=contribution();p['schema_version']='1.4'
