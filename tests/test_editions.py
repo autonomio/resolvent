@@ -462,6 +462,12 @@ class EditionStateTests(unittest.TestCase):
         closure['counts']['withdrawn_claims'] += 1
         with self.assertRaisesRegex(Invalid, r'Duplicate entries in RUN-[0-9a-f]{32}\.releases'):
             validate_state(repeated, ROOT)
+        missing = copy.deepcopy(s)
+        release = next(r for r in missing[CLOSURE]['releases'] if r['replaced_by'])
+        release['reason'] = 'missing'
+        missing[edition_path('edition_closure', missing[CLOSURE]['id'], 2)] = missing[CLOSURE]
+        with self.assertRaisesRegex(Invalid, 'a claim released as missing has no replacement'):
+            validate_state(missing, ROOT)
         for field, value, message in (('replaced_by', 'C-' + '0' * 32, 'names a replacement its claim does not'),
                                       ('dependents', ['C-' + '0' * 32], 'names an unknown dependent claim')):
             changed = copy.deepcopy(s)

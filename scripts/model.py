@@ -510,6 +510,8 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
                      f"{sid}: a claim the closure withdraws is not withdrawn")
                 fail(release["replaced_by"] == claim.get("replaced_by"),
                      f"{sid}: a release names a replacement its claim does not")
+                fail(release["replaced_by"] is None or release["reason"] not in ("missing", "not_admitted"),
+                     f"{sid}: a claim released as {release['reason'].replace('_', ' ')} has no replacement")
                 fail(set(release["dependents"]) <= set(claims), f"{sid}: a release names an unknown dependent claim")
         no_duplicates([r["claim_id"] for r in c.get("worth_reassessments", [])], f"{sid}.worth_reassessments")
         for item in c.get("worth_reassessments", []):
