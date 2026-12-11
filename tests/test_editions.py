@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import copy
+import tempfile
 import unittest
+from pathlib import Path
 
 from test_claim_envelope import submission
 from test_envelope_admission import enveloped, records
-from test_model import ROOT, contribution, decisions, state_for
+from test_model import ROOT, contribution, decisions, state_for, write_state
 
-from scripts.model import Invalid, digest, edition_number, edition_path, validate_state
+from scripts.model import Invalid, digest, edition_number, edition_path, validate_delta, validate_state
 from scripts.world_control import canonical_id, plan_admission
 
 RUN = 'RUN-' + '1' * 32
@@ -197,6 +199,55 @@ class EditionStateTests(unittest.TestCase):
         s[edition_path('edition', p['id'], 1)] = p
         with self.assertRaisesRegex(Invalid, 'only a schema 1.4 contribution keeps editions'):
             validate_state(s, ROOT)
+
+
+def delta(old, new):
+    with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+        write_state(Path(a), old)
+        write_state(Path(b), new)
+        validate_delta(Path(b), Path(a), new)
+
+
+class EditionDeltaTests(unittest.TestCase):
+    def setUp(self):
+        self.base = admit({}, first())
+        self.ed2 = following(self.base[f'input-artefacts/{RUN}.json'], second)
+
+    def test_a_later_edition_is_sent_then_admitted_or_both_at_once(self):
+        sent_only = sent(copy.deepcopy(self.base), self.ed2)
+        delta(self.base, sent_only)
+        admitted = admit(copy.deepcopy(sent_only), self.ed2)
+        delta(sent_only, admitted)
+        delta(self.base, admitted)
+
+    def test_earlier_editions_and_their_closures_never_change(self):
+        admitted = admit(sent(copy.deepcopy(self.base), self.ed2), self.ed2)
+        for path in (edition_path('edition', RUN, 1), edition_path('edition_closure', 'BC-' + '1' * 32, 1)):
+            with self.subTest(path=path):
+                changed = copy.deepcopy(admitted)
+                changed[path] = {**changed[path], 'completed_at' if 'closed' in path else 'title': '2027-01-01T00:00:00Z'}
+                with self.assertRaises(Invalid):
+                    delta(admitted, changed)
+
+    def test_a_contribution_changes_only_by_its_next_edition(self):
+        changed = copy.deepcopy(self.base)
+        changed[f'input-artefacts/{RUN}.json'] = {**changed[f'input-artefacts/{RUN}.json'], 'title': 'Rewritten'}
+        changed[edition_path('edition', RUN, 1)] = changed[f'input-artefacts/{RUN}.json']
+        with self.assertRaisesRegex(Invalid, 'immutable'):
+            delta(self.base, changed)
+
+    def test_a_claim_is_withdrawn_only_by_a_later_editions_closure_and_then_never_changes(self):
+        path = f"claims/{canonical_id(RUN, 'claims', 'c1')}.yaml"
+        changed = copy.deepcopy(self.base)
+        changed[path] = {**changed[path], 'state': 'withdrawn'}
+        with self.assertRaisesRegex(Invalid, 'only a later edition'):
+            delta(self.base, changed)
+        admitted = admit(sent(copy.deepcopy(self.base), self.ed2), self.ed2)
+        gone = f"claims/{canonical_id(RUN, 'claims', 'c3')}.yaml"
+        again = copy.deepcopy(admitted)
+        again[gone] = {**again[gone], 'uncertainty': 'medium'}
+        with self.assertRaisesRegex(Invalid, 'withdrawn claim does not change'):
+            delta(admitted, again)
 
 
 if __name__ == '__main__':

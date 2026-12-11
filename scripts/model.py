@@ -598,6 +598,14 @@ def tracked_files(root: Path) -> dict[str, bytes]:
     return files
 
 
+def later_edition(old: dict, new: dict) -> bool:
+    """Whether `new` is the next edition of the contribution `old`: same run, schema 1.4, numbered one higher and
+    replacing `old` by its digest."""
+    return (new.get("id") == old.get("id") and new.get("schema_version") == "1.4"
+            and edition_number(new) == edition_number(old) + 1
+            and new.get("edition", {}).get("replaces_sha256") == digest(old))
+
+
 def validate_delta(root: Path, base: Path, current: dict[str, dict]) -> None:
     """Check the change from the trusted `base` checkout to `root`, whose records `current` holds.
 
@@ -620,9 +628,17 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict]) -> None:
     governance_changes = changed - data_changes - reports
     fail(not ((data_changes or reports) and governance_changes), "Separate governance/code changes from model-data PRs: " + ", ".join(sorted(governance_changes)))
     fail(not (set(old) - set(current)), "Do not delete model history")
+    advanced = {path: record for path, record in current.items() if path in old and family(path) == "submission"
+                and record != old[path] and later_edition(old[path], record)}
+    advanced_runs = {record["id"] for record in advanced.values()}
     for path in old:
-        if family(path) in ("submission", "closure", "brief", "result", "maintenance"):
-            fail(old[path] == current.get(path), f"Merged provenance is immutable; use a new run: {path}")
+        kind = family(path)
+        if kind in ("submission", "closure", "brief", "result", "maintenance", "edition", "edition_closure"):
+            run = old[path].get("submission_id", old[path].get("id"))
+            moved = (path in advanced or (kind in ("brief", "result") and run in advanced_runs) or
+                     (kind == "closure" and path in current and
+                      edition_number(current[path]) == edition_number(old[path]) + 1))
+            fail(moved or old[path] == current.get(path), f"Merged provenance is immutable; use a new run: {path}")
     for path in (data_changes & current.keys()) - old.keys():
         if family(path) == "submission" and "report_passage_target" in current[path]:
             parent_closure = current[path]["parent_run_id"].replace("RUN-", "BC-")
@@ -639,6 +655,18 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict]) -> None:
         record = current[path]
         if family(path) == "closure" or (family(path) == "maintenance" and record["status"] == "completed"):
             covered.update(record["touched_files"])
+    withdrawn_here = {release['claim_id'] for path in data_changes if path in current and family(path) == 'closure'
+                      for release in current[path].get('releases', []) if release['withdrawn']}
+    for path in data_changes:
+        if path in current and family(path) == 'claims':
+            record, previous = current[path], old.get(path)
+            fail(record['state'] != 'retired' or previous is not None and previous['state'] == 'retired',
+                 'Claims remain permanent; do not create claim-retirement transitions')
+            fail(previous is None or previous['state'] != 'withdrawn', f"{record['id']}: a withdrawn claim does not change")
+            fail(record['state'] != 'withdrawn' or record['id'] in withdrawn_here,
+                 f"{record['id']}: only a later edition's closure withdraws a claim")
+            if previous and previous['uncertainty'] != record['uncertainty']:
+                fail(record['id'] in new_assessments, 'Uncertainty changes require an explicit reassessment')
     fail(actual == covered, f"Materialized delta and integration records differ. Unrecorded: {sorted(actual-covered)}; not changed: {sorted(covered-actual)}")
     from scripts.model_operations import operation_records, current_assessments
     old_ops, proposed_ops = operation_records(old), operation_records(current)
@@ -669,13 +697,6 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict]) -> None:
             fail(operation['previous_sha256'] == (digest(old_records[rid]) if rid in old_records else None),
                  'Relationship must continue the actual base record')
             fail(new_records[rid] == record, 'Recorded relationship differs from materialized delta')
-    for path in data_changes:
-        if path in current and family(path) == 'claims':
-            record, previous = current[path], old.get(path)
-            fail(record['state'] != 'retired' or previous is not None and previous['state'] == 'retired',
-                 'Claims remain permanent; do not create claim-retirement transitions')
-            if previous and previous['uncertainty'] != record['uncertainty']:
-                fail(record['id'] in new_assessments, 'Uncertainty changes require an explicit reassessment')
     from scripts.model_operations import check_merges
     check_merges(old, current)
     from scripts.verified_admission import validate_verified_delta
