@@ -249,11 +249,11 @@ class EnvelopeShapeTests(unittest.TestCase):
         continuous = {'type': 'group_comparison', 'outcome_kind': 'continuous',
                       'groups': [{'role': 'intervention', 'mean': n('7.1'), 'sd': n('1.2'), 'size': n('40')},
                                  {'role': 'comparator', 'mean': n('7.6'), 'sd': {'state': 'unreported'}, 'size': n('41')}]}
-        for value in (binary, continuous):
+        unknown = dict(binary, groups=[dict(g, role={'state': 'unknown', 'note': 'No exact match.'}) for g in binary['groups']])
+        for value in (binary, continuous, unknown):
             self.assertEqual(errors(submission(envelope={'assertion': {'value': value}})), [], value)
         wrong = {
             'one group': dict(binary, groups=binary['groups'][:1]),
-            'no comparator': dict(binary, groups=[binary['groups'][0], dict(binary['groups'][0], name='other')]),
             'a mean in a binary group': dict(binary, groups=[dict(binary['groups'][0], mean=n('1')), binary['groups'][1]]),
             'events in a continuous group': dict(continuous, groups=[dict(continuous['groups'][0], events=n('1')),
                                                                      continuous['groups'][1]]),

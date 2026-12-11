@@ -251,7 +251,8 @@ it does not, the value stays with the producer's results and the assertion's
 
 A group comparison sets each group's result side by side. Its `outcome_kind` is
 `binary` or `continuous`, and each of its `groups` has a `role`, `intervention` or
-`comparator`, and an optional `name`; at least one group has each role. A binary
+`comparator`, or `unstated` when the producer cannot tell which, and an optional
+`name`. A binary
 group carries its `events`, its `total` and its `proportion`, and the comparison
 then says whether proportions are a `percent` or a `fraction` in
 `proportion_scale`. A continuous group carries its `mean`, its `sd` and its `size`.

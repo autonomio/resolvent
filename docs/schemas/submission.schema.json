@@ -1252,32 +1252,6 @@
                   "proportion_scale"
                 ]
               }
-            },
-            {
-              "properties": {
-                "groups": {
-                  "contains": {
-                    "properties": {
-                      "role": {
-                        "const": "intervention"
-                      }
-                    }
-                  }
-                }
-              }
-            },
-            {
-              "properties": {
-                "groups": {
-                  "contains": {
-                    "properties": {
-                      "role": {
-                        "const": "comparator"
-                      }
-                    }
-                  }
-                }
-              }
             }
           ]
         }
@@ -2063,9 +2037,16 @@
       "type": "object",
       "properties": {
         "role": {
-          "enum": [
-            "intervention",
-            "comparator"
+          "anyOf": [
+            {
+              "enum": [
+                "intervention",
+                "comparator"
+              ]
+            },
+            {
+              "$ref": "#/$defs/unstated"
+            }
           ]
         },
         "name": {
@@ -2112,9 +2093,16 @@
       "type": "object",
       "properties": {
         "role": {
-          "enum": [
-            "intervention",
-            "comparator"
+          "anyOf": [
+            {
+              "enum": [
+                "intervention",
+                "comparator"
+              ]
+            },
+            {
+              "$ref": "#/$defs/unstated"
+            }
           ]
         },
         "name": {

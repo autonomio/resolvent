@@ -92,11 +92,11 @@ class EnvelopeAdmissionTests(unittest.TestCase):
             p = enveloped()
             p['claims'][0]['envelope']['assertion']['value'] = {
                 'type': 'group_comparison', 'outcome_kind': 'binary',
-                'groups': [{'role': 'intervention', 'events': {'decimal': events}, 'total': {'decimal': '20'}},
+                'groups': [{'role': {'state': 'unknown'}, 'events': {'decimal': events}, 'total': {'decimal': '20'}},
                            {'role': 'comparator', 'events': {'decimal': '19'}, 'total': {'state': 'unreported'}}]}
             return p
         validate_state(state_for(compared('20')), ROOT)
-        with self.assertRaisesRegex(Invalid, '21 events of 20'):
+        with self.assertRaisesRegex(Invalid, 'group 1 has 21 events of 20'):
             validate_state(state_for(compared('21')), ROOT)
 
     def test_a_span_counts_code_points(self):

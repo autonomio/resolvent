@@ -64,11 +64,11 @@ def check_groups(claim: dict) -> None:
     value = (claim['envelope'].get('assertion') or {}).get('value')
     if not isinstance(value, dict) or value.get('type') != 'group_comparison' or value['outcome_kind'] != 'binary':
         return
-    for group in value['groups']:
+    for index, group in enumerate(value['groups'], 1):
         events, total = group.get('events', {}).get('decimal'), group.get('total', {}).get('decimal')
         if events is not None and total is not None:
             model.fail(Fraction(events) <= Fraction(total),
-                       f"{claim['id']}: the {group['role']} group has {events} events of {total}")
+                       f"{claim['id']}: group {index} has {events} events of {total}")
 
 
 def check_studies(p: dict) -> None:
