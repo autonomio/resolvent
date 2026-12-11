@@ -309,6 +309,13 @@ ten (a mantissa, which may carry a sign, then ×, x or ·, then 10 with an expon
 superscript, or the e form such as 5e9) whose value is exactly the decimal, so "5
 × 10^9" writes 5000000000.
 
+An envelope's numbers hold together: each low is at most its high and each
+minimum at most its maximum; a confidence level lies above 0 and at most 100; a
+standard deviation or error, a dose, duration, age or sample size, and a group's
+events, total, SD and size are never negative; a binary group's proportion lies
+within its `proportion_scale`, 0 to 1 or 0 to 100; and the groups of one
+comparison, like the groups of one study design, have distinct names.
+
 Partial specification has four states. An absent part or field was not recorded.
 A field set to `{"state": ...}` was looked for, and is `unknown`, `unreported` by the
 source, or `not_applicable` to this claim, with an optional `note`. The state
