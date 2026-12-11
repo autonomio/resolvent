@@ -428,7 +428,7 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
     acyclic([(source['id'], parent) for source in sources.values()
              for parent in source.get('ancestry', {}).get('parent_source_ids', [])], 'source ancestry')
     studies.check_canonical(claims, idx.get("studies", {}), evidence, sources)
-    canonical_studies = {i: [r["study"] for r in record["records"]] for i, record in idx.get("studies", {}).items()}
+    canonical_studies = {i: studies.counted(record) for i, record in idx.get("studies", {}).items()}
     for c in claims.values():
         check_temporal(c)
         check_answers(c, idx.get("questions", {}))

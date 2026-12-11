@@ -56,9 +56,19 @@ def awaiting_reassessment(state: dict) -> dict[str, str]:
 
 def reviewed_after(maintenance: list[dict], claim_id: str, closure: dict) -> bool:
     """Whether a completed maintenance pass created after the closure, compared as instants, reviewed the claim."""
-    closed = datetime.fromisoformat(closure['completed_at'])
-    return any(claim_id in m['reviewed_claim_ids'] and datetime.fromisoformat(m['created_at']) > closed
-               for m in maintenance)
+    closed = instant(closure['completed_at'])
+    return closed is not None and any(claim_id in m['reviewed_claim_ids'] and (instant(m['created_at']) or closed) > closed
+                                      for m in maintenance)
+
+
+def instant(value: str) -> datetime | None:
+    """An RFC 3339 time as an instant; one without an offset is read as UTC, as Resolvent writes its times. A value
+    that is not a time gives None, so nothing is cleared on it."""
+    try:
+        found = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+    return found if found.tzinfo is not None else found.replace(tzinfo=timezone.utc)
 
 
 def awaiting_recheck(state: dict) -> dict[str, str]:

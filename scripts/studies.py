@@ -194,6 +194,12 @@ def joined_record(record: dict, study: dict, submission_id: str, edition: int) -
     return result
 
 
+def counted(record: dict) -> list[dict]:
+    """The studies of a canonical study record that count toward worth: every run's record but those a later edition
+    of the run withdrew."""
+    return [r['study'] for r in record['records'] if 'withdrawn_in' not in r]
+
+
 def owners(records: dict[str, dict]) -> dict[str, str]:
     """Each identifier of the canonical study records, mapped to the record it resolves to."""
     return {key: record['id'] for record in records.values() for key in [record['key'], *record['aliases']]}
@@ -477,7 +483,7 @@ def canonical_worth(claim: dict, studies: dict[str, dict]) -> Worth | None:
     if ids is None:
         return None
     named = {i: studies[i] for i in ids if i in studies}
-    records = {i: [r['study'] for r in record['records'] if 'withdrawn_in' not in r] for i, record in named.items()}
+    records = {i: counted(record) for i, record in named.items()}
     return worth(ids, claim['envelope'].get('outcome'), records, owners(named))
 
 

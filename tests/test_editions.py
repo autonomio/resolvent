@@ -8,6 +8,7 @@ from pathlib import Path
 
 from test_claim_envelope import submission
 from test_envelope_admission import enveloped, records
+from test_worth import two_studies
 from test_model import ROOT, contribution, decisions, state_for, write_state
 
 from scripts.gap_finder import awaiting_recheck
@@ -234,6 +235,21 @@ class EditionAdmissionTests(unittest.TestCase):
         named = {'envelope': {'design': {'study_ids': [record['id']]}}}
         self.assertEqual(canonical_worth(named, {record['id']: kept}), canonical_worth(named, {record['id']: {**kept, 'records': []}}))
 
+    def test_a_dropped_study_no_longer_decides_whether_another_runs_claim_can_be_low(self):
+        x = two_studies(50, token='5' * 32)
+        x['claims'][0]['uncertainty'] = 'medium'
+        x['edition'] = {'number': 1, 'replaces_sha256': None}
+        s = admit({}, x)
+
+        def drop_a(q):
+            del q['studies'][0]
+            q['claims'][0]['envelope']['design']['study_ids'] = ['nct:NCT07654321']
+            q['claims'][0]['envelope']['assessments'] = []
+        admit(s, following(x, drop_a))
+        admit(s, two_studies(10, token='6' * 32))
+        validate_state(s, ROOT, True)
+        self.assertEqual(claim(s, 'RUN-' + '6' * 32, 'c1')['uncertainty'], 'low')
+
     def test_a_recheck_clears_only_for_a_pass_created_after_the_edition_as_an_instant(self):
         s = admit({}, first())
         other = contribution(token='3' * 32)
@@ -247,7 +263,8 @@ class EditionAdmissionTests(unittest.TestCase):
         later = (closed + timedelta(seconds=1)).astimezone(timezone(timedelta(hours=-5))).isoformat()
         self.assertGreater(earlier, s[CLOSURE]['completed_at'])
         self.assertLess(later, s[CLOSURE]['completed_at'])
-        for created, cleared in ((earlier, False), (later, True)):
+        naive = (closed + timedelta(seconds=1)).astimezone(timezone.utc).replace(tzinfo=None).isoformat()
+        for created, cleared in ((earlier, False), (later, True), (naive, True), ('not a time', False)):
             with self.subTest(created=created):
                 state = dict(s)
                 state['maintenance/M-' + 'a' * 32 + '.yaml'] = {'id': 'M-' + 'a' * 32, 'status': 'completed',
