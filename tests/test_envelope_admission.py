@@ -103,6 +103,81 @@ class EnvelopeAdmissionTests(unittest.TestCase):
         with self.assertRaisesRegex(Invalid, 'group 1 has 21 events of 20'):
             validate_state(state_for(compared('21')), ROOT)
 
+    def test_an_envelopes_numbers_keep_their_order_bounds_and_signs(self):
+        def number(value):
+            return {'decimal': value}
+
+        def uncertainty(found):
+            return lambda e: e['assertion'].update(uncertainty=found)
+
+        def value(found):
+            return lambda e: e['assertion'].update(value=found)
+
+        def quantity(found):
+            return lambda e: e['scope']['asserted'].update(quantities=[{'kind': 'dose', 'unit': 'mg', **found}])
+
+        def groups(scale, first, second=None):
+            return value({'type': 'group_comparison', 'outcome_kind': 'binary', 'proportion_scale': scale,
+                          'groups': [{'role': 'intervention', 'name': 'drug A', **first},
+                                     {'role': 'comparator', 'name': 'placebo', **(second or {})}]})
+
+        cases = (
+            ('its low -0.28 is above its high -0.72',
+             uncertainty({'kind': 'confidence_interval', 'level': '95', 'low': number('-0.28'), 'high': number('-0.72')})),
+            ('its low 3 is above its high 1',
+             uncertainty({'kind': 'interquartile_range', 'low': number('3'), 'high': number('1')})),
+            ('its minimum 9 is above its maximum 2',
+             uncertainty({'kind': 'range', 'minimum': number('9'), 'maximum': number('2')})),
+            ('a confidence level of 0 is outside 0 to 100',
+             uncertainty({'kind': 'confidence_interval', 'level': '0', 'low': number('-1'), 'high': number('1')})),
+            ('a confidence level of 101 is outside 0 to 100',
+             uncertainty({'kind': 'confidence_interval', 'level': '101', 'low': number('-1'), 'high': number('1')})),
+            ('a standard deviation is negative', uncertainty({'kind': 'standard_deviation', 'number': number('-1')})),
+            ('its low 2 is above its high 1', value({'type': 'interval', 'low': number('2'), 'high': number('1')})),
+            ('a dose is negative', quantity({'value': number('-5')})),
+            ('its low 10 is above its high 5', quantity({'low': number('10'), 'high': number('5')})),
+            ('group 1 has a negative total', groups('fraction', {'total': number('-4')})),
+            ('group 1 has a proportion outside its fraction scale', groups('fraction', {'proportion': number('1.2')})),
+            ('group 2 has a proportion outside its percent scale', groups('percent', {}, {'proportion': number('120')})),
+            ('Duplicate entries in .*group comparison names',
+             value({'type': 'group_comparison', 'outcome_kind': 'continuous',
+                    'groups': [{'role': 'intervention', 'name': 'arm'}, {'role': 'comparator', 'name': 'arm'}]})),
+        )
+        for message, change in cases:
+            with self.subTest(message):
+                p = enveloped()
+                change(p['claims'][0]['envelope'])
+                with self.assertRaisesRegex(Invalid, message):
+                    validate_state(state_for(p), ROOT)
+        p = enveloped()
+        groups('percent', {'proportion': number('100'), 'total': number('0')})(p['claims'][0]['envelope'])
+        quantity({'low': number('0'), 'high': number('0')})(p['claims'][0]['envelope'])
+        validate_state(state_for(p), ROOT)
+        s = admitted(enveloped())
+        [claim] = records(s, 'claims')
+        claim['envelope']['assertion']['uncertainty']['low'] = number('1')
+        with self.assertRaisesRegex(Invalid, 'its low 1 is above its high -0.28'):
+            validate_state(s, ROOT, True)
+
+    def test_a_studys_design_groups_have_distinct_names(self):
+        p = enveloped()
+        p['studies'][0]['design']['groups'][1]['name'] = 'drug A'
+        with self.assertRaisesRegex(Invalid, 'design group names'):
+            validate_state(state_for(p), ROOT)
+
+    def test_a_study_record_names_runs_at_editions_they_reached(self):
+        for field in ('records', 'matches'):
+            with self.subTest(field):
+                s = admitted(enveloped())
+                [record] = records(s, 'studies')
+                entry = {'submission_id': record['records'][0]['submission_id'], 'edition': 2}
+                if field == 'records':
+                    record['records'][0]['edition'] = 2
+                else:
+                    record['matches'].append({**entry, 'study_key': record['key'], 'basis': [record['key']]})
+                with self.assertRaisesRegex(Invalid, 'names edition 2 of RUN-[0-9a-f]{32}, which it has not reached'):
+                    validate_state(s, ROOT, True)
+
     def test_a_span_writes_the_decimals_sign_and_point(self):
         for written, decimal, valid in (('-0.50', '-0.50', True), ('\u22120.50', '-0.50', True), ('1,000', '1000', True),
                                         ('+3', '3', True), ('-0.50', '0.50', False), ('0.50', '-0.50', False),

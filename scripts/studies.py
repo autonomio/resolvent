@@ -89,6 +89,58 @@ def check_spans(claim: dict) -> None:
              f"{claim['id']}: span {span['text']!r} does not write {number['decimal']}")
 
 
+NON_NEGATIVE = ('events', 'total', 'sd', 'size')
+SCALE = {'fraction': Fraction(1), 'percent': Fraction(100)}
+
+
+def _value(node: Any) -> Fraction | None:
+    return Fraction(node['decimal']) if isinstance(node, dict) and 'decimal' in node else None
+
+
+def _ordered(node: Any, claim_id: str) -> None:
+    if isinstance(node, list):
+        for value in node:
+            _ordered(value, claim_id)
+        return
+    if not isinstance(node, dict):
+        return
+    for low, high in (('low', 'high'), ('minimum', 'maximum')):
+        a, b = _value(node.get(low)), _value(node.get(high))
+        if a is not None and b is not None:
+            model.fail(a <= b, f"{claim_id}: its {low} {node[low]['decimal']} is above its {high} {node[high]['decimal']}")
+    kind = node.get('kind')
+    if kind in ('standard_deviation', 'standard_error') and _value(node.get('number')) is not None:
+        model.fail(_value(node['number']) >= 0, f"{claim_id}: a {kind.replace('_', ' ')} is negative")
+    if kind == 'confidence_interval' and isinstance(node.get('level'), str):
+        model.fail(0 < Fraction(node['level']) <= 100, f"{claim_id}: a confidence level of {node['level']} is outside 0 to 100")
+    if kind in ('dose', 'duration', 'age', 'sample_size'):
+        for name in ('value', 'low', 'high'):
+            found = _value(node.get(name))
+            model.fail(found is None or found >= 0, f"{claim_id}: a {kind.replace('_', ' ')} is negative")
+    for value in node.values():
+        _ordered(value, claim_id)
+
+
+def check_numbers(claim: dict) -> None:
+    """Every low is at most its high and every minimum at most its maximum; a confidence level lies above 0 and at
+    most 100; a standard deviation or error, a dose, duration, age or sample size, and a group's events, total, SD and
+    size are never negative; a binary group's proportion lies within its scale; and groups have distinct names."""
+    _ordered(claim['envelope'], claim['id'])
+    value = (claim['envelope'].get('assertion') or {}).get('value')
+    if not isinstance(value, dict) or value.get('type') != 'group_comparison':
+        return
+    names = [group['name'] for group in value['groups'] if 'name' in group]
+    model.no_duplicates(names, f"{claim['id']}: group comparison names")
+    for index, group in enumerate(value['groups'], 1):
+        for name in NON_NEGATIVE:
+            found = _value(group.get(name))
+            model.fail(found is None or found >= 0, f"{claim['id']}: group {index} has a negative {name}")
+        proportion = _value(group.get('proportion'))
+        if proportion is not None and value.get('proportion_scale') in SCALE:
+            model.fail(0 <= proportion <= SCALE[value['proportion_scale']],
+                       f"{claim['id']}: group {index} has a proportion outside its {value['proportion_scale']} scale")
+
+
 def check_groups(claim: dict) -> None:
     """A binary group in a group comparison has no more events than its total."""
     value = (claim['envelope'].get('assertion') or {}).get('value')
@@ -107,6 +159,9 @@ def check_studies(p: dict) -> None:
     sources = {s['id'] for s in p['sources']}
     owner: dict[str, str] = {}
     for study in p.get('studies', []):
+        groups = study.get('design', {}).get('groups')
+        if isinstance(groups, list):
+            model.no_duplicates([group['name'] for group in groups], f"{study['id']}: design group names")
         keys = identifier_keys(study)
         model.fail(study['id'] in keys, f"{study['id']}: a study's id must be one of its identifiers")
         reports = study['identifiers']['reports']
@@ -135,6 +190,7 @@ def check_envelopes(p: dict) -> None:
         envelope = claim['envelope']
         check_spans(claim)
         check_groups(claim)
+        check_numbers(claim)
         design = envelope.get('design')
         named = design.get('study_ids', []) if isinstance(design, dict) else []
         if isinstance(design, dict):
@@ -149,8 +205,9 @@ def check_envelopes(p: dict) -> None:
 
 
 def check_canonical(claims: dict[str, dict], studies: dict[str, dict], evidence: dict[str, dict],
-                    sources: dict[str, dict]) -> None:
-    """Every identifier resolves to one study record, and every canonical envelope's references resolve."""
+                    sources: dict[str, dict], submissions: dict[str, dict]) -> None:
+    """Every identifier resolves to one study record; each record's runs and matches name a contribution at an edition
+    it has reached; and every canonical envelope's references resolve and its numbers hold."""
     owner: dict[str, str] = {}
     for record in studies.values():
         model.no_duplicates([f"{kept['submission_id']}/{kept['edition']}" for kept in record['records']],
@@ -161,6 +218,12 @@ def check_canonical(claims: dict[str, dict], studies: dict[str, dict], evidence:
             if 'withdrawn_in' in kept:
                 model.fail(kept['withdrawn_in'] > kept['edition'],
                            f"{record['id']}: a record of edition {kept['edition']} is withdrawn in edition {kept['withdrawn_in']}")
+        for entry in [*record['records'], *record['matches']]:
+            run = submissions.get(entry['submission_id'])
+            model.fail(run is not None and entry['edition'] <= model.edition_number(run),
+                       f"{record['id']}: names edition {entry['edition']} of {entry['submission_id']}, which it has not reached")
+            model.fail(run is None or entry.get('withdrawn_in', 1) <= model.edition_number(run),
+                       f"{record['id']}: a record is withdrawn in an edition {entry['submission_id']} has not reached")
         for key in [record['key'], *record['aliases']]:
             model.fail(key not in owner, f"{record['id']}: identifier {key} also resolves to {owner.get(key)}")
             owner[key] = record['id']
@@ -168,6 +231,8 @@ def check_canonical(claims: dict[str, dict], studies: dict[str, dict], evidence:
         if 'envelope' not in claim:
             continue
         envelope = claim['envelope']
+        check_groups(claim)
+        check_numbers(claim)
         design = envelope.get('design')
         named = design.get('study_ids', []) if isinstance(design, dict) else []
         model.fail(set(named) <= set(studies), f"{claim['id']}: its envelope names an unknown study record")

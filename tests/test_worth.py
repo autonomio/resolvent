@@ -187,6 +187,16 @@ class LowUncertaintyTests(unittest.TestCase):
         admit(s, later)
         path = 'briefs/closed/BC-' + '2' * 32 + '.yaml'
         closure = s[path]
+        for change, message in (
+                (lambda item: item.update(edition=2), 'names another run or edition than its closure'),
+                (lambda item: item.update(submission_id='RUN-' + '9' * 32), 'names another run or edition than its closure'),
+                (lambda item: item['worth'].update(at_least_1_8=True), 'is not below 1.8'),
+                (lambda item: item['worth']['studies'].pop(), 'pairs studies it does not list')):
+            with self.subTest(message):
+                changed = copy.deepcopy(s)
+                change(changed[path]['worth_reassessments'][0])
+                with self.assertRaisesRegex(Invalid, message):
+                    validate_state(changed, ROOT, True)
         unnamed = copy.deepcopy(s)
         unnamed[path]['worth_reassessments'][0]['operation_id'] = 'worth-elsewhere'
         with self.assertRaisesRegex(Invalid, 'names no reassessment of it in the closure'):

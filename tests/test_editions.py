@@ -97,6 +97,12 @@ class EditionAdmissionTests(unittest.TestCase):
         unresolved[f"claims/{updated['id']}.yaml"]['history'][0]['evidence_ids'] = ['E-' + '0' * 32]
         with self.assertRaisesRegex(Invalid, 'its history of edition 1 names unresolved evidence'):
             validate_state(unresolved, ROOT, True)
+        for change in (lambda c: c['edition'].update(number=3), lambda c: c['history'][0].update(edition=3),
+                       lambda c: c['edition'].update(submission_id='RUN-' + '9' * 32)):
+            ahead = copy.deepcopy(s)
+            change(ahead[f"claims/{updated['id']}.yaml"])
+            with self.assertRaisesRegex(Invalid, 'names edition [0-9] of RUN-[0-9a-f]{32}, which it has not reached'):
+                validate_state(ahead, ROOT, True)
         old = claim(s, RUN, 'c2')
         new = s[f"claims/{old['replaced_by']}.yaml"]
         self.assertEqual((old['state'], old['statement'], old['evidence_ids']),

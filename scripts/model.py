@@ -427,7 +427,7 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
         check_ancestry(source, set(sources))
     acyclic([(source['id'], parent) for source in sources.values()
              for parent in source.get('ancestry', {}).get('parent_source_ids', [])], 'source ancestry')
-    studies.check_canonical(claims, idx.get("studies", {}), evidence, sources)
+    studies.check_canonical(claims, idx.get("studies", {}), evidence, sources, submissions)
     canonical_studies = {i: studies.counted(record) for i, record in idx.get("studies", {}).items()}
     for c in claims.values():
         check_temporal(c)
@@ -437,6 +437,11 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
         for entry in c.get("history", []):
             fail(set(entry["evidence_ids"]) <= set(evidence),
                  f"{c['id']}: its history of edition {entry['edition']} names unresolved evidence")
+        for run_id, number in [*([(c["edition"]["submission_id"], c["edition"]["number"])] if "edition" in c else []),
+                               *((entry["submission_id"], entry["edition"]) for entry in c.get("history", []))]:
+            run = submissions.get(run_id)
+            fail(run is not None and number <= edition_number(run),
+                 f"{c['id']}: names edition {number} of {run_id}, which it has not reached")
         for eid in c["evidence_ids"]:
             fail(c["id"] in evidence[eid]["claim_ids"], f"Missing evidence backlink {eid} -> {c['id']}")
             premise_edges.extend((c["id"], premise) for premise in evidence[eid]["premise_claim_ids"])
@@ -508,6 +513,13 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
                 fail(set(release["dependents"]) <= set(claims), f"{sid}: a release names an unknown dependent claim")
         no_duplicates([r["claim_id"] for r in c.get("worth_reassessments", [])], f"{sid}.worth_reassessments")
         for item in c.get("worth_reassessments", []):
+            fail((item["submission_id"], item["edition"]) == (sid, edition_number(c)),
+                 f"{sid}: a worth reassessment names another run or edition than its closure")
+            fail(not item["worth"]["at_least_1_8"], f"{sid}: a worth reassessment of {item['claim_id']} is not below 1.8")
+            listed = {study["id"] for study in item["worth"]["studies"]}
+            fail(all(set(pair["study_ids"]) <= listed for pair in item["worth"]["pairs"])
+                 and all({s["study_id"], s["other_study_id"]} <= listed for s in item["sharing"]),
+                 f"{sid}: a worth reassessment of {item['claim_id']} pairs studies it does not list")
             fail(any(op["id"] == item["operation_id"] and op["kind"] == "reassessment" and item["claim_id"] in op["subject_ids"]
                      for op in c.get("model_operations", [])),
                  f"{sid}: the worth reassessment of {item['claim_id']} names no reassessment of it in the closure")
