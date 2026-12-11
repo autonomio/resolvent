@@ -1242,10 +1242,14 @@
               "if": {
                 "properties": {
                   "groups": {
-                    "contains": {
-                      "required": [
-                        "proportion"
-                      ]
+                    "not": {
+                      "items": {
+                        "not": {
+                          "required": [
+                            "proportion"
+                          ]
+                        }
+                      }
                     }
                   }
                 }

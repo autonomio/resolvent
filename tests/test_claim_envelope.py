@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import importlib.util
 import json
 import unittest
 
@@ -524,3 +525,14 @@ class EditionTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class IntegrationReaderTests(unittest.TestCase):
+    def test_the_github_integration_reads_every_submission_schema(self):
+        reader = ROOT / 'skills/resolvent/integrations/github/overlay/.github/resolvent/schema_subset.py'
+        spec = importlib.util.spec_from_file_location('schema_subset', reader)
+        subset = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(subset)
+        for path in ('docs/schemas/submission.schema.json', 'skills/resolvent/references/submission.schema.json'):
+            with self.subTest(path=path):
+                subset.inspect_schema(json.loads((ROOT / path).read_text()))
