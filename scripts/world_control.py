@@ -70,7 +70,7 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
             fail(prior['submission_sha256'] == digest(p), 'Existing closure refers to different input')
             if 'model_decisions_sha256' in prior:
                 fail(prior['model_decisions_sha256'] == digest(decisions), 'Closed model decisions are immutable')
-            return {}  # Idempotent retry; does not create duplicate objects.
+            return {}
         previous = idx['edition'][f'{submission_id}/{edition - 1}'], prior
     required = {'claims', 'connection_review', 'follow_up_gaps'}
     fail(required <= set(decisions) <= required | {'model_operations', 'expected_model_sha256'},
