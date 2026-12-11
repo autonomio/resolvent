@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 
+from scripts.model import family
 from scripts.temporal import temporal_scope
 
 FIELDS = {'uncertainty', 'uncertainty_review', 'freshness'}
@@ -214,9 +215,9 @@ def supplied_assessments(provenance, claims, read=lambda run: run):
     Preserved writer/auditor metadata and horizons are reported beside, never applied to, the grade.
     """
     result = {cid: [] for cid in claims}
-    runs = {r['id']: r for r in provenance.values() if r.get('id', '').startswith('RUN-')}
-    for receipt in provenance.values():
-        if receipt.get('id', '').startswith('BC-'):
+    runs = {r['id']: r for path, r in provenance.items() if family(path) == 'submission'}
+    for path, receipt in provenance.items():
+        if family(path) == 'closure':
             run = read(runs[receipt['submission_id']])
             candidates = {r['id']: r for r in run['claims']}
             reported = report(run, claims)

@@ -28,7 +28,7 @@ import yaml
 if __package__ in (None, ''):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from scripts.answers import admitted_set, capacity, grid
-from scripts.model import MAX_FILE_BYTES, Invalid, StrictLoader, read_data
+from scripts.model import MAX_FILE_BYTES, Invalid, StrictLoader, read_data, receipt_ref
 
 LEDGER_VERSION = '1.2'
 GROUPS = ('claims', 'evidence', 'sources', 'graph', 'questions')
@@ -104,7 +104,7 @@ def collect_operations(provenance) -> dict:
         if not isinstance(record, dict) or record.get('status', 'completed') != 'completed':
             continue
         for op in record.get('model_operations') or []:
-            found[f"{record['id']}#{op['id']}"] = op
+            found[f"{receipt_ref(record)}#{op['id']}"] = op
     return found
 
 
@@ -124,7 +124,7 @@ def collect_reviews(provenance) -> dict:
         subjects.update(claim_id for op in record.get('model_operations') or []
                         if op['kind'] == 'reassessment' for claim_id in op['subject_ids'])
         if subjects or record_id.startswith('M-'):
-            reviews[record_id] = sorted(subjects)
+            reviews[receipt_ref(record)] = sorted(subjects)
     return reviews
 
 

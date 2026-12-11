@@ -211,6 +211,20 @@ def edition_path(kind: str, record_id: str, number: int) -> str:
     return EDITION_FAMILIES[kind][1].format(record_id, number)
 
 
+def by_id(state: dict[str, dict]) -> dict[str, dict]:
+    """Every record by its ID, leaving out the kept copies of editions and their closures, which share the IDs of the
+    contribution and its closure."""
+    return {record["id"]: record for path, record in state.items() if family(path) not in EDITION_FAMILIES}
+
+
+def receipt_ref(record: dict) -> str:
+    """How operations recorded in a receipt are named: a closure of a schema 1.4 contribution by its ID and edition,
+    as BC-x/2, so each edition's operations stay distinct; any other receipt by its ID."""
+    if record.get("id", "").startswith("BC-") and "edition" in record:
+        return f"{record['id']}/{record['edition']}"
+    return record["id"]
+
+
 def indexes(state: dict[str, dict]) -> dict[str, dict[str, dict]]:
     """Every record by family and ID; editions and their closures by ID and edition number, as `ID/N`."""
     result: dict[str, dict[str, dict]] = {}
@@ -665,16 +679,18 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict]) -> None:
             fail(previous is None or previous['state'] != 'withdrawn', f"{record['id']}: a withdrawn claim does not change")
             fail(record['state'] != 'withdrawn' or record['id'] in withdrawn_here,
                  f"{record['id']}: only a later edition's closure withdraws a claim")
-            if previous and previous['uncertainty'] != record['uncertainty']:
-                fail(record['id'] in new_assessments, 'Uncertainty changes require an explicit reassessment')
     fail(actual == covered, f"Materialized delta and integration records differ. Unrecorded: {sorted(actual-covered)}; not changed: {sorted(covered-actual)}")
+    for path in data_changes:
+        if path in current and family(path) == 'claims' and path in old:
+            if old[path]['uncertainty'] != current[path]['uncertainty']:
+                fail(current[path]['id'] in new_assessments, 'Uncertainty changes require an explicit reassessment')
     from scripts.model_operations import operation_records, current_assessments
     old_ops, proposed_ops = operation_records(old), operation_records(current)
     old_current = current_assessments(old_ops)
     new_refs = set(proposed_ops) - set(old_ops)
     old_claims = indexes(old).get('claims', {})
-    old_records = {r['id']:r for r in old.values()} | old_ops
-    new_records = {r['id']:r for r in current.values()} | proposed_ops
+    old_records = by_id(old) | old_ops
+    new_records = by_id(current) | proposed_ops
     assessed, linked = set(), set()
     for ref in new_refs:
         operation = proposed_ops[ref]

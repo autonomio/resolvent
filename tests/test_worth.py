@@ -12,7 +12,7 @@ from test_model import ROOT, admitted, state_for
 from test_model_operations import QueryFixture
 
 from scripts.gap_finder import awaiting_reassessment
-from scripts.model import Invalid, validate_state
+from scripts.model import Invalid, digest, validate_state
 from scripts.model_operations import current_assessments, operation_records
 from scripts.studies import LOW_FLOOR, worth
 
@@ -184,9 +184,26 @@ class LowUncertaintyTests(unittest.TestCase):
         [operation] = closure['model_operations']
         self.assertEqual((operation['kind'], operation['previous_uncertainty'], operation['uncertainty']),
                          ('reassessment', {claim['id']: 'low'}, 'medium'))
-        self.assertEqual(current_assessments(operation_records(s))[claim['id']], closure['id'] + '#' + operation['id'])
+        self.assertEqual(current_assessments(operation_records(s))[claim['id']], closure['id'] + '/1#' + operation['id'])
         self.assertEqual(list(awaiting_reassessment(s)), [claim['id']])
         self.assertIn(later['id'], awaiting_reassessment(s)[claim['id']])
+
+    def test_a_reassessment_from_an_earlier_edition_stays_in_the_history(self):
+        s = admitted(two_studies(10))
+        [claim] = records(s, 'claims')
+        later = two_studies(30, '2' * 32)
+        later['claims'][0]['uncertainty'] = 'high'
+        admit(s, later)
+        again = copy.deepcopy(later)
+        again['edition'] = {'number': 2, 'replaces_sha256': digest(later)}
+        admit(s, again)
+        validate_state(s, ROOT, True)
+        operations = operation_records(s)
+        held = 'BC-' + '2' * 32 + '/1#worth-' + claim['id'].lower()
+        self.assertIn(held, operations)
+        self.assertEqual(current_assessments(operations)[claim['id']], held)
+        self.assertEqual(s[f"claims/{claim['id']}.yaml"]['uncertainty'], 'medium')
+        self.assertEqual(list(awaiting_reassessment(s)), [claim['id']])
 
     def test_a_run_that_leaves_worth_at_or_above_1_8_changes_no_grade(self):
         s = admitted(two_studies(10))

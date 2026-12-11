@@ -10,7 +10,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from scripts.model import DATA_ROOTS, Invalid, indexes, load_state
+from scripts.model import DATA_ROOTS, Invalid, indexes, load_state, receipt_ref
 
 
 def recent_workset(root: Path, hours: int = 24, now: datetime | None = None) -> dict | None:
@@ -43,11 +43,11 @@ def awaiting_reassessment(state: dict) -> dict[str, str]:
     idx = indexes(state)
     maintenance = [m for m in idx.get('maintenance', {}).values() if m['status'] == 'completed']
     waiting = {}
-    for closure in idx.get('closure', {}).values():
+    for closure in [*idx.get('closure', {}).values(), *idx.get('edition_closure', {}).values()]:
         for item in closure.get('worth_reassessments', []):
             claim_id = item['claim_id']
             reviewed = any(claim_id in m['reviewed_claim_ids'] and m['created_at'] > closure['completed_at'] for m in maintenance)
-            if current.get(claim_id) == closure['id'] + '#' + item['operation_id'] and not reviewed:
+            if current.get(claim_id) == receipt_ref(closure) + '#' + item['operation_id'] and not reviewed:
                 waiting[claim_id] = (f"{claim_id}: held at medium because run {item['submission_id']} edition "
                                      f"{item['edition']} put its studies at a worth of {item['worth']['decimal']}; "
                                      'reassess its uncertainty')
