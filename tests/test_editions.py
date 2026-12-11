@@ -187,6 +187,14 @@ class EditionAdmissionTests(unittest.TestCase):
         updated = claim(s, p['id'], 'c1')
         self.assertEqual(updated['envelope']['outcome']['metric'], 'mean change')
         self.assertEqual(updated['history'][0]['envelope']['outcome']['metric'], 'mean difference')
+        for change, message in (
+                (lambda e: e['assertion']['uncertainty'].update(low={'decimal': '1'}), 'as of edition 1 of RUN-[0-9a-f]{32}: its low 1'),
+                (lambda e: e['design'].update(study_ids=['T-' + '0' * 32]), 'as of edition 1 .* names an unknown study record')):
+            with self.subTest(message):
+                changed = copy.deepcopy(s)
+                change(changed[f"claims/{updated['id']}.yaml"]['history'][0]['envelope'])
+                with self.assertRaisesRegex(Invalid, message):
+                    validate_state(changed, ROOT, True)
 
     def test_maintenance_rechecks_released_claims_and_their_dependents_until_reviewed(self):
         s = admit({}, first())

@@ -242,24 +242,27 @@ def check_canonical(claims: dict[str, dict], studies: dict[str, dict], evidence:
         for key in [record['key'], *record['aliases']]:
             model.fail(key not in owner, f"{record['id']}: identifier {key} also resolves to {owner.get(key)}")
             owner[key] = record['id']
-    for claim in claims.values():
-        if 'envelope' not in claim:
+    held = [(claim['id'], claim) for claim in claims.values()]
+    held += [(f"{claim['id']} as of edition {entry['edition']} of {entry['submission_id']}", entry)
+             for claim in claims.values() for entry in claim.get('history', [])]
+    for label, version in held:
+        if 'envelope' not in version:
             continue
-        envelope = claim['envelope']
-        check_groups(claim)
-        check_numbers(claim)
+        envelope = version['envelope']
+        check_groups({'id': label, 'envelope': envelope})
+        check_numbers({'id': label, 'envelope': envelope})
         design = envelope.get('design')
         named = design.get('study_ids', []) if isinstance(design, dict) else []
-        model.fail(set(named) <= set(studies), f"{claim['id']}: its envelope names an unknown study record")
+        model.fail(set(named) <= set(studies), f"{label}: its envelope names an unknown study record")
         provenance = envelope.get('provenance', {})
-        model.fail(set(provenance.get('evidence_ids', [])) <= set(claim['evidence_ids']),
-                   f"{claim['id']}: envelope provenance names evidence the claim does not use")
+        model.fail(set(provenance.get('evidence_ids', [])) <= set(version['evidence_ids']),
+                   f"{label}: envelope provenance names evidence the claim does not use")
         model.fail(set(provenance.get('source_ids', [])) <= set(sources),
-                   f"{claim['id']}: envelope provenance names an unknown source")
+                   f"{label}: envelope provenance names an unknown source")
         for assessment in envelope.get('assessments', []):
             if assessment['kind'] == 'study_bias':
                 model.fail(assessment['study_id'] in named,
-                           f"{claim['id']}: a study-bias assessment names a study outside design")
+                           f"{label}: a study-bias assessment names a study outside design")
 
 
 def canonical_record(record_id: str, study: dict, submission_id: str, edition: int) -> dict:
