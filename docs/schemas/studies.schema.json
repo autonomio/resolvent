@@ -76,7 +76,8 @@
           "basis"
         ],
         "additionalProperties": false
-      }
+      },
+      "uniqueItems": true
     }
   },
   "required": [

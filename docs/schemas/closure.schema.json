@@ -673,7 +673,8 @@
               "key"
             ],
             "additionalProperties": false
-          }
+          },
+          "uniqueItems": true
         },
         "pairs": {
           "type": "array",
