@@ -181,7 +181,7 @@ class Knowledge:
                 any(not re.fullmatch(r'[0-9a-f]{64}', value) for value in input_files.values())):
             raise Invalid('Input-tree manifest is inconsistent')
         for path, record in self.knowledge['provenance'].items():
-            if family(path) == 'submission' and (not isinstance(record, dict) or
+            if family(path) in ('submission', 'edition') and (not isinstance(record, dict) or
                                                  record.get(PINNED, {}).get('sha256') != input_files[path]):
                 raise Invalid(f'{path}: pinned submission reference disagrees with the input-tree manifest')
         index = self.knowledge['pinned']
