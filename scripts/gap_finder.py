@@ -63,7 +63,7 @@ def reviewed_after(maintenance: list[dict], claim_id: str, closure: dict) -> boo
 
 def awaiting_recheck(state: dict) -> dict[str, str]:
     """Claims a later edition released while they keep other runs' evidence, and claims using a released claim as a
-    premise, with why, until a maintenance pass completed after that edition reviews them."""
+    premise, with why, until a completed maintenance pass created after that edition reviews them."""
     idx = indexes(state)
     maintenance = [m for m in idx.get('maintenance', {}).values() if m['status'] == 'completed']
     waiting = {}

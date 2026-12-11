@@ -319,7 +319,8 @@ value's `type`, an uncertainty's, derivation's or assessment's `kind`, a number'
 always stated. An empty envelope is valid.
 
 Schema 1.4 defines the envelope in `docs/schemas/submission.schema.json`, and
-earlier versions reject the field. Admission checks what the schema cannot: each
+earlier versions reject the field. Version 1.4 is not yet accepted by a world's
+governance, so no contribution carries it until a release accepts it. Admission checks what the schema cannot: each
 span holds its text at its position in the statement and writes the decimal, a
 binary group's events are no more than its total, `design.study_ids` names study records in the same contribution, the
 provenance names the claim's own evidence and the contribution's sources, and a
@@ -439,7 +440,8 @@ active without this run's. The closure lists each in `releases`, with the claims
 that use it as an evidence premise. A released claim that stays active has lost
 evidence, and its worth may have changed, so maintenance reassesses its grade;
 maintenance also rechecks each of those dependents. Both stay in the maintenance
-workset until a pass completed after the edition reviews them. A later edition's record of a study replaces the run's earlier record
+workset until a completed maintenance pass created after the edition reviews them.
+A later edition's record of a study replaces the run's earlier record
 in the canonical study record. When a later edition no longer sends a study, the
 run's earlier record stays, marked with that edition in `withdrawn_in`, and no
 longer counts toward worth. A claim the run sends again after dropping or changing
@@ -507,8 +509,9 @@ for low uncertainty, with a floor of 1.8, so that one study never qualifies and 
 studies of similar size qualify when they share at most about a tenth of their
 participants. The rule applies to every claim whose envelope names its studies,
 checked at submission from the contribution's study records and in the canonical
-model from every run's records of them. A claim whose `design` is unknown or
-unreported cannot be low until its studies are known, whatever its evidence. A claim
+model from every run's records of them. A claim whose `design` is unknown,
+unreported or not applicable cannot be low until its studies are known,
+whatever its evidence. A claim
 with no envelope, or an envelope without `design`, keeps the rule of independent
 inspected evidence. `independent` is deprecated for claims that name their
 studies.

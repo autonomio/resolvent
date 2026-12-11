@@ -2496,7 +2496,7 @@
       "additionalProperties": false
     }
   },
-  "$comment": "Schema 1.4 adds optional claim envelopes, study records and editions. Schema 1.3 adds optional report passage targets; legacy 1.0 through 1.2 remain supported.",
+  "$comment": "Schema 1.4 adds optional claim envelopes, study records and editions; 1.4 is not yet an accepted version. Schema 1.3 adds optional report passage targets; legacy 1.0 through 1.2 remain supported.",
   "allOf": [
     {
       "if": {

@@ -859,7 +859,7 @@ python scripts/compiler.py --require-closure
 ```
 
 The writer validates before applying, captures per-record read digests and previous
-grades, and writes closure 1.1 or completed maintenance 1.2. Retry the same receipt
+grades, and writes closure 1.1 to 1.3 or completed maintenance 1.2 or 1.3. Retry the same receipt
 and decisions for no changes; changed decisions cannot rewrite a closed receipt.
 CI checks read digests against the actual base, current predecessors, history
 branching, grouped cycles, exact canonical deltas and legacy provenance integrity.
