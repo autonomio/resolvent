@@ -174,7 +174,7 @@ class LowUncertaintyTests(unittest.TestCase):
         held = s[f"claims/{claim['id']}.yaml"]
         self.assertEqual(held['uncertainty'], 'medium')
         closure = s['briefs/closed/BC-' + '2' * 32 + '.yaml']
-        self.assertEqual(closure['schema_version'], '1.2')
+        self.assertEqual(closure['schema_version'], '1.3')
         [item] = closure['worth_reassessments']
         self.assertEqual((item['claim_id'], item['submission_id'], item['edition']), (claim['id'], later['id'], 1))
         self.assertEqual((item['worth']['decimal'], item['worth']['at_least_1_8']), ('1.5385', False))
