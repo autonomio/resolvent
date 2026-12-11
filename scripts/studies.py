@@ -48,8 +48,31 @@ def numbers(node: Any) -> list[dict]:
     return []
 
 
+SUPERSCRIPT = str.maketrans('\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079\u207a\u207b', '0123456789+-')
+POWER = re.compile('([0-9]+(?:\\.[0-9]+)?)(?:\\s*[x\u00d7\u00b7*]\\s*10\\s*(?:\\^\\s*([+\\-\u2212]?[0-9]+)'
+                   '|([\u207a\u207b]?[\u2070\u00b9\u00b2\u00b3\u2074-\u2079]+))|[eE]([+\\-\u2212]?[0-9]+))')
+
+
+def power_value(text: str) -> Fraction | None:
+    """The exact value of a number written with a power of ten, as in 5 × 10^9, 5×10⁹ or 5e9, or None."""
+    found = POWER.fullmatch(text)
+    if found is None:
+        return None
+    exponent = found.group(2) or (found.group(3) or '').translate(SUPERSCRIPT) or found.group(4)
+    return Fraction(found.group(1)) * Fraction(10) ** int(exponent.replace('\u2212', '-'))
+
+
+def states(text: str, decimal: str) -> bool:
+    """Whether a span's text writes the decimal: the same digits, or a power of ten exactly equal to it."""
+    powered = power_value(text)
+    if powered is not None:
+        return powered == Fraction(decimal)
+    return [c for c in text if c.isdigit()] == [c for c in decimal if c.isdigit()]
+
+
 def check_spans(claim: dict) -> None:
-    """A span's text is in the statement at its position, counted in code points, and its digits are the decimal's."""
+    """A span's text is in the statement at its position, counted in code points, and writes the decimal: its digits
+    are the decimal's, or it is a power of ten exactly equal to it."""
     statement = claim['statement']
     for number in numbers(claim['envelope']):
         span = number.get('span')
@@ -57,8 +80,8 @@ def check_spans(claim: dict) -> None:
             continue
         model.fail(span['end'] <= len(statement) and statement[span['start']:span['end']] == span['text'],
              f"{claim['id']}: span {span['start']}–{span['end']} does not hold {span['text']!r} in the statement")
-        model.fail([c for c in span['text'] if c.isdigit()] == [c for c in number['decimal'] if c.isdigit()],
-             f"{claim['id']}: span {span['text']!r} does not carry the digits of {number['decimal']}")
+        model.fail(states(span['text'], number['decimal']),
+             f"{claim['id']}: span {span['text']!r} does not write {number['decimal']}")
 
 
 def check_groups(claim: dict) -> None:

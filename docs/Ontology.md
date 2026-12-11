@@ -297,8 +297,11 @@ none of the three is derived from another.
 Every number is exact decimal text in `decimal`, as answer ranges are, so `0.10`
 stays `0.10`. A number may carry a `span`: its `start` and `end` in the statement,
 counted in Unicode code points with the end excluded, and the `text` found there.
-The span's text is in the statement at that position, and its digits are the
-decimal's digits in order.
+The span's text is in the statement at that position and writes the decimal: its
+digits are the decimal's digits in order, or it writes the number with a power of
+ten (a mantissa, then ×, x or ·, then 10 with an exponent after ^ or in
+superscript, or the e form such as 5e9) whose value is exactly the decimal, so "5
+× 10^9" writes 5000000000.
 
 Partial specification has four states. An absent part or field was not recorded.
 A field set to `{"state": ...}` was looked for, and is `unknown`, `unreported` by the
@@ -312,8 +315,8 @@ always stated. An empty envelope is valid.
 
 Schema 1.4 defines the envelope in `docs/schemas/submission.schema.json`, and
 earlier versions reject the field. Admission checks what the schema cannot: each
-span holds its text at its position in the statement and carries the decimal's
-digits, a binary group's events are no more than its total, `design.study_ids` names study records in the same contribution, the
+span holds its text at its position in the statement and writes the decimal, a
+binary group's events are no more than its total, `design.study_ids` names study records in the same contribution, the
 provenance names the claim's own evidence and the contribution's sources, and a
 study-bias assessment names a study in `design`. The canonical claim keeps the
 envelope with every reference replaced by a canonical ID, and its studies by
