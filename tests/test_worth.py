@@ -3,14 +3,16 @@ from __future__ import annotations
 import copy
 import json
 import unittest
+from unittest import mock
 from fractions import Fraction
 
 import jsonschema
 from test_claim_envelope import study
 from test_envelope_admission import admit, enveloped, records
-from test_model import ROOT, admitted, state_for
+from test_model import PROTOCOL_1_4 as ROOT, admitted, state_for
 from test_model_operations import QueryFixture
 
+from scripts import build_knowledge, query_knowledge
 from scripts.gap_finder import awaiting_reassessment
 from scripts.model import Invalid, digest, validate_state
 from scripts.model_operations import current_assessments, operation_records
@@ -215,6 +217,12 @@ class LowUncertaintyTests(unittest.TestCase):
         self.assertEqual(awaiting_reassessment(s), {})
 
 class WorthOutputTests(unittest.TestCase):
+    def setUp(self):
+        for module in (build_knowledge, query_knowledge):
+            patcher = mock.patch.object(module, 'ROOT', ROOT)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     def test_research_state_reads_a_claim_whose_design_is_unstated(self):
         p = two_studies(10)
         p['claims'][0]['uncertainty'] = 'medium'

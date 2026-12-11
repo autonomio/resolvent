@@ -9,7 +9,7 @@ from pathlib import Path
 from test_claim_envelope import submission
 from test_envelope_admission import enveloped, records
 from test_worth import two_studies
-from test_model import ROOT, contribution, decisions, state_for, write_state
+from test_model import PROTOCOL_1_4 as ROOT, contribution, decisions, state_for, write_state
 
 from scripts.gap_finder import awaiting_recheck
 from scripts.studies import canonical_worth

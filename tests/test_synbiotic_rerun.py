@@ -5,12 +5,14 @@ import hashlib
 import json
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from test_claim_envelope import accepting_1_4
-from test_model import ROOT, state_for, write_state
+from test_model import PROTOCOL_1_4 as ROOT, state_for, write_state
 
 from scripts.model import Invalid, digest, edition_path, validate_delta, validate_state
+from scripts import verified_admission
 from scripts.verified_admission import plan_verified, verified
 
 FIXTURES = ROOT / 'tests/fixtures/synbiotic-rerun'
@@ -105,6 +107,7 @@ class SynbioticRerunTests(unittest.TestCase):
         self.assertEqual(sum('envelope' in c for c in claims), 12)
         self.assertTrue(all(c['edition'] == {'submission_id': p['id'], 'number': 1} for c in claims))
 
+    @mock.patch.object(verified_admission, 'POLICY_ROOT', ROOT)
     def test_a_corrected_edition_updates_withdraws_and_replaces_as_a_verified_delta(self):
         p = sendable()
         base = admitted(p)

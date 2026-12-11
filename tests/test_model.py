@@ -5,6 +5,22 @@ from pathlib import Path
 from unittest import mock
 ROOT=Path(__file__).resolve().parent.parent
 sys.path.insert(0,str(ROOT))
+
+
+def protocol_1_4_root() -> Path:
+    """A policy root reading this repository, whose submission schema also accepts the not yet accepted 1.4."""
+    import atexit,shutil
+    root=Path(tempfile.mkdtemp(prefix='resolvent-1.4-'));atexit.register(shutil.rmtree,root,True)
+    for entry in ROOT.iterdir():
+        if entry.name!='docs':(root/entry.name).symlink_to(entry)
+    shutil.copytree(ROOT/'docs',root/'docs')
+    schema=json.loads((ROOT/'docs/schemas/submission.schema.json').read_text())
+    schema['properties']['schema_version']['enum'].append('1.4')
+    (root/'docs/schemas/submission.schema.json').write_text(json.dumps(schema,indent=2,ensure_ascii=False)+'\n')
+    return root
+
+
+PROTOCOL_1_4=protocol_1_4_root()
 from scripts import model
 from scripts.model import Invalid,load_state,read_data,validate_delta,validate_state
 from scripts.world_control import apply_changes,canonical_id,plan_admission
@@ -43,7 +59,7 @@ def state_for(p):
  if p.get('schema_version')=='1.4':s[model.edition_path('edition',p['id'],model.edition_number(p))]=p
  return s
 def admitted(p=None):
- p=p or contribution();s=state_for(p);s.update(plan_admission(s,p['id'],decisions(p),ROOT));return s
+ p=p or contribution();s=state_for(p);s.update(plan_admission(s,p['id'],decisions(p),PROTOCOL_1_4));return s
 def write_state(root,state):
  for path,record in state.items():
   p=root/path;p.parent.mkdir(parents=True,exist_ok=True)
@@ -52,6 +68,10 @@ def write_state(root,state):
 
 class ModelTests(unittest.TestCase):
  def test_empty(self):self.assertEqual(validate_state({},ROOT,True),{})
+ def test_schema_1_4_is_not_yet_accepted(self):
+  p=contribution();p['schema_version']='1.4'
+  with self.assertRaisesRegex(Invalid,'schema_version'):validate_state(state_for(p),ROOT)
+  validate_state(state_for(p),PROTOCOL_1_4)
  def test_proposal_not_admitted(self):
   s=state_for(contribution());validate_state(s,ROOT)
   with self.assertRaisesRegex(Invalid,'Awaiting admission'):validate_state(s,ROOT,True)

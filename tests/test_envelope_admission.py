@@ -4,7 +4,7 @@ import copy
 import unittest
 
 from test_claim_envelope import envelope, study, submission
-from test_model import ROOT, admitted, contribution, decisions, state_for
+from test_model import PROTOCOL_1_4 as ROOT, admitted, contribution, decisions, state_for
 
 from scripts.model import Invalid, validate_state
 from scripts.studies import identifier_keys, registry_order
