@@ -171,6 +171,7 @@ class EditionAdmissionTests(unittest.TestCase):
         waiting = awaiting_recheck(s)
         self.assertEqual(set(waiting), {kept, dependent})
         self.assertIn('no longer supports', waiting[kept])
+        self.assertIn('reassess its grade', waiting[kept])
         self.assertIn('uses as a premise', waiting[dependent])
         later = '2999-01-01T00:00:00Z'
         s['maintenance/M-' + 'a' * 32 + '.yaml'] = {'id': 'M-' + 'a' * 32, 'status': 'completed', 'created_at': later,

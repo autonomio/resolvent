@@ -64,7 +64,7 @@ def awaiting_recheck(state: dict) -> dict[str, str]:
         for release in closure.get('releases', []):
             what = (f"run {closure['submission_id']} edition {closure['edition']} "
                     + ('withdrew' if release['withdrawn'] else 'no longer supports') + f" {release['claim_id']}")
-            found = [] if release['withdrawn'] else [(release['claim_id'], f"{release['claim_id']}: {what}; recheck it")]
+            found = [] if release['withdrawn'] else [(release['claim_id'], f"{release['claim_id']}: {what}; its evidence and worth changed, so reassess its grade")]
             found += [(cid, f'{cid}: {what}, which it uses as a premise; recheck it') for cid in release['dependents']]
             for cid, why in found:
                 if not any(cid in m['reviewed_claim_ids'] and m['created_at'] > closure['completed_at'] for m in maintenance):
