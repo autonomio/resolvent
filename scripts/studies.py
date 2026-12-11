@@ -316,10 +316,29 @@ class Worth:
         return Fraction(self.studies ** 2) / (self.studies + low + high)
 
 
+def time_point(value: Any) -> Any:
+    """A time point as it is compared: text as written; a typed time point as its value, unit and start, with the
+    value as an exact fraction and without its span; an unstated one as its state."""
+    if not isinstance(value, dict) or 'state' in value:
+        return value.get('state') if isinstance(value, dict) else value
+    number = value['value']
+    return (Fraction(number['decimal']) if 'decimal' in number else number['state'],
+            json.dumps(value['unit'], sort_keys=True), json.dumps(value['from'], sort_keys=True))
+
+
+def stated_time_point(value: Any) -> bool:
+    """Whether a time point is given: as text, or typed with its value, unit and start all stated."""
+    if isinstance(value, str):
+        return True
+    return isinstance(value, dict) and 'state' not in value and not any(
+        isinstance(part, dict) and 'state' in part for part in (value['value'], value['unit'], value['from']))
+
+
 def _matches(entry: dict, outcome: dict) -> bool:
     identity = entry['outcome']
     measurement = identity.get('measurement')
-    return (identity['name'] == outcome.get('name') and identity['time_point'] == outcome.get('time_point')
+    return (identity['name'] == outcome.get('name')
+            and time_point(identity['time_point']) == time_point(outcome.get('time_point'))
             and (not isinstance(measurement, str) or measurement == outcome.get('measurement')))
 
 
@@ -347,7 +366,7 @@ def worth(study_ids: list[str], outcome: Any, records: dict[str, list[dict]], re
     flagged."""
     ids = list(dict.fromkeys(study_ids))
     outcome = outcome if isinstance(outcome, dict) else {}
-    stated = isinstance(outcome.get('name'), str) and isinstance(outcome.get('time_point'), str)
+    stated = isinstance(outcome.get('name'), str) and stated_time_point(outcome.get('time_point'))
     linked: set[frozenset] = set()
     entries: dict[frozenset, dict[str, set]] = {}
     sides: dict[frozenset, dict[str, set[str]]] = {}

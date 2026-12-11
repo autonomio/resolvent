@@ -218,7 +218,12 @@ Its parts are all optional:
   `interventions`, `comparators`, `setting`, `conditions` and `time`, as written,
   and `quantities`: each dose, duration, age or sample size the scope states, typed.
 - `outcome`: what the assertion is about: `name`, `measurement`, `metric`, `unit`,
-  `time_point` and `comparison`, as written. Units are never converted.
+  `time_point` and `comparison`, as written. Units are never converted. The
+  `time_point` may be typed: a `value`, its `unit` (day, week, month or year) and
+  the start it is counted `from` (randomization, start or end of treatment, or
+  another the study names), as in week 6 from the start of treatment. Each part
+  may be unknown, unreported or not applicable, and a span may tie the value to the
+  statement. A time point the study gives in words only stays text.
 - `assertion`: the `relation` (causal, associative, descriptive, comparative,
   predictive or existential), the `value`, the statistical `uncertainty` and the
   statistical `test`.
@@ -414,8 +419,11 @@ computed from the study records in the envelope's `design.study_ids` and is neve
 supplied as a number. For each pair it uses the sharing entries for the envelope's
 outcome: the entries whose `name` and `time_point` equal the envelope's
 `outcome.name` and `outcome.time_point`, and whose `measurement`, where they give
-one, equals `outcome.measurement`. A link may be on either study's record or on
-both.
+one, equals `outcome.measurement`. Typed time points are equal when their values
+are the same number and their units and starts are the same, whatever their spans;
+a typed time point never equals text. An outcome whose time point is unstated, or
+typed with any part unstated, matches no entry. A link may be on either study's
+record or on both.
 
 A pair judges its entries within one analysis population: intention to treat when
 any entry gives it; otherwise the one population entries on both studies' records

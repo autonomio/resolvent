@@ -75,6 +75,19 @@ class WorthTests(unittest.TestCase):
             with self.subTest(outcome=outcome, given=given):
                 self.assertEqual(worth_of(given, outcome).approximate(), 1)
 
+    def test_a_typed_time_point_matches_by_value_unit_and_start(self):
+        week = lambda decimal, unit='week', start='randomization': {'value': {'decimal': decimal}, 'unit': unit, 'from': start}
+        spanned = {'value': {'decimal': '6.0', 'span': {'start': 0, 'end': 3, 'text': '6.0'}}, 'unit': 'week', 'from': 'randomization'}
+        given = {'a': record('b', entry(10, 100, 100, time_point=week('6'))), 'b': {}}
+        self.assertEqual(rounded(worth_of(given, {'name': 'HbA1c', 'time_point': spanned})), 1.82)
+        for other in (week('8'), week('6', 'month'), week('6', start='end_of_treatment'), '6 weeks',
+                      {'value': {'state': 'unknown'}, 'unit': 'week', 'from': 'randomization'}):
+            with self.subTest(other=other):
+                self.assertEqual(worth_of(given, {'name': 'HbA1c', 'time_point': other}).approximate(), 1)
+        unknown = {'value': {'decimal': '6'}, 'unit': 'week', 'from': {'state': 'unreported'}}
+        partly = {'a': record('b', entry(10, 100, 100, time_point=unknown)), 'b': {}}
+        self.assertEqual(worth_of(partly, {'name': 'HbA1c', 'time_point': unknown}).approximate(), 1)
+
     def test_a_pair_judges_its_shared_counts_within_one_analysis_population(self):
         both = worth_of({'a': record('b', entry(40, 446, 446), entry(30, 416, 416, 'per_protocol')), 'b': {}})
         [pair] = both.pairs
