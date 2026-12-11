@@ -143,6 +143,13 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
                 if not provenance[name]:
                     provenance.pop(name)
 
+    for cid in before:
+        current_claims[cid]['evidence_ids'] = list(base[cid])
+        without_run(current_claims[cid])
+
+    def minted(local: str) -> set[str]:
+        return {canonical_id(submission_id, 'claims', name) for name in [local, *(f'{local}@{n}' for n in range(2, edition))]}
+
     for c in p['claims']:
         d = decisions['claims'][c['id']]
         fail(isinstance(d, dict) and set(d) <= {'action', 'target', 'reason'} and bool(d.get('reason')), 'Each decision requires a reason')
@@ -152,14 +159,12 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
         if c['id'] in earlier:
             target, sent = earlier[c['id']], sent_before.get(c['id'])
             same = sent is not None and normalized(sent['statement']) == normalized(c['statement'])
-            owned = target == canonical_id(submission_id, 'claims', c['id'])
+            owned = target in minted(c['id'])
             fits = same and sent['class'] == c['class'] and (owned or joins(c, current_claims[target]))
             if action in ('accept', 'merge') and fits:
                 fail(action == 'accept' or d.get('target') == target,
                      f"{c['id']}: a later edition updates its own claim; merge it into no other")
                 kept.add(target)
-                current_claims[target]['evidence_ids'] = list(base[target])
-                without_run(current_claims[target])
                 if owned:
                     current_claims[target].pop('envelope', None)
                     current_claims[target].pop('valid_time', None)
@@ -202,7 +207,7 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
     for local, target in earlier.items():
         if local not in maps['claims']:
             released.setdefault(target, 'missing')
-    for target in kept:
+    for target in kept | {cid for cid in maps['claims'].values() if cid}:
         released.pop(target, None)
 
     def claim_ref(value: str) -> str:
@@ -261,10 +266,10 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
     for target, reason in released.items():
         rec = current_claims[target]
         rec['edition'] = {'submission_id': submission_id, 'number': edition}
-        if base[target]:
-            rec['evidence_ids'] = list(base[target])
-            without_run(rec)
-        else:
+        if not base[target]:
+            rec['evidence_ids'] = list(before[target]['evidence_ids'])
+            if 'envelope' in before[target]:
+                rec['envelope'] = copy.deepcopy(before[target]['envelope'])
             rec['state'] = 'withdrawn'
             if target in replacement:
                 rec['replaced_by'] = replacement[target]

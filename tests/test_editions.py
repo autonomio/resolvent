@@ -205,6 +205,26 @@ class EditionAdmissionTests(unittest.TestCase):
         again = s[f"claims/{canonical_id(RUN, 'claims', 'c2@3')}.yaml"]
         self.assertEqual((again['state'], again['statement']), ('active', 'The synthetic value is 8.'))
 
+    def test_a_claim_sent_again_under_another_local_id_stays_active(self):
+        s = admit({}, first())
+        admit(s, following(s[f'input-artefacts/{RUN}.json'], lambda q: q.update(claims=[dict(q['claims'][1], id='c1')])))
+        validate_state(s, ROOT, True)
+        self.assertEqual([claim(s, RUN, local)['state'] for local in ('c1', 'c2', 'c3')], ['withdrawn', 'active', 'withdrawn'])
+        self.assertEqual(claim(s, RUN, 'c2')['edition'], {'submission_id': RUN, 'number': 2})
+
+    def test_a_replacement_claim_is_updated_in_place_by_the_next_edition(self):
+        p = enveloped()
+        s = admit({}, p)
+        admit(s, following(p, lambda q: q['claims'][0].update(statement=q['claims'][0]['statement'] + ' Confirmed.')))
+        replacement = canonical_id(p['id'], 'claims', 'c1@2')
+        admit(s, following(s[f"input-artefacts/{p['id']}.json"],
+                           lambda q: q['claims'][0]['envelope']['outcome'].update(metric='mean change')))
+        validate_state(s, ROOT, True)
+        updated = s[f'claims/{replacement}.yaml']
+        self.assertEqual((updated['state'], updated['envelope']['outcome']['metric']), ('active', 'mean change'))
+        self.assertEqual(updated['history'][-1]['envelope']['outcome']['metric'], 'mean difference')
+        self.assertNotIn(f"claims/{canonical_id(p['id'], 'claims', 'c1@3')}.yaml", s)
+
     def test_a_later_edition_of_a_merged_claim_drops_its_earlier_provenance(self):
         s = admit({}, enveloped())
         other = enveloped(token='2' * 32)
