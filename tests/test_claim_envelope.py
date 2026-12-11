@@ -342,10 +342,12 @@ def study():
                    'funding': {'state': 'unknown'}},
         'sharing': [{'study_id': 'doi:10.1000/example.2', 'shares': 'participants',
                      'outcomes': [{'outcome': {'name': 'HbA1c', 'time_point': '12 weeks'},
-                                   'shared': 40, 'size': 400, 'other_size': 100},
+                                   'shared': 40, 'size': 400, 'other_size': 100,
+                                   'analysis_population': 'intention_to_treat'},
                                   {'outcome': {'name': 'HbA1c', 'time_point': '24 weeks', 'measurement': 'laboratory assay'},
                                    'shared': {'state': 'unknown'},
-                                   'size': 380, 'other_size': 95}]}],
+                                   'size': 380, 'other_size': 95,
+                                   'analysis_population': 'per_protocol'}]}],
     }
 
 
@@ -436,6 +438,15 @@ class StudyRecordTests(unittest.TestCase):
         self.assertTrue(errors(p))
         record['sharing'][0]['shares'] = {'state': 'unknown'}
         self.assertEqual(errors(p), [])
+
+    def test_each_shared_count_names_its_analysis_population(self):
+        record = study()
+        del record['sharing'][0]['outcomes'][0]['analysis_population']
+        self.assertTrue(errors(dict(submission(), studies=[record])))
+        for population in ('per_protocol', {'other': 'safety set'}, {'state': 'unreported'}):
+            with self.subTest(population=population):
+                record['sharing'][0]['outcomes'][0]['analysis_population'] = population
+                self.assertEqual(errors(dict(submission(), studies=[record])), [])
 
     def test_sharing_names_each_outcome_with_its_time_point(self):
         p = submission()

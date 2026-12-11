@@ -428,13 +428,17 @@
                           "$ref": "#/$defs/unstated"
                         }
                       ]
+                    },
+                    "analysis_population": {
+                      "$ref": "#/$defs/analysis_population"
                     }
                   },
                   "required": [
                     "outcome",
                     "shared",
                     "size",
-                    "other_size"
+                    "other_size",
+                    "analysis_population"
                   ],
                   "additionalProperties": false
                 },
@@ -495,6 +499,33 @@
     "study_record_id": {
       "type": "string",
       "pattern": "^T-[0-9a-f]{32}$"
+    },
+    "analysis_population": {
+      "description": "The analysis population a count belongs to: intention to treat, per protocol, another the study names (its name as the study gives it), or unreported.",
+      "anyOf": [
+        {
+          "enum": [
+            "intention_to_treat",
+            "per_protocol"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "other": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "other"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "$ref": "#/$defs/unstated"
+        }
+      ]
     }
   }
 }

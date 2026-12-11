@@ -2008,13 +2008,17 @@
                           "$ref": "#/$defs/unstated"
                         }
                       ]
+                    },
+                    "analysis_population": {
+                      "$ref": "#/$defs/analysis_population"
                     }
                   },
                   "required": [
                     "outcome",
                     "shared",
                     "size",
-                    "other_size"
+                    "other_size",
+                    "analysis_population"
                   ],
                   "additionalProperties": false
                 },

@@ -373,7 +373,10 @@ For each outcome they share, a link records the `shared` count, this study's
 measurements of the same outcome differ, because overlap can differ between
 them: HbA1c at 12 weeks and HbA1c at 24 weeks are separate entries. An unknown
 count is `{"state": "unknown"}`; it still names the outcome, so the link stays
-visible. These counts are the inputs to worth.
+visible. Each entry names its `analysis_population` (`intention_to_treat`,
+`per_protocol`, `{"other": "<name as the study gives it>"}`, or unstated), because a
+study can report one outcome for more than one population, such as 446 by
+intention to treat and 416 per protocol. These counts are the inputs to worth.
 
 Admission stores each study as a canonical study record, `studies/T-<id>.yaml`,
 described by `docs/schemas/studies.schema.json`. It holds the assigned `key`, its
@@ -410,6 +413,13 @@ outcome: the entries whose `name` and `time_point` equal the envelope's
 `outcome.name` and `outcome.time_point`, and whose `measurement`, where they give
 one, equals `outcome.measurement`. A link may be on either study's record or on
 both.
+
+A pair judges its entries within one analysis population: intention to treat when
+any entry gives it; otherwise the one population entries on both studies' records
+give; otherwise the only population given. Entries for other populations are
+neither duplicates nor disagreements. When none of these settles it, every entry
+counts and the pair is flagged for review. The worth report names the population
+each pair used, or null when none settled it.
 
 For two studies, the correlation between their results is taken as its upper
 bound: the shared count divided by the square root of the product of the two

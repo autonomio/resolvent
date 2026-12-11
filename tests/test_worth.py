@@ -20,8 +20,9 @@ RESEARCH_STATE = json.loads((ROOT / 'docs/schemas/research-state.schema.json').r
 OUTCOME = {'name': 'HbA1c', 'time_point': '12 weeks'}
 
 
-def entry(shared, size, other_size, **outcome):
-    return {'outcome': {**OUTCOME, **outcome}, 'shared': shared, 'size': size, 'other_size': other_size}
+def entry(shared, size, other_size, population='intention_to_treat', **outcome):
+    return {'outcome': {**OUTCOME, **outcome}, 'shared': shared, 'size': size, 'other_size': other_size,
+            'analysis_population': population}
 
 
 def record(other, *entries):
@@ -74,6 +75,22 @@ class WorthTests(unittest.TestCase):
             with self.subTest(outcome=outcome, given=given):
                 self.assertEqual(worth_of(given, outcome).approximate(), 1)
 
+    def test_a_pair_judges_its_shared_counts_within_one_analysis_population(self):
+        both = worth_of({'a': record('b', entry(40, 446, 446), entry(30, 416, 416, 'per_protocol')), 'b': {}})
+        [pair] = both.pairs
+        self.assertEqual((pair['shared'], pair['analysis_population'], pair['flagged']), (40, 'intention_to_treat', False))
+        protocol = worth_of({'a': record('b', entry(30, 416, 416, 'per_protocol')),
+                             'b': record('a', entry(30, 416, 416, 'per_protocol'), entry(5, 20, 20, {'other': 'safety set'}))})
+        [pair] = protocol.pairs
+        self.assertEqual((pair['shared'], pair['analysis_population'], pair['flagged']), (30, 'per_protocol', False))
+        unsettled = worth_of({'a': record('b', entry(30, 416, 416, 'per_protocol')),
+                              'b': record('a', entry(5, 20, 20, {'other': 'safety set'}))})
+        [pair] = unsettled.pairs
+        self.assertEqual((pair['shared'], pair['analysis_population'], pair['flagged']), (5, None, True))
+        disagreeing = worth_of({'a': record('b', entry(40, 446, 446)), 'b': record('a', entry(50, 446, 446))})
+        [pair] = disagreeing.pairs
+        self.assertEqual((pair['shared'], pair['flagged']), (50, True))
+
     def test_a_size_of_zero_shares_nothing(self):
         self.assertEqual(worth_of({'a': record('b', entry(0, 0, 100)), 'b': {}}).approximate(), 2)
 
@@ -100,7 +117,8 @@ def two_studies(shared, token='1' * 32):
     first = copy.deepcopy(study())
     first['sharing'] = [{'study_id': 'nct:NCT07654321', 'shares': 'participants', 'outcomes': [
         {'outcome': {'name': 'HbA1c', 'time_point': '12 weeks', 'measurement': 'laboratory assay'},
-         'shared': shared, 'size': 100, 'other_size': 100}]}]
+         'shared': shared, 'size': 100, 'other_size': 100,
+         'analysis_population': 'intention_to_treat'}]}]
     p['studies'] = [first, second]
     claim = p['claims'][0]
     claim['uncertainty'] = 'low'

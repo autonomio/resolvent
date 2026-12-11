@@ -6,6 +6,8 @@ A contribution names a study by a key it already has; the canonical model names 
 from __future__ import annotations
 
 import copy
+import json
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from fractions import Fraction
@@ -298,13 +300,34 @@ def _matches(entry: dict, outcome: dict) -> bool:
             and (not isinstance(measurement, str) or measurement == outcome.get('measurement')))
 
 
+def _population(entry: dict) -> str:
+    """An entry's analysis population as a key: the term, the other population's name, or its unstated state."""
+    return json.dumps(entry.get('analysis_population', {'state': 'unreported'}), sort_keys=True)
+
+
+def _chosen(found: dict[str, set[str]], ids: tuple[str, str]) -> str | None:
+    """The analysis population a pair's worth uses: intention to treat when an entry gives it, otherwise the one
+    population both studies' records give, otherwise the only one given; None when none of these settles it."""
+    itt = json.dumps('intention_to_treat')
+    if itt in found:
+        return itt
+    shared = [key for key, sides in found.items() if set(ids) <= sides]
+    if len(shared) == 1:
+        return shared[0]
+    return next(iter(found)) if len(found) == 1 else None
+
+
 def worth(study_ids: list[str], outcome: Any, records: dict[str, list[dict]], resolve: dict[str, str]) -> Worth:
-    """The worth of the studies named, from every record of each, using the sharing entries for the outcome."""
+    """The worth of the studies named, from every record of each, using the sharing entries for the outcome. A pair
+    judges duplicates and disagreements within one analysis population: intention to treat if an entry gives it,
+    otherwise the one both studies' records give. When neither settles it, every entry counts and the pair is
+    flagged."""
     ids = list(dict.fromkeys(study_ids))
     outcome = outcome if isinstance(outcome, dict) else {}
     stated = isinstance(outcome.get('name'), str) and isinstance(outcome.get('time_point'), str)
     linked: set[frozenset] = set()
-    entries: dict[frozenset, set] = {}
+    entries: dict[frozenset, dict[str, set]] = {}
+    sides: dict[frozenset, dict[str, set[str]]] = {}
     for study_id in ids:
         for study in records.get(study_id, []):
             for link in study.get('sharing', []):
@@ -317,13 +340,19 @@ def worth(study_ids: list[str], outcome: Any, records: dict[str, list[dict]], re
                     if stated and _matches(entry, outcome):
                         sizes = {study_id: entry['size'], other: entry['other_size']}
                         first, second = sorted(pair)
-                        entries.setdefault(pair, set()).add(
+                        population = _population(entry)
+                        entries.setdefault(pair, {}).setdefault(population, set()).add(
                             tuple(v if isinstance(v, int) else None for v in (entry['shared'], sizes[first], sizes[second])))
+                        sides.setdefault(pair, {}).setdefault(population, set()).add(study_id)
     correlations, flagged, pairs = [], [], []
     for i, a in enumerate(ids):
         for b in ids[i + 1:]:
             pair = frozenset((a, b))
-            listed = sorted(entries.get(pair, set()), key=repr)
+            by_population = entries.get(pair, {})
+            population = _chosen(sides.get(pair, {}), (a, b)) if by_population else None
+            unsettled = len(by_population) > 1 and population is None
+            listed = sorted(by_population[population] if population is not None else
+                            {e for found in by_population.values() for e in found}, key=repr)
             chosen = (0, None, None) if pair not in linked else (None, None, None)
             highest = NONE if pair not in linked else UNKNOWN
             for index, entry in enumerate(listed):
@@ -331,10 +360,11 @@ def worth(study_ids: list[str], outcome: Any, records: dict[str, list[dict]], re
                 if index == 0 or _higher(found, highest):
                     highest, chosen = found, entry
             correlations.append(highest)
-            if len(listed) > 1:
+            if len(listed) > 1 or unsettled:
                 flagged.append(tuple(sorted(pair)))
             pairs.append({'study_ids': sorted(pair), 'linked': pair in linked, 'shared': chosen[0], 'size': chosen[1],
-                          'other_size': chosen[2], 'correlation': highest, 'flagged': len(listed) > 1,
+                          'other_size': chosen[2], 'correlation': highest, 'flagged': len(listed) > 1 or unsettled,
+                          'analysis_population': json.loads(population) if population is not None else None,
                           'unknown': pair in linked and highest == UNKNOWN and None in chosen})
     return Worth(len(ids), tuple(correlations), tuple(flagged), tuple(pairs))
 

@@ -587,6 +587,53 @@
                   "decimal"
                 ],
                 "additionalProperties": false
+              },
+              "analysis_population": {
+                "description": "The analysis population whose sharing entries the pair used, or null when none settled it.",
+                "anyOf": [
+                  {
+                    "enum": [
+                      "intention_to_treat",
+                      "per_protocol"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "other": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "other"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "state": {
+                        "enum": [
+                          "unknown",
+                          "unreported",
+                          "not_applicable"
+                        ]
+                      },
+                      "note": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "state"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -597,7 +644,8 @@
               "other_size",
               "flagged",
               "unknown",
-              "correlation"
+              "correlation",
+              "analysis_population"
             ],
             "additionalProperties": false
           }
