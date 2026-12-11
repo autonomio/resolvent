@@ -364,7 +364,7 @@ class EditionStateTests(unittest.TestCase):
         closure = repeated[CLOSURE]
         closure['releases'].append(copy.deepcopy(closure['releases'][0]))
         closure['counts']['withdrawn_claims'] += 1
-        with self.assertRaisesRegex(Invalid, 'releases'):
+        with self.assertRaisesRegex(Invalid, r'Duplicate entries in RUN-[0-9a-f]{32}\.releases'):
             validate_state(repeated, ROOT)
         p = enveloped()
         t = admit({}, p)

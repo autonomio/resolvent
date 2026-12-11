@@ -188,14 +188,14 @@ class LowUncertaintyTests(unittest.TestCase):
         path = 'briefs/closed/BC-' + '2' * 32 + '.yaml'
         closure = s[path]
         closure['worth_reassessments'].append(copy.deepcopy(closure['worth_reassessments'][0]))
-        with self.assertRaisesRegex(Invalid, 'worth_reassessments'):
+        with self.assertRaisesRegex(Invalid, r'Duplicate entries in RUN-[0-9a-f]{32}\.worth_reassessments'):
             validate_state(s, ROOT, True)
 
     def test_a_study_record_holds_one_record_per_run_edition(self):
         s = admitted(two_studies(10))
         path = next(k for k in s if k.startswith('studies/'))
         s[path]['records'].append(copy.deepcopy(s[path]['records'][0]))
-        with self.assertRaisesRegex(Invalid, r'\.records'):
+        with self.assertRaisesRegex(Invalid, r'Duplicate entries in T-[0-9a-f]{32}\.records'):
             validate_state(s, ROOT, True)
 
     def test_a_later_run_revealing_sharing_holds_the_claim_at_medium_for_maintenance(self):
