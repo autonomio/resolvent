@@ -153,30 +153,34 @@ def check_groups(claim: dict) -> None:
                        f"{claim['id']}: group {index} has {events} events of {total}")
 
 
+def check_study(study: dict) -> None:
+    """A study is named by one of its own identifiers, has at most one main report, gives its design groups distinct
+    names, and shares no more of an outcome than either size."""
+    groups = study.get('design', {}).get('groups')
+    if isinstance(groups, list):
+        model.no_duplicates([group['name'] for group in groups], f"{study['id']}: design group names")
+    model.fail(study['id'] in identifier_keys(study), f"{study['id']}: a study's id must be one of its identifiers")
+    reports = study['identifiers']['reports']
+    model.fail(sum(1 for r in reports if r['main']) <= 1, f"{study['id']}: a study names one main report")
+    for link in study.get('sharing', []):
+        for entry in link['outcomes']:
+            counts = [entry[k] for k in ('shared', 'size', 'other_size')]
+            if all(isinstance(c, int) for c in counts):
+                model.fail(counts[0] <= min(counts[1:]),
+                           f"{study['id']}: shared count {counts[0]} with {link['study_id']} exceeds a study's size")
+
+
 def check_studies(p: dict) -> None:
-    """Each study is listed once, under one of its own identifiers, with at most one main report, sources that
-    resolve, and shared counts no larger than either size."""
+    """Each study is listed once, holds to `check_study`, and names sources that resolve."""
     sources = {s['id'] for s in p['sources']}
     owner: dict[str, str] = {}
     for study in p.get('studies', []):
-        groups = study.get('design', {}).get('groups')
-        if isinstance(groups, list):
-            model.no_duplicates([group['name'] for group in groups], f"{study['id']}: design group names")
-        keys = identifier_keys(study)
-        model.fail(study['id'] in keys, f"{study['id']}: a study's id must be one of its identifiers")
-        reports = study['identifiers']['reports']
-        model.fail(sum(1 for r in reports if r['main']) <= 1, f"{study['id']}: a study names one main report")
-        for report in reports:
+        check_study(study)
+        for report in study['identifiers']['reports']:
             model.fail(set(report.get('source_ids', [])) <= sources, f"{study['id']}: a report names an unknown source")
-        for key in keys:
+        for key in identifier_keys(study):
             model.fail(key not in owner, f"{study['id']}: shares identifier {key} with {owner.get(key)}; list a study once")
             owner[key] = study['id']
-        for link in study.get('sharing', []):
-            for entry in link['outcomes']:
-                counts = [entry[k] for k in ('shared', 'size', 'other_size')]
-                if all(isinstance(c, int) for c in counts):
-                    model.fail(counts[0] <= min(counts[1:]),
-                         f"{study['id']}: shared count {counts[0]} with {link['study_id']} exceeds a study's size")
 
 
 def check_envelopes(p: dict) -> None:
@@ -215,6 +219,7 @@ def check_canonical(claims: dict[str, dict], studies: dict[str, dict], evidence:
         model.fail([record['key'], *record['aliases']] == registry_order([kept['study'] for kept in record['records']]),
                    f"{record['id']}: its key and aliases are not its records' identifiers in registry order")
         for kept in record['records']:
+            check_study(kept['study'])
             if 'withdrawn_in' in kept:
                 model.fail(kept['withdrawn_in'] > kept['edition'],
                            f"{record['id']}: a record of edition {kept['edition']} is withdrawn in edition {kept['withdrawn_in']}")

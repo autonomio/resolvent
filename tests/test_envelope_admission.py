@@ -165,6 +165,13 @@ class EnvelopeAdmissionTests(unittest.TestCase):
         with self.assertRaisesRegex(Invalid, 'design group names'):
             validate_state(state_for(p), ROOT)
 
+    def test_a_study_record_holds_each_runs_study_to_the_rules_of_a_sent_study(self):
+        s = admitted(enveloped())
+        [record] = records(s, 'studies')
+        record['records'][0]['study']['design']['groups'][1]['name'] = 'drug A'
+        with self.assertRaisesRegex(Invalid, 'design group names'):
+            validate_state(s, ROOT, True)
+
     def test_a_study_record_names_runs_at_editions_they_reached(self):
         for field in ('records', 'matches'):
             with self.subTest(field):
