@@ -209,9 +209,10 @@ def check_envelopes(p: dict) -> None:
 
 
 def check_canonical(claims: dict[str, dict], studies: dict[str, dict], evidence: dict[str, dict],
-                    sources: dict[str, dict], submissions: dict[str, dict]) -> None:
-    """Every identifier resolves to one study record; each record's runs and matches name a contribution at an edition
-    it has reached; and every canonical envelope's references resolve and its numbers hold."""
+                    sources: dict[str, dict], sent: Callable[[str, int], dict | None]) -> None:
+    """Every identifier resolves to one study record; each record holds studies its runs' editions sent, and each
+    match names a study that edition sent, matched on that study's identifiers; and every canonical envelope's
+    references resolve and its numbers hold."""
     owner: dict[str, str] = {}
     for record in studies.values():
         model.no_duplicates([f"{kept['submission_id']}/{kept['edition']}" for kept in record['records']],
@@ -224,11 +225,20 @@ def check_canonical(claims: dict[str, dict], studies: dict[str, dict], evidence:
                 model.fail(kept['withdrawn_in'] > kept['edition'],
                            f"{record['id']}: a record of edition {kept['edition']} is withdrawn in edition {kept['withdrawn_in']}")
         for entry in [*record['records'], *record['matches']]:
-            run = submissions.get(entry['submission_id'])
-            model.fail(run is not None and entry['edition'] <= model.edition_number(run),
+            edition = sent(entry['submission_id'], entry['edition'])
+            model.fail(edition is not None,
                        f"{record['id']}: names edition {entry['edition']} of {entry['submission_id']}, which it has not reached")
-            model.fail(run is None or entry.get('withdrawn_in', 1) <= model.edition_number(run),
+            model.fail(sent(entry['submission_id'], entry.get('withdrawn_in', 1)) is not None,
                        f"{record['id']}: a record is withdrawn in an edition {entry['submission_id']} has not reached")
+            by_key = {study['id']: study for study in edition.get('studies', [])}
+            if 'study' in entry:
+                model.fail(by_key.get(entry['study']['id']) == entry['study'],
+                           f"{record['id']}: holds a study edition {entry['edition']} of {entry['submission_id']} did not send")
+            else:
+                matched = by_key.get(entry['study_key'])
+                model.fail(matched is not None and set(entry['basis']) <= set(identifier_keys(matched)),
+                           f"{record['id']}: a match names a study or identifiers edition {entry['edition']} of "
+                           f"{entry['submission_id']} did not send")
         for key in [record['key'], *record['aliases']]:
             model.fail(key not in owner, f"{record['id']}: identifier {key} also resolves to {owner.get(key)}")
             owner[key] = record['id']

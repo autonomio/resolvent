@@ -68,6 +68,20 @@ def second(p):
     del p['claims'][2]
 
 
+def rechained(state, change):
+    """The two-edition state with edition 1's input changed and every digest after it recomputed."""
+    s = copy.deepcopy(state)
+    bc = s[CLOSURE]['id']
+    ed1, ed2 = s[edition_path('edition', RUN, 1)], s[edition_path('edition', RUN, 2)]
+    change(ed1)
+    ed2['edition']['replaces_sha256'] = digest(ed1)
+    s[f'input-artefacts/{RUN}.json'] = ed2
+    for number, edition in ((1, ed1), (2, ed2)):
+        s[edition_path('edition_closure', bc, number)]['submission_sha256'] = digest(edition)
+    s[CLOSURE] = s[edition_path('edition_closure', bc, 2)]
+    return s
+
+
 class EditionAdmissionTests(unittest.TestCase):
     def test_the_first_edition_keeps_its_input_and_its_closure_under_editions(self):
         s = admit({}, first())
@@ -322,6 +336,32 @@ class EditionAdmissionTests(unittest.TestCase):
         self.assertNotIn('releases', s[CLOSURE])
         [only] = [c for c in records(s, 'claims')]
         self.assertEqual((only['id'], only['state'], only['envelope']['outcome']['metric']), (original, 'active', 'mean change'))
+
+    def test_an_earlier_editions_input_and_closure_get_every_check_the_latest_gets(self):
+        s = admit({}, first())
+        admit(s, following(s[f'input-artefacts/{RUN}.json'], second))
+        validate_state(s, ROOT, True)
+        self.assertEqual(rechained(s, lambda e: None), s)
+        stray = rechained(s, lambda e: e['claims'].append({**copy.deepcopy(e['claims'][0]), 'id': 'c9',
+                                                                  'evidence_ids': ['e9']}))
+        with self.assertRaisesRegex(Invalid, 'c9: unresolved evidence'):
+            validate_state(stray, ROOT, True)
+        kept = edition_path('edition_closure', s[CLOSURE]['id'], 1)
+
+        def older(c):
+            c.update(schema_version='1.0')
+            c.pop('edition')
+            for name in ('updated_claims', 'withdrawn_claims', 'released_claims'):
+                c['counts'].pop(name)
+        for change, message in (
+                (lambda c: c['counts'].update(created_claims=9), 'closure counts disagree with dispositions'),
+                (lambda c: c['claim_dispositions'].pop(), 'every candidate needs a disposition'),
+                (older, 'is not a closure schema 1.3 naming edition 1')):
+            with self.subTest(message):
+                changed = copy.deepcopy(s)
+                change(changed[kept])
+                with self.assertRaisesRegex(Invalid, message):
+                    validate_state(changed, ROOT, True)
 
     def test_a_correction_to_an_earlier_edition_survives_later_editions(self):
         s = admit({}, first())

@@ -172,6 +172,23 @@ class EnvelopeAdmissionTests(unittest.TestCase):
         with self.assertRaisesRegex(Invalid, 'design group names'):
             validate_state(s, ROOT, True)
 
+    def test_a_study_records_runs_and_matches_are_studies_those_editions_sent(self):
+        s = admitted(enveloped())
+        s.update(state_for(enveloped(token='2' * 32)))
+        other = s['input-artefacts/RUN-' + '2' * 32 + '.json']
+        s.update(plan_admission(s, other['id'], decisions(other), ROOT))
+        validate_state(s, ROOT, True)
+        [record] = records(s, 'studies')
+        self.assertEqual(len(record['matches']), 1)
+        for change in (lambda r: r['matches'][0].update(basis=['pmid:99999999']),
+                       lambda r: r['matches'][0].update(study_key='pmid:99999999'),
+                       lambda r: r['records'][0]['study']['design'].update(analysis='per protocol')):
+            changed = copy.deepcopy(s)
+            [found] = records(changed, 'studies')
+            change(found)
+            with self.subTest(), self.assertRaisesRegex(Invalid, 'did not send'):
+                validate_state(changed, ROOT, True)
+
     def test_a_study_record_names_runs_at_editions_they_reached(self):
         for field in ('records', 'matches'):
             with self.subTest(field):

@@ -416,7 +416,8 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
     idx = indexes(state)
     claims, evidence, sources, graph = [idx.get(n, {}) for n in ("claims", "evidence", "sources", "graph")]
     submissions = idx.get("submission", {})
-    for p in submissions.values():
+    for p in [*submissions.values(), *(e for key, e in idx.get("edition", {}).items()
+                                       if e["id"] in submissions and digest(e) != digest(submissions[e["id"]]))]:
         validate_submission(p, claims, sources)
         parent = p["parent_run_id"]
         fail(parent is None or parent in submissions, f"{p['id']}: unknown parent contribution")
@@ -427,7 +428,8 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
         check_ancestry(source, set(sources))
     acyclic([(source['id'], parent) for source in sources.values()
              for parent in source.get('ancestry', {}).get('parent_source_ids', [])], 'source ancestry')
-    studies.check_canonical(claims, idx.get("studies", {}), evidence, sources, submissions)
+    studies.check_canonical(claims, idx.get("studies", {}), evidence, sources,
+                            lambda run, number: edition_input(idx, submissions, run, number))
     canonical_studies = {i: studies.counted(record) for i, record in idx.get("studies", {}).items()}
     for c in claims.values():
         check_temporal(c)
@@ -482,57 +484,7 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
             p = idx.get("edition", {}).get(f"{sid}/{edition_number(c)}")
             fail(p is not None, f"{sid}: edition {edition_number(c)} is missing from input-artefacts/editions/{sid}/")
         fail(c["submission_sha256"] == digest(p), f"{sid}: contribution changed after admission; closure is stale")
-        candidate_ids = [d["candidate_id"] for d in c["claim_dispositions"]]
-        no_duplicates(candidate_ids, "closure dispositions")
-        fail(set(candidate_ids) == {x["id"] for x in p["claims"]}, f"{sid}: every candidate needs a disposition")
-        for d in c["claim_dispositions"]:
-            admitted = d["disposition"] in ("created", "merged", "updated")
-            fail((d["claim_id"] in claims) if admitted else d["claim_id"] is None, f"{sid}: invalid disposition target")
-        admitted_ids = {d["candidate_id"] for d in c["claim_dispositions"] if d["claim_id"] is not None}
-        reviewed_ids = [r["candidate_id"] for r in c["connection_review"]]
-        no_duplicates(reviewed_ids, "connection review")
-        fail(set(reviewed_ids) == admitted_ids, f"{sid}: every admitted candidate needs a bounded connection assessment")
-        for assessment in c["connection_review"]:
-            fail(set(assessment["considered_claim_ids"]) <= set(claims), "Connection assessment references unknown claims")
-            if assessment["outcome"] == "deferred":
-                fail(bool(c["follow_up_gaps"]), "Deferred connection work must be recorded for maintenance")
-        expected_counts = {f"{n}_claims": sum(d["disposition"] == n for d in c["claim_dispositions"]) for n in ("created", "merged", "rejected", "deferred")}
-        expected_counts["created_connectors"] = len(c["created"]["graph"])
-        if c["schema_version"] == "1.3":
-            releases = c.get("releases", [])
-            expected_counts.update(updated_claims=sum(d["disposition"] == "updated" for d in c["claim_dispositions"]),
-                                   withdrawn_claims=sum(r["withdrawn"] for r in releases),
-                                   released_claims=sum(not r["withdrawn"] for r in releases))
-            no_duplicates([r["claim_id"] for r in releases], f"{sid}.releases")
-            for release in releases:
-                claim = claims.get(release["claim_id"])
-                fail(claim is not None and (claim["state"] == "withdrawn" or not release["withdrawn"]),
-                     f"{sid}: a claim the closure withdraws is not withdrawn")
-                fail(release["replaced_by"] == claim.get("replaced_by"),
-                     f"{sid}: a release names a replacement its claim does not")
-                fail(release["replaced_by"] is None or release["reason"] not in ("missing", "not_admitted"),
-                     f"{sid}: a claim released as {release['reason'].replace('_', ' ')} has no replacement")
-                fail(set(release["dependents"]) <= set(claims), f"{sid}: a release names an unknown dependent claim")
-        no_duplicates([r["claim_id"] for r in c.get("worth_reassessments", [])], f"{sid}.worth_reassessments")
-        for item in c.get("worth_reassessments", []):
-            fail((item["submission_id"], item["edition"]) == (sid, edition_number(c)),
-                 f"{sid}: a worth reassessment names another run or edition than its closure")
-            fail(not item["worth"]["at_least_1_8"], f"{sid}: a worth reassessment of {item['claim_id']} is not below 1.8")
-            listed = {study["id"] for study in item["worth"]["studies"]}
-            fail(all(set(pair["study_ids"]) <= listed for pair in item["worth"]["pairs"])
-                 and all({s["study_id"], s["other_study_id"]} <= listed for s in item["sharing"]),
-                 f"{sid}: a worth reassessment of {item['claim_id']} pairs studies it does not list")
-            fail(any(op["id"] == item["operation_id"] and op["kind"] == "reassessment" and item["claim_id"] in op["subject_ids"]
-                     for op in c.get("model_operations", [])),
-                 f"{sid}: the worth reassessment of {item['claim_id']} names no reassessment of it in the closure")
-        fail(c["counts"] == expected_counts, f"{sid}: closure counts disagree with dispositions")
-        touched = []
-        for mode in ("created", "updated"):
-            for group, paths in c[mode].items():
-                for path in paths:
-                    fail(safe_relative(path) and path in state and path.startswith(group + "/"), f"{sid}: invalid {mode} path {path}")
-                touched.extend(paths)
-        fail(set(touched) == set(c["touched_files"]), f"{sid}: closure touched-files mismatch")
+        check_closure(c, p, claims, state)
         if p["input_method"] == "research":
             bid = sid.replace("RUN-", "BR-")
             for kind, payload in (("brief", p["brief"]), ("result", p["result"])):
@@ -541,6 +493,9 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
                      f"{sid}: missing or inconsistent {kind} artifact")
         if not awaiting:
             closed.add(sid)
+    for record in idx.get("edition_closure", {}).values():
+        if record != closures.get(record["id"]):
+            check_closure(record, idx["edition"][f"{record['submission_id']}/{record['edition']}"], claims, state)
     for p in submissions.values():
         if "report_passage_target" in p:
             parent = p["parent_run_id"].replace("RUN-", "BC-")
@@ -590,6 +545,74 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
     return {name: len(records) for name, records in idx.items()}
 
 
+def check_closure(c: dict, p: dict, claims: dict[str, dict], state: dict[str, dict]) -> None:
+    """A closure accounts for every candidate of the contribution `p` it closed, its connection review, counts,
+    releases, worth reassessments and touched files."""
+    sid = c["submission_id"]
+    candidate_ids = [d["candidate_id"] for d in c["claim_dispositions"]]
+    no_duplicates(candidate_ids, "closure dispositions")
+    fail(set(candidate_ids) == {x["id"] for x in p["claims"]}, f"{sid}: every candidate needs a disposition")
+    for d in c["claim_dispositions"]:
+        admitted = d["disposition"] in ("created", "merged", "updated")
+        fail((d["claim_id"] in claims) if admitted else d["claim_id"] is None, f"{sid}: invalid disposition target")
+    admitted_ids = {d["candidate_id"] for d in c["claim_dispositions"] if d["claim_id"] is not None}
+    reviewed_ids = [r["candidate_id"] for r in c["connection_review"]]
+    no_duplicates(reviewed_ids, "connection review")
+    fail(set(reviewed_ids) == admitted_ids, f"{sid}: every admitted candidate needs a bounded connection assessment")
+    for assessment in c["connection_review"]:
+        fail(set(assessment["considered_claim_ids"]) <= set(claims), "Connection assessment references unknown claims")
+        if assessment["outcome"] == "deferred":
+            fail(bool(c["follow_up_gaps"]), "Deferred connection work must be recorded for maintenance")
+    expected_counts = {f"{n}_claims": sum(d["disposition"] == n for d in c["claim_dispositions"]) for n in ("created", "merged", "rejected", "deferred")}
+    expected_counts["created_connectors"] = len(c["created"]["graph"])
+    if c["schema_version"] == "1.3":
+        releases = c.get("releases", [])
+        expected_counts.update(updated_claims=sum(d["disposition"] == "updated" for d in c["claim_dispositions"]),
+                               withdrawn_claims=sum(r["withdrawn"] for r in releases),
+                               released_claims=sum(not r["withdrawn"] for r in releases))
+        no_duplicates([r["claim_id"] for r in releases], f"{sid}.releases")
+        for release in releases:
+            claim = claims.get(release["claim_id"])
+            fail(claim is not None and (claim["state"] == "withdrawn" or not release["withdrawn"]),
+                 f"{sid}: a claim the closure withdraws is not withdrawn")
+            fail(release["replaced_by"] == claim.get("replaced_by"),
+                 f"{sid}: a release names a replacement its claim does not")
+            fail(release["replaced_by"] is None or release["reason"] not in ("missing", "not_admitted"),
+                 f"{sid}: a claim released as {release['reason'].replace('_', ' ')} has no replacement")
+            fail(set(release["dependents"]) <= set(claims), f"{sid}: a release names an unknown dependent claim")
+    no_duplicates([r["claim_id"] for r in c.get("worth_reassessments", [])], f"{sid}.worth_reassessments")
+    for item in c.get("worth_reassessments", []):
+        fail((item["submission_id"], item["edition"]) == (sid, edition_number(c)),
+             f"{sid}: a worth reassessment names another run or edition than its closure")
+        fail(not item["worth"]["at_least_1_8"], f"{sid}: a worth reassessment of {item['claim_id']} is not below 1.8")
+        listed = {study["id"] for study in item["worth"]["studies"]}
+        fail(all(set(pair["study_ids"]) <= listed for pair in item["worth"]["pairs"])
+             and all({s["study_id"], s["other_study_id"]} <= listed for s in item["sharing"]),
+             f"{sid}: a worth reassessment of {item['claim_id']} pairs studies it does not list")
+        fail(any(op["id"] == item["operation_id"] and op["kind"] == "reassessment" and item["claim_id"] in op["subject_ids"]
+                 for op in c.get("model_operations", [])),
+             f"{sid}: the worth reassessment of {item['claim_id']} names no reassessment of it in the closure")
+    fail(c["counts"] == expected_counts, f"{sid}: closure counts disagree with dispositions")
+    touched = []
+    for mode in ("created", "updated"):
+        for group, paths in c[mode].items():
+            for path in paths:
+                fail(safe_relative(path) and path in state and path.startswith(group + "/"), f"{sid}: invalid {mode} path {path}")
+            touched.extend(paths)
+    fail(set(touched) == set(c["touched_files"]), f"{sid}: closure touched-files mismatch")
+
+
+def edition_input(idx: dict[str, dict[str, dict]], submissions: dict[str, dict], run: str, number: int) -> dict | None:
+    """Edition `number` of the contribution `run` as sent: a kept edition of a schema 1.4 contribution, or the
+    contribution itself as its only edition; None when the run has not reached that edition."""
+    p = submissions.get(run)
+    if p is None or number > edition_number(p):
+        return None
+    if p["schema_version"] == "1.4":
+        return idx.get("edition", {}).get(f"{run}/{number}")
+    return p if number == 1 else None
+
+
 def check_replacements(claims: dict[str, dict]) -> None:
     """A withdrawn claim's `replaced_by` and the new claim's `replaces` name each other, and only a withdrawn claim is
     replaced."""
@@ -631,6 +654,8 @@ def check_editions(idx: dict[str, dict[str, dict]], submissions: dict[str, dict]
         for number in range(1, admitted + 1):
             record = kept.get(f"{run.replace('RUN-', 'BC-')}/{number}")
             fail(record is not None, f"{run}: the closure of edition {number} is missing")
+            fail(record["schema_version"] == "1.3" and record.get("edition") == number,
+                 f"{run}: the closure of edition {number} is not a closure schema 1.3 naming edition {number}")
             fail(record["submission_sha256"] == digest(editions[f"{run}/{number}"]),
                  f"{run}: the closure of edition {number} refers to different input")
         fail(not any(r["submission_id"] == run and r["edition"] > admitted for r in kept.values()),
