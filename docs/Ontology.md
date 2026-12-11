@@ -304,10 +304,10 @@ stays `0.10`. A number may carry a `span`: its `start` and `end` in the statemen
 counted in Unicode code points with the end excluded, and the `text` found there.
 The span's text is in the statement at that position and writes the decimal: the
 same sign, digits and decimal point, allowing thousands separators, a minus sign
-written as − and a leading +, or it writes the number with a power of
-ten (a mantissa, which may carry a sign, then ×, x or ·, then 10 with an exponent after ^ or in
-superscript, or the e form such as 5e9) whose value is exactly the decimal, so "5
-× 10^9" writes 5000000000.
+written as − and a leading +, or it writes the number with a power of ten (a
+mantissa, which may carry a sign, then ×, x or ·, then 10 with an exponent after
+^ or in superscript, or the e form such as 5e9) whose value is exactly the
+decimal, so "5 × 10^9" writes 5000000000.
 
 An envelope's numbers hold together: each low is at most its high and each
 minimum at most its maximum; a confidence level lies above 0 and at most 100; a
@@ -432,14 +432,17 @@ admission. Earlier editions and their closures never change.
 Each claim a 1.4 contribution creates or changes records that edition in
 `edition`. A later edition treats each claim the run sent before as follows:
 
-- **Sent again with the same statement and class**: the claim is updated in
-  place. This run's earlier evidence is replaced by the edition's; the envelope and
-  valid time are replaced when the run created the claim, or joined as at a merge
-  when another run did. What the claim held before is kept in its `history`.
-- **Sent with a changed statement or class**: the earlier claim is released and
-  the new statement is admitted as a new claim with a new ID. The new claim's
-  `replaces` names the earlier one, and the earlier one's `replaced_by` names the
-  new one when it is withdrawn. No statement changes in place.
+- **Sent again with the same statement, class and uncertainty**: the claim is
+  updated in place. This run's earlier evidence is replaced by the edition's; the
+  envelope and valid time are replaced when the run created the claim, in any
+  edition and under any local ID, or joined as at a merge when another run did,
+  which needs the same envelope and time scope. What the claim held before is
+  kept in its `history`.
+- **Sent with a changed statement, class or uncertainty, or with an envelope or
+  time scope that differs from another run's claim**: the earlier claim is
+  released and the candidate is admitted as a new claim with a new ID. The new
+  claim's `replaces` names the earlier one, and the earlier one's `replaced_by`
+  names the new one when it is withdrawn. No statement or grade changes in place.
 - **Missing, rejected or deferred**: the claim is released.
 
 A released claim left with no other run's evidence is withdrawn: its state becomes
@@ -454,6 +457,10 @@ in the canonical study record. When a later edition no longer sends a study, the
 run's earlier record stays, marked with that edition in `withdrawn_in`, and no
 longer counts toward worth. A claim the run sends again after dropping or changing
 it gets a new ID, so a withdrawn claim never comes back.
+
+Candidates that join one claim in an admission, from the same edition or across
+runs, must agree on its envelope and time scope; a candidate that differs from
+what the others gave the claim becomes a claim of its own.
 
 ## Worth (schema 1.4)
 
@@ -560,7 +567,8 @@ There is no new replacement-status field or automatic choice of a current propos
 A new contribution may identify a single passage using protocol 1.3's optional
 `report_passage_target` and `parent_run_id`. The parent must already be closed
 on the accepted base of the same world. The target's `submission_sha256` is the
-parent closure's digest of the normalized submission, distinct from any hash of
+closure's digest of the normalized submission of an admitted edition of the
+parent, kept when later editions follow, distinct from any hash of
 a downloaded file or report object. A producer-defined `report_id` identifies
 one frozen report supplied by or deterministically reconstructed from that
 immutable submission. `passage_id` identifies one passage in that report.
