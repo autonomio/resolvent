@@ -416,7 +416,7 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
     idx = indexes(state)
     claims, evidence, sources, graph = [idx.get(n, {}) for n in ("claims", "evidence", "sources", "graph")]
     submissions = idx.get("submission", {})
-    for p in [*submissions.values(), *(e for key, e in idx.get("edition", {}).items()
+    for p in [*submissions.values(), *(e for e in idx.get("edition", {}).values()
                                        if e["id"] in submissions and digest(e) != digest(submissions[e["id"]]))]:
         validate_submission(p, claims, sources)
         parent = p["parent_run_id"]
