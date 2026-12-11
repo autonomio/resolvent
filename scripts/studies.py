@@ -153,6 +153,10 @@ def check_canonical(claims: dict[str, dict], studies: dict[str, dict], evidence:
     """Every identifier resolves to one study record, and every canonical envelope's references resolve."""
     owner: dict[str, str] = {}
     for record in studies.values():
+        for kept in record['records']:
+            if 'withdrawn_in' in kept:
+                model.fail(kept['withdrawn_in'] > kept['edition'],
+                           f"{record['id']}: a record of edition {kept['edition']} is withdrawn in edition {kept['withdrawn_in']}")
         for key in [record['key'], *record['aliases']]:
             model.fail(key not in owner, f"{record['id']}: identifier {key} also resolves to {owner.get(key)}")
             owner[key] = record['id']

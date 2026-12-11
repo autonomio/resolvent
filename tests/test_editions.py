@@ -350,6 +350,22 @@ class EditionStateTests(unittest.TestCase):
                 with self.assertRaisesRegex(Invalid, message):
                     validate_state(broken, ROOT, True)
 
+    def test_a_closure_releases_a_claim_once_and_a_study_record_is_withdrawn_only_later(self):
+        s = admit({}, first())
+        admit(s, following(s[f'input-artefacts/{RUN}.json'], second))
+        repeated = copy.deepcopy(s)
+        closure = repeated[CLOSURE]
+        closure['releases'].append(copy.deepcopy(closure['releases'][0]))
+        closure['counts']['withdrawn_claims'] += 1
+        with self.assertRaisesRegex(Invalid, 'releases'):
+            validate_state(repeated, ROOT)
+        p = enveloped()
+        t = admit({}, p)
+        path = next(k for k in t if k.startswith('studies/'))
+        t[path]['records'][0].update(edition=3, withdrawn_in=3)
+        with self.assertRaisesRegex(Invalid, 'a record of edition 3 is withdrawn in edition 3'):
+            validate_state(t, ROOT)
+
     def test_a_closure_newer_than_its_contribution_is_refused_by_name(self):
         s = admit({}, first())
         s[CLOSURE] = {**s[CLOSURE], 'edition': 2}

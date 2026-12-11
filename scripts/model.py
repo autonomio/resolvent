@@ -495,6 +495,7 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
             expected_counts.update(updated_claims=sum(d["disposition"] == "updated" for d in c["claim_dispositions"]),
                                    withdrawn_claims=sum(r["withdrawn"] for r in releases),
                                    released_claims=sum(not r["withdrawn"] for r in releases))
+            no_duplicates([r["claim_id"] for r in releases], f"{sid}.releases")
             for release in releases:
                 claim = claims.get(release["claim_id"])
                 fail(claim is not None and (claim["state"] == "withdrawn" or not release["withdrawn"]),
