@@ -2257,7 +2257,8 @@
           "enum": [
             "dose",
             "duration",
-            "age"
+            "age",
+            "sample_size"
           ]
         },
         "subject": {
@@ -2308,6 +2309,9 @@
               "$ref": "#/$defs/unstated"
             }
           ]
+        },
+        "analysis_population": {
+          "$ref": "#/$defs/analysis_population"
         }
       },
       "required": [
@@ -2345,6 +2349,74 @@
               "value"
             ]
           }
+        }
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "sample_size"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "value"
+            ],
+            "properties": {
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "decimal": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      }
+                    }
+                  },
+                  {
+                    "$ref": "#/$defs/unstated"
+                  }
+                ]
+              }
+            }
+          },
+          "else": {
+            "not": {
+              "required": [
+                "analysis_population"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "analysis_population": {
+      "description": "The analysis population a count belongs to: intention to treat, per protocol, another the study names (its name as the study gives it), or unreported.",
+      "anyOf": [
+        {
+          "enum": [
+            "intention_to_treat",
+            "per_protocol"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "other": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "other"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "$ref": "#/$defs/unstated"
         }
       ]
     }

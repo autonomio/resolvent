@@ -216,7 +216,7 @@ Its parts are all optional:
 - `scope`: where the claim holds, twice over. `observed` is where the evidence was
   gathered; `asserted` is where the claim says it applies. Each has `population`,
   `interventions`, `comparators`, `setting`, `conditions` and `time`, as written,
-  and `quantities`: each dose, duration or age the scope states, typed.
+  and `quantities`: each dose, duration, age or sample size the scope states, typed.
 - `outcome`: what the assertion is about: `name`, `measurement`, `metric`, `unit`,
   `time_point` and `comparison`, as written. Units are never converted.
 - `assertion`: the `relation` (causal, associative, descriptive, comparative,
@@ -270,9 +270,14 @@ A scope quantity is a dose, duration or age the scope states, in `kind`. It has 
 its `subject`, such as the intervention a dose or duration belongs to, and a
 `statistic` when it summarises a group, such as a mean age. "aged 6–16 years" is
 an age from 6 to 16 years, "inulin 900 mg daily" a dose of 900 mg of inulin, and
-"mean age 43.5 years" an age whose value is 43.5 and statistic is mean. A number
-the statement writes in scientific notation, such as 5 × 10^9, is written out in
-full and carries no span.
+"mean age 43.5 years" an age whose value is 43.5 and statistic is mean. A
+`sample_size` is a whole count of people with what it counts as its `unit`: "76
+patients" is a sample size of 76 patients. It is a total, or one count per
+`analysis_population` (`intention_to_treat`, `per_protocol`, `{"other": "<name as
+the study gives it>"}`, or unstated), so "38 randomized per arm and 24 per-protocol
+completers" is two sample sizes. Only a sample size names an analysis population.
+A number the statement writes with a power of ten, such as 5 × 10^9, is written
+out in full, 5000000000, and its span is the words that write it.
 
 Statistical uncertainty is typed as the source reports it: a `confidence_interval`
 with its `level`, `low` and `high`; a `standard_deviation` or `standard_error` with

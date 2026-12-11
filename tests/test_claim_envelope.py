@@ -302,6 +302,24 @@ class EnvelopeShapeTests(unittest.TestCase):
                 self.assertTrue(errors(submission(envelope={'scope': {'observed': {'quantities': [quantity]}}})))
         self.assertTrue(errors(submission(envelope={'scope': {'observed': {'quantities': []}}})))
 
+    def test_a_sample_size_is_a_whole_count_in_total_or_per_analysis_population(self):
+        n = lambda d: {'decimal': d}
+        quantities = [{'kind': 'sample_size', 'value': n('76'), 'unit': 'patients'},
+                      {'kind': 'sample_size', 'value': n('38'), 'unit': 'patients', 'analysis_population': 'intention_to_treat'},
+                      {'kind': 'sample_size', 'value': n('24'), 'unit': 'patients', 'analysis_population': 'per_protocol'},
+                      {'kind': 'sample_size', 'value': n('20'), 'unit': 'patients', 'analysis_population': {'other': 'safety set'}},
+                      {'kind': 'sample_size', 'value': {'state': 'unreported'}, 'unit': 'children'}]
+        self.assertEqual(errors(submission(envelope={'scope': {'asserted': {'quantities': quantities}}})), [])
+        wrong = {'a fraction of a person': {'kind': 'sample_size', 'value': n('76.5'), 'unit': 'patients'},
+                 'a range': {'kind': 'sample_size', 'low': n('70'), 'high': n('80'), 'unit': 'patients'},
+                 'a population on a dose': {'kind': 'dose', 'value': n('900'), 'unit': 'mg',
+                                            'analysis_population': 'per_protocol'},
+                 'an unnamed population': {'kind': 'sample_size', 'value': n('24'), 'unit': 'patients',
+                                           'analysis_population': 'completers'}}
+        for name, quantity in wrong.items():
+            with self.subTest(name):
+                self.assertTrue(errors(submission(envelope={'scope': {'asserted': {'quantities': [quantity]}}})))
+
     def test_unknown_envelope_fields_are_rejected(self):
         self.assertTrue(errors(submission(envelope={'confidence': 'high'})))
         self.assertTrue(errors(submission(envelope={'outcome': {'units': 'mg'}})))
