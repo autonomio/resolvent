@@ -141,6 +141,20 @@ def two_studies(shared, token='1' * 32):
     return p
 
 
+class UnstatedOutcomeTests(unittest.TestCase):
+    def test_unlinked_studies_count_as_overlapping_when_the_outcome_is_unstated(self):
+        a, b = 'nct:NCT01234567', 'nct:NCT07654321'
+        records = {a: [{'id': a, 'sharing': []}], b: [{'id': b, 'sharing': []}]}
+        resolve = {a: a, b: b}
+        for outcome in ({}, {'name': 'HbA1c'}, {'name': 'HbA1c', 'time_point': {'state': 'unreported'}}):
+            with self.subTest(outcome=outcome):
+                found = worth([a, b], outcome, records, resolve)
+                self.assertEqual(found.approximate(), 1)
+                self.assertTrue(found.pairs[0]['unknown'])
+        stated = {'name': 'HbA1c', 'time_point': '12 weeks', 'measurement': 'laboratory assay'}
+        self.assertEqual(worth([a, b], stated, records, resolve).approximate(), 2)
+
+
 class LowUncertaintyTests(unittest.TestCase):
     def test_two_studies_sharing_a_tenth_or_less_can_be_low_without_independent_evidence(self):
         p = two_studies(10)

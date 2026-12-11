@@ -419,8 +419,9 @@ def worth(study_ids: list[str], outcome: Any, records: dict[str, list[dict]], re
             unsettled = len(by_population) > 1 and population is None
             listed = sorted(by_population[population] if population is not None else
                             {e for found in by_population.values() for e in found}, key=repr)
-            chosen = (0, None, None) if pair not in linked else (None, None, None)
-            highest = NONE if pair not in linked else UNKNOWN
+            independent = stated and pair not in linked
+            chosen = (0, None, None) if independent else (None, None, None)
+            highest = NONE if independent else UNKNOWN
             for index, entry in enumerate(listed):
                 found = _correlation(*entry)
                 if index == 0 or _higher(found, highest):
@@ -431,7 +432,7 @@ def worth(study_ids: list[str], outcome: Any, records: dict[str, list[dict]], re
             pairs.append({'study_ids': sorted(pair), 'linked': pair in linked, 'shared': chosen[0], 'size': chosen[1],
                           'other_size': chosen[2], 'correlation': highest, 'flagged': len(listed) > 1 or unsettled,
                           'analysis_population': json.loads(population) if population is not None else None,
-                          'unknown': pair in linked and highest == UNKNOWN and None in chosen})
+                          'unknown': not independent and highest == UNKNOWN and None in chosen})
     return Worth(len(ids), tuple(correlations), tuple(flagged), tuple(pairs))
 
 
