@@ -386,11 +386,13 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
             withdrawn = current_claims[target]['state'] == 'withdrawn'
             releases.append({'claim_id': target, 'reason': reason, 'withdrawn': withdrawn,
                              'replaced_by': current_claims[target].get('replaced_by'), 'dependents': dependents})
+            work = [] if withdrawn else ['maintenance reassesses its grade']
+            if dependents:
+                work.append('maintenance rechecks the claims using it as a premise: ' + ', '.join(dependents))
             closure['follow_up_gaps'] = [*closure['follow_up_gaps'], (
                 f"{target}: run {submission_id} edition {edition} " + ('withdrew it' if withdrawn else
-                'no longer supports it; it keeps other runs\' evidence') + f' ({reason.replace("_", " ")}); '
-                'maintenance rechecks it' + (' and the claims using it as a premise: ' + ', '.join(dependents)
-                                             if dependents else ''))]
+                'no longer supports it; it keeps other runs\' evidence') + f' ({reason.replace("_", " ")})'
+                + ''.join('; ' + item for item in work))]
         closure.update(schema_version='1.3', edition=edition)
         closure['counts'].update(updated_claims=sum(d['disposition'] == 'updated' for d in dispositions),
                                  withdrawn_claims=sum(r['withdrawn'] for r in releases),

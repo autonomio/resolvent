@@ -173,6 +173,13 @@ class EditionAdmissionTests(unittest.TestCase):
         kept, dependent = claim(s, RUN, 'c1')['id'], claim(s, 'RUN-' + '2' * 32, 'c1')['id']
         waiting = awaiting_recheck(s)
         self.assertEqual(set(waiting), {kept, dependent})
+        gaps = [g for g in s[CLOSURE]['follow_up_gaps'] if g.startswith(kept)]
+        self.assertEqual(len(gaps), 1)
+        self.assertIn('maintenance reassesses its grade', gaps[0])
+        withdrawn = [g for g in s[CLOSURE]['follow_up_gaps'] if 'withdrew it' in g]
+        self.assertTrue(withdrawn)
+        self.assertTrue(all('reassesses its grade' not in g for g in withdrawn))
+        self.assertTrue(any(f'using it as a premise: {dependent}' in g for g in withdrawn))
         self.assertIn('no longer supports', waiting[kept])
         self.assertIn('reassess its grade', waiting[kept])
         self.assertIn('uses as a premise', waiting[dependent])
