@@ -38,7 +38,8 @@
     "state": {
       "enum": [
         "active",
-        "retired"
+        "retired",
+        "withdrawn"
       ]
     },
     "valid_time": {
@@ -53,6 +54,73 @@
     },
     "envelope": {
       "$ref": "#/$defs/envelope"
+    },
+    "edition": {
+      "description": "The edition of a schema 1.4 contribution that last changed the claim.",
+      "type": "object",
+      "properties": {
+        "submission_id": {
+          "type": "string",
+          "pattern": "^RUN-[0-9a-f]{32}$"
+        },
+        "number": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "submission_id",
+        "number"
+      ],
+      "additionalProperties": false
+    },
+    "replaces": {
+      "description": "The claim this one replaces: a contribution's later edition changed its statement.",
+      "type": "string",
+      "pattern": "^C-[0-9a-f]{32}$"
+    },
+    "replaced_by": {
+      "description": "The claim that replaces this withdrawn one.",
+      "type": "string",
+      "pattern": "^C-[0-9a-f]{32}$"
+    },
+    "history": {
+      "description": "Earlier versions of the claim, oldest first: what it held before a later edition changed it.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "submission_id": {
+            "type": "string",
+            "pattern": "^RUN-[0-9a-f]{32}$"
+          },
+          "edition": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "evidence_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1
+          },
+          "envelope": {
+            "$ref": "#/$defs/envelope"
+          },
+          "valid_time": {
+            "$ref": "#/$defs/valid_time"
+          }
+        },
+        "required": [
+          "submission_id",
+          "edition",
+          "evidence_ids"
+        ],
+        "additionalProperties": false
+      }
     }
   },
   "required": [
@@ -1555,5 +1623,5 @@
       "additionalProperties": false
     }
   },
-  "$comment": "Schema 1.3: optional evidence-linked answers to declared questions. Schema 1.1: optional, evidence-linked claim valid time. Legacy records remain valid."
+  "$comment": "Schema 1.4: optional envelope, the edition that last changed the claim, its history, the claim it replaces or that replaces it, and the withdrawn state. Schema 1.3: optional evidence-linked answers to declared questions. Schema 1.1: optional, evidence-linked claim valid time. Legacy records remain valid."
 }
