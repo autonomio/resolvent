@@ -94,9 +94,28 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
             return None
         return canonical_envelope(candidate['envelope'], maps['studies'], maps['evidence'], maps['sources'], candidate['id'])
 
-    def joins(candidate: dict, target: dict) -> bool:
-        found = comparable(envelope_of(candidate))
-        return found is None or target.get('envelope') is None or comparable(target['envelope']) == found
+    joined: dict[str, tuple[dict | None, str]] = {}
+
+    def differs(candidate: dict, cid: str, owned: bool = False) -> str | None:
+        """Why the candidate cannot join the claim: its envelope or time scope differs from what this admission has
+        already given the claim, or, before that, from the claim itself unless this run created it; else None."""
+        envelope, scope = comparable(envelope_of(candidate)), temporal_scope(candidate.get('valid_time'))
+        if cid in joined:
+            other, other_scope = joined[cid]
+        elif owned:
+            return None
+        else:
+            other = comparable(current_claims[cid].get('envelope'))
+            other_scope = temporal_scope(current_claims[cid].get('valid_time'))
+        if envelope is not None and other is not None and envelope != other:
+            return 'envelope_differs'
+        return 'scope_differs' if scope != other_scope else None
+
+    def remember(candidate: dict, cid: str) -> None:
+        envelope = comparable(envelope_of(candidate))
+        found = joined.get(cid)
+        joined[cid] = (envelope if found is None or found[0] is None else found[0],
+                       found[1] if found else temporal_scope(candidate.get('valid_time')))
 
     def mapped_temporal(candidate: dict) -> dict:
         value = copy.deepcopy(candidate['valid_time'])
@@ -147,8 +166,10 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
         current_claims[cid]['evidence_ids'] = list(base[cid])
         without_run(current_claims[cid])
 
-    def minted(local: str) -> set[str]:
-        return {canonical_id(submission_id, 'claims', name) for name in [local, *(f'{local}@{n}' for n in range(2, edition))]}
+    kept_closures = idx.get('edition_closure', {})
+    created_here = {d['claim_id'] for number in range(1, edition)
+                    for d in kept_closures.get(f"{submission_id.replace('RUN-', 'BC-')}/{number}", {}).get('claim_dispositions', [])
+                    if d['disposition'] == 'created'}
 
     for c in p['claims']:
         d = decisions['claims'][c['id']]
@@ -159,9 +180,10 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
         if c['id'] in earlier:
             target, sent = earlier[c['id']], sent_before.get(c['id'])
             same = sent is not None and normalized(sent['statement']) == normalized(c['statement'])
-            owned = target in minted(c['id'])
-            fits = same and sent['class'] == c['class'] and (owned or joins(c, current_claims[target]))
-            if action in ('accept', 'merge') and fits:
+            owned = target in created_here
+            changed = ('statement_changed' if not same else 'class_changed' if sent['class'] != c['class'] else
+                       'uncertainty_changed' if sent['uncertainty'] != c['uncertainty'] else differs(c, target, owned))
+            if action in ('accept', 'merge') and changed is None:
                 fail(action == 'accept' or d.get('target') == target,
                      f"{c['id']}: a later edition updates its own claim; merge it into no other")
                 kept.add(target)
@@ -170,26 +192,27 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
                     current_claims[target].pop('valid_time', None)
                     if 'valid_time' in c:
                         current_claims[target]['valid_time'] = mapped_temporal(c)
+                remember(c, target)
                 maps['claims'][c['id']] = target
                 dispositions.append({'candidate_id': c['id'], 'disposition': 'updated', 'claim_id': target,
                                      'reason': d['reason']})
                 continue
-            released.setdefault(target, 'not_admitted' if action in ('reject', 'defer') else
-                                'statement_changed' if not same else
-                                'class_changed' if sent['class'] != c['class'] else 'envelope_differs')
+            released.setdefault(target, 'not_admitted' if action in ('reject', 'defer') else changed)
         if action == 'merge':
             cid = d.get('target')
             fail(cid in current_claims and current_claims[cid]['state'] == 'active', 'Merge target must be an active canonical claim')
             fail(c['class'] == current_claims[cid]['class'] and c['uncertainty'] == current_claims[cid]['uncertainty'] and
                  temporal_scope(c.get('valid_time')) == temporal_scope(current_claims[cid].get('valid_time')),
                  'Class, uncertainty or temporal scope differs; preserve a separate claim and compare it')
-            fail(joins(c, current_claims[cid]), f"{c['id']}: its envelope differs from the merge target's; preserve a separate claim")
+            reason = differs(c, cid)
+            fail(reason is None, f"{c['id']}: its {'envelope' if reason == 'envelope_differs' else 'time scope'} differs "
+                                 "from the merge target's; preserve a separate claim")
             disposition = 'merged'
         elif action == 'accept':
             match = exact.get((normalized(c['statement']), c['class']), [])
             match = [target for target in match if current_claims[target]['uncertainty'] == c['uncertainty'] and
                      temporal_scope(current_claims[target].get('valid_time')) == temporal_scope(c.get('valid_time')) and
-                     joins(c, current_claims[target])]
+                     differs(c, target) is None]
             fail(len(match) <= 1, f"Ambiguous existing duplicates for {c['id']}; choose merge target explicitly")
             cid = match[0] if match else new_claim_id(c['id'])
             disposition = 'merged' if match else 'created'
@@ -202,6 +225,8 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
                     current_claims[cid]['valid_time'] = mapped_temporal(c)
         else:
             disposition = 'rejected' if action == 'reject' else 'deferred'
+        if cid is not None:
+            remember(c, cid)
         maps['claims'][c['id']] = cid
         dispositions.append({'candidate_id': c['id'], 'disposition': disposition, 'claim_id': cid, 'reason': d['reason']})
     for local, target in earlier.items():
@@ -251,6 +276,8 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
             rec['valid_time'] = merge_temporal(rec.get('valid_time'), mapped_temporal(candidate))
         if 'envelope' in candidate:
             found = envelope_of(candidate)
+            fail('envelope' not in rec or comparable(rec['envelope']) == comparable(found),
+                 f"{candidate['id']}: its envelope differs from the one {cid} already holds; preserve a separate claim")
             rec['envelope'] = joined_envelope(rec['envelope'], found) if 'envelope' in rec else found
         if is_1_4:
             rec['edition'] = {'submission_id': submission_id, 'number': edition}
@@ -262,7 +289,7 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
             set_record(f'evidence/{eid}.yaml', e)
     replacement = {earlier[d['candidate_id']]: d['claim_id'] for d in dispositions
                    if d['candidate_id'] in earlier and d['disposition'] == 'created'
-                   and released.get(earlier[d['candidate_id']]) in ('statement_changed', 'class_changed', 'envelope_differs')}
+                   and released.get(earlier[d['candidate_id']]) not in (None, 'missing', 'not_admitted')}
     for target, reason in released.items():
         rec = current_claims[target]
         rec['edition'] = {'submission_id': submission_id, 'number': edition}

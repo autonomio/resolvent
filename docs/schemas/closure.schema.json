@@ -434,7 +434,9 @@
               "missing",
               "statement_changed",
               "class_changed",
+              "uncertainty_changed",
               "envelope_differs",
+              "scope_differs",
               "not_admitted"
             ]
           },

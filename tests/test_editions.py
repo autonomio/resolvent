@@ -10,6 +10,7 @@ from test_claim_envelope import submission
 from test_envelope_admission import enveloped, records
 from test_worth import two_studies
 from test_model import PROTOCOL_1_4 as ROOT, contribution, decisions, state_for, write_state
+from test_temporal import valid
 
 from scripts.gap_finder import awaiting_recheck
 from scripts.studies import canonical_worth
@@ -256,6 +257,91 @@ class EditionAdmissionTests(unittest.TestCase):
         joined = claim(s, 'RUN-' + '1' * 32, 'c1')
         self.assertEqual(joined['envelope']['provenance']['evidence_ids'], joined['evidence_ids'])
         self.assertNotIn(canonical_id(other['id'], 'evidence', 'e1'), joined['evidence_ids'])
+
+    def test_two_candidates_on_one_claim_never_merge_differing_envelopes(self):
+        def twins():
+            p = enveloped()
+            p['claims'].append({**copy.deepcopy(p['claims'][0]), 'id': 'c2'})
+            return p
+
+        def metrics(state):
+            return sorted(c['envelope']['outcome']['metric'] for c in records(state, 'claims') if c['state'] == 'active')
+
+        for local in ('c1', 'c2'):
+            with self.subTest(changed=local):
+                p = twins()
+                s = admit({}, p)
+                self.assertEqual(len(records(s, 'claims')), 1)
+                index = int(local[1]) - 1
+                admit(s, following(p, lambda q: q['claims'][index]['envelope']['outcome'].update(metric='mean change')))
+                validate_state(s, ROOT, True)
+                self.assertEqual(metrics(s), ['mean change', 'mean difference'])
+                self.assertNotIn('releases', s[CLOSURE])
+
+        other = enveloped(token='2' * 32)
+        del other['claims'][0]['envelope']
+        s = admit({}, other)
+        p = twins()
+        p['claims'][1]['envelope']['outcome']['metric'] = 'mean change'
+        admit(s, p)
+        validate_state(s, ROOT, True)
+        self.assertEqual(metrics(s), ['mean change', 'mean difference'])
+
+    def test_a_later_edition_releases_a_claim_whose_grade_or_time_scope_it_changes(self):
+        s = admit({}, first())
+        before = claim(s, RUN, 'c1')['id']
+        admit(s, following(s[f'input-artefacts/{RUN}.json'], lambda q: q['claims'][0].update(uncertainty='medium')))
+        validate_state(s, ROOT, True)
+        [release] = s[CLOSURE]['releases']
+        self.assertEqual((release['claim_id'], release['reason'], release['withdrawn']), (before, 'uncertainty_changed', True))
+        self.assertEqual(s[f'claims/{release["replaced_by"]}.yaml']['uncertainty'], 'medium')
+
+        s = admit({}, enveloped())
+        other = enveloped(token='2' * 32)
+        admit(s, other)
+        joined = claim(s, RUN, 'c1')['id']
+        timed = following(other, lambda q: q['claims'][0].update(valid_time=valid()))
+        admit(s, timed)
+        validate_state(s, ROOT, True)
+        [release] = s['briefs/closed/BC-' + '2' * 32 + '.yaml']['releases']
+        self.assertEqual((release['claim_id'], release['reason'], release['withdrawn']), (joined, 'scope_differs', False))
+        self.assertNotIn('valid_time', s[f'claims/{joined}.yaml'])
+
+    def test_a_claim_stays_the_runs_own_after_the_run_renames_its_candidate(self):
+        p = enveloped()
+        s = admit({}, p)
+        original = claim(s, RUN, 'c1')['id']
+
+        def renamed(q):
+            q['claims'][0]['id'] = 'c2'
+        ed2 = following(p, renamed)
+        admit(s, ed2)
+        ed3 = following(ed2, lambda q: q['claims'][0]['envelope']['outcome'].update(metric='mean change'))
+        admit(s, ed3)
+        validate_state(s, ROOT, True)
+        self.assertNotIn('releases', s[CLOSURE])
+        [only] = [c for c in records(s, 'claims')]
+        self.assertEqual((only['id'], only['state'], only['envelope']['outcome']['metric']), (original, 'active', 'mean change'))
+
+    def test_a_correction_to_an_earlier_edition_survives_later_editions(self):
+        s = admit({}, first())
+        parent = s[f'input-artefacts/{RUN}.json']
+        correction = contribution('source_material', '3' * 32)
+        correction.update(schema_version='1.3', parent_run_id=RUN, sources=[], evidence=[], claims=[],
+                          report_passage_target={'submission_sha256': digest(parent), 'report_id': 'report',
+                                                 'passage_id': 'limitation-0'})
+        correction['handoff']['no_claims_reason'] = 'The correction supplies no replacement claim.'
+        admit(s, correction)
+        validate_state(s, ROOT, True)
+        sent(s, following(parent, second))
+        validate_state(s, ROOT)
+        admit(s, s[f'input-artefacts/{RUN}.json'])
+        validate_state(s, ROOT, True)
+        stray = copy.deepcopy(correction)
+        stray['id'] = 'RUN-' + '4' * 32
+        stray['report_passage_target']['submission_sha256'] = '0' * 64
+        with self.assertRaisesRegex(Invalid, 'differs from every admitted edition of the parent'):
+            validate_state(sent(copy.deepcopy(s), stray), ROOT)
 
     def test_a_study_a_later_edition_stops_sending_no_longer_counts(self):
         p = enveloped()

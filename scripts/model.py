@@ -541,11 +541,12 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
             closed.add(sid)
     for p in submissions.values():
         if "report_passage_target" in p:
-            parent = p["parent_run_id"]
-            fail(parent in closed, f"{p['id']}: report passage target requires a closed parent submission")
-            parent_closure = closures[parent.replace("RUN-", "BC-")]
-            fail(p["report_passage_target"]["submission_sha256"] == parent_closure["submission_sha256"],
-                 f"{p['id']}: report passage target digest differs from the parent closure")
+            parent = p["parent_run_id"].replace("RUN-", "BC-")
+            fail(parent in closures, f"{p['id']}: report passage target requires a closed parent submission")
+            admitted = {closures[parent]["submission_sha256"]} | {
+                r["submission_sha256"] for r in idx.get("edition_closure", {}).values() if r["id"] == parent}
+            fail(p["report_passage_target"]["submission_sha256"] in admitted,
+                 f"{p['id']}: report passage target digest differs from every admitted edition of the parent")
     if require_closure:
         fail(set(submissions) <= closed, "Awaiting admission agent: contributions need a materialized closure before merge: " + ", ".join(sorted(set(submissions)-closed)))
     for m in idx.get("maintenance", {}).values():
