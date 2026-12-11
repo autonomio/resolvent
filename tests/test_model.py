@@ -38,7 +38,10 @@ def contribution(method='research',token='1'*32):
 def decisions(p,action='accept'):
  return {'claims':{c['id']:{'action':action,'reason':'Synthetic software-test decision.'} for c in p['claims']},
          'connection_review':({c['id']:{'considered_claim_ids':[],'outcome':'no_justified_connection','reason':'Synthetic isolated fixture.'} for c in p['claims']} if action in ('accept','merge') else {}),'follow_up_gaps':[]}
-def state_for(p):return {f"input-artefacts/{p['id']}.json":p}
+def state_for(p):
+ s={f"input-artefacts/{p['id']}.json":p}
+ if p.get('schema_version')=='1.4':s[model.edition_path('edition',p['id'],model.edition_number(p))]=p
+ return s
 def admitted(p=None):
  p=p or contribution();s=state_for(p);s.update(plan_admission(s,p['id'],decisions(p),ROOT));return s
 def write_state(root,state):

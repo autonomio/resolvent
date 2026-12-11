@@ -176,9 +176,17 @@ def load_state(root: Path, unchanged: dict[str, dict] | None = None) -> dict[str
     return state
 
 
+EDITION_FAMILIES = {"edition": ("submission", "input-artefacts/editions/{}/{}.json"),
+                    "edition_closure": ("closure", "briefs/closed/editions/{}/{}.yaml")}
+
+
 def family(path: str) -> str:
+    if path.startswith("input-artefacts/editions/"):
+        return "edition"
     if path.startswith("input-artefacts/"):
         return "submission"
+    if path.startswith("briefs/closed/editions/"):
+        return "edition_closure"
     if path.startswith("briefs/closed/"):
         return "closure"
     if path.startswith("briefs/open/done/"):
@@ -191,11 +199,26 @@ def family(path: str) -> str:
     raise Invalid(f"Unexpected data path: {path}")
 
 
+def edition_number(record: dict) -> int:
+    """The edition a contribution or its closure is: the contribution's `edition.number`, or the closure's `edition`;
+    1 when absent."""
+    found = record.get("edition", 1)
+    return found.get("number", 1) if isinstance(found, dict) else found
+
+
+def edition_path(kind: str, record_id: str, number: int) -> str:
+    """Where an edition of a contribution, or that edition's closure, is kept."""
+    return EDITION_FAMILIES[kind][1].format(record_id, number)
+
+
 def indexes(state: dict[str, dict]) -> dict[str, dict[str, dict]]:
+    """Every record by family and ID; editions and their closures by ID and edition number, as `ID/N`."""
     result: dict[str, dict[str, dict]] = {}
     for path, record in state.items():
         kind = family(path)
         key = record.get("id", "")
+        if kind in EDITION_FAMILIES:
+            key = f"{key}/{edition_number(record)}"
         by_kind = result.setdefault(kind, {})
         if key in by_kind:
             raise Invalid(f"Duplicate {kind} ID: {key}")
@@ -354,14 +377,19 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
         if kind in ("brief", "result"):
             fail(set(record) == {"id", "submission_id", kind}, f"Invalid {kind} archive: {path}")
         else:
-            if kind not in schemas:
-                schema = read_data(policy_root / "docs/schemas" / f"{kind}.schema.json")
+            named = EDITION_FAMILIES.get(kind, (kind,))[0]
+            if named not in schemas:
+                schema = read_data(policy_root / "docs/schemas" / f"{named}.schema.json")
                 Draft202012Validator.check_schema(schema)
-                schemas[kind] = Draft202012Validator(schema, format_checker=FormatChecker())
-            errors = sorted(schemas[kind].iter_errors(record), key=lambda e: str(list(e.path)))
+                schemas[named] = Draft202012Validator(schema, format_checker=FormatChecker())
+            errors = sorted(schemas[named].iter_errors(record), key=lambda e: str(list(e.path)))
             if errors:
                 err = errors[0]
                 raise Invalid(f"{path} {list(err.path)}: {err.message}")
+        if kind in EDITION_FAMILIES:
+            expected = edition_path(kind, record["id"], edition_number(record))
+            fail(path == expected, f"Unexpected record location: {path}; expected {expected}")
+            continue
         fail(record.get("id") == Path(path).stem, f"ID does not match filename: {path}")
         # Exactly one record per file, at a fixed location.
         expected = {
@@ -395,8 +423,9 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
         for eid in c["evidence_ids"]:
             fail(c["id"] in evidence[eid]["claim_ids"], f"Missing evidence backlink {eid} -> {c['id']}")
             premise_edges.extend((c["id"], premise) for premise in evidence[eid]["premise_claim_ids"])
-        check_low(c, canonical_studies, owners(idx.get("studies", {})), any(evidence[e]["independent"] for e in c["evidence_ids"]),
-                  "low uncertainty lacks independent evidence")
+        if c["state"] != "withdrawn":
+            check_low(c, canonical_studies, owners(idx.get("studies", {})),
+                      any(evidence[e]["independent"] for e in c["evidence_ids"]), "low uncertainty lacks independent evidence")
     for e in evidence.values():
         fail(set(e["source_ids"]) <= set(sources), f"{e['id']}: unresolved source")
         fail(set(e["premise_claim_ids"]) <= set(claims), f"{e['id']}: unresolved derivation premise")
@@ -416,6 +445,7 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
         check_space(q)
         fail(set(q["claim_ids"]) <= set(claims), f"{q['id']}: unresolved question claim")
     closures = idx.get("closure", {})
+    check_editions(idx, submissions, closures)
     closed = set()
     for c in closures.values():
         sid = c["submission_id"]
@@ -423,12 +453,17 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
         p = submissions[sid]
         fail(c["id"] == sid.replace("RUN-", "BC-"), "Closure ID must match run")
         fail(c["input_method"] == p["input_method"], "Closure route differs from submission")
+        awaiting = (p["schema_version"] == "1.4" and edition_number(c) == edition_number(p) - 1
+                    and p["edition"]["replaces_sha256"] == c["submission_sha256"])
+        if awaiting:
+            p = idx.get("edition", {}).get(f"{sid}/{edition_number(c)}")
+            fail(p is not None, f"{sid}: edition {edition_number(c)} is missing from input-artefacts/editions/{sid}/")
         fail(c["submission_sha256"] == digest(p), f"{sid}: contribution changed after admission; closure is stale")
         candidate_ids = [d["candidate_id"] for d in c["claim_dispositions"]]
         no_duplicates(candidate_ids, "closure dispositions")
         fail(set(candidate_ids) == {x["id"] for x in p["claims"]}, f"{sid}: every candidate needs a disposition")
         for d in c["claim_dispositions"]:
-            admitted = d["disposition"] in ("created", "merged")
+            admitted = d["disposition"] in ("created", "merged", "updated")
             fail((d["claim_id"] in claims) if admitted else d["claim_id"] is None, f"{sid}: invalid disposition target")
         admitted_ids = {d["candidate_id"] for d in c["claim_dispositions"] if d["claim_id"] is not None}
         reviewed_ids = [r["candidate_id"] for r in c["connection_review"]]
@@ -440,6 +475,15 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
                 fail(bool(c["follow_up_gaps"]), "Deferred connection work must be recorded for maintenance")
         expected_counts = {f"{n}_claims": sum(d["disposition"] == n for d in c["claim_dispositions"]) for n in ("created", "merged", "rejected", "deferred")}
         expected_counts["created_connectors"] = len(c["created"]["graph"])
+        if c["schema_version"] == "1.3":
+            releases = c.get("releases", [])
+            expected_counts.update(updated_claims=sum(d["disposition"] == "updated" for d in c["claim_dispositions"]),
+                                   withdrawn_claims=sum(r["withdrawn"] for r in releases),
+                                   released_claims=sum(not r["withdrawn"] for r in releases))
+            for release in releases:
+                claim = claims.get(release["claim_id"])
+                fail(claim is not None and (claim["state"] == "withdrawn" or not release["withdrawn"]),
+                     f"{sid}: a claim the closure withdraws is not withdrawn")
         fail(c["counts"] == expected_counts, f"{sid}: closure counts disagree with dispositions")
         touched = []
         for mode in ("created", "updated"):
@@ -454,7 +498,8 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
                 archive = idx.get(kind, {}).get(bid)
                 fail(archive is not None and archive["submission_id"] == sid and archive[kind] == payload,
                      f"{sid}: missing or inconsistent {kind} artifact")
-        closed.add(sid)
+        if not awaiting:
+            closed.add(sid)
     for p in submissions.values():
         if "report_passage_target" in p:
             parent = p["parent_run_id"]
@@ -493,7 +538,7 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
     from scripts.model_operations import validate_operations
     validate_operations(state, policy_root)
     historical_coverage = set()
-    for record in idx.get("closure", {}).values():
+    for record in [*idx.get("closure", {}).values(), *idx.get("edition_closure", {}).values()]:
         historical_coverage.update(record["touched_files"])
     for record in idx.get("maintenance", {}).values():
         if record["status"] == "completed":
@@ -501,6 +546,40 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
     canonical_paths = {p for p in state if family(p) in (*CANONICAL_ROOTS, "brief", "result")}
     fail(canonical_paths <= historical_coverage, "Canonical records lack an admission/maintenance provenance record: " + ", ".join(sorted(canonical_paths-historical_coverage)))
     return {name: len(records) for name, records in idx.items()}
+
+
+def check_editions(idx: dict[str, dict[str, dict]], submissions: dict[str, dict], closures: dict[str, dict]) -> None:
+    """A schema 1.4 contribution keeps every edition, the first included, under input-artefacts/editions/RUN-x/, each
+    replacing the one before by its digest, the last equal to the contribution; each admitted edition keeps its own
+    closure under briefs/closed/editions/BC-x/, the last equal to the contribution's closure."""
+    editions, kept = idx.get("edition", {}), idx.get("edition_closure", {})
+    runs = {key.rsplit("/", 1)[0] for key in editions} | {kept[key]["submission_id"] for key in kept}
+    for run in runs | {sid for sid, p in submissions.items() if p["schema_version"] == "1.4"}:
+        fail(run in submissions, f"{run}: editions without the contribution")
+        p = submissions[run]
+        fail(p["schema_version"] == "1.4", f"{run}: only a schema 1.4 contribution keeps editions")
+        latest = edition_number(p)
+        for number in range(1, latest + 1):
+            edition = editions.get(f"{run}/{number}")
+            fail(edition is not None, f"{run}: edition {number} is missing from input-artefacts/editions/{run}/")
+            replaced = edition.get("edition", {}).get("replaces_sha256")
+            fail(replaced == (None if number == 1 else digest(editions[f'{run}/{number - 1}'])),
+                 f"{run}: edition {number} does not replace edition {number - 1} by its digest")
+        fail(digest(editions[f"{run}/{latest}"]) == digest(p), f"{run}: the contribution differs from its edition {latest}")
+        fail(not any(key.rsplit("/", 1)[0] == run and int(key.rsplit("/", 1)[1]) > latest for key in editions),
+             f"{run}: an edition is newer than the contribution")
+        closure = closures.get(run.replace("RUN-", "BC-"))
+        admitted = edition_number(closure) if closure else 0
+        for number in range(1, admitted + 1):
+            record = kept.get(f"{run.replace('RUN-', 'BC-')}/{number}")
+            fail(record is not None, f"{run}: the closure of edition {number} is missing")
+            fail(record["submission_sha256"] == digest(editions[f"{run}/{number}"]),
+                 f"{run}: the closure of edition {number} refers to different input")
+        fail(not any(r["submission_id"] == run and r["edition"] > admitted for r in kept.values()),
+             f"{run}: an edition closure is newer than the contribution's closure")
+        if closure:
+            fail(kept[f"{run.replace('RUN-', 'BC-')}/{admitted}"] == closure,
+                 f"{run}: the contribution's closure differs from the closure of edition {admitted}")
 
 
 def tracked_files(root: Path) -> dict[str, bytes]:
