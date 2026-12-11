@@ -49,7 +49,7 @@ def numbers(node: Any) -> list[dict]:
 
 
 SUPERSCRIPT = str.maketrans('\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079\u207a\u207b', '0123456789+-')
-POWER = re.compile('([0-9]+(?:\\.[0-9]+)?)(?:\\s*[x\u00d7\u00b7*]\\s*10\\s*(?:\\^\\s*([+\\-\u2212]?[0-9]+)'
+POWER = re.compile('([+\\-\u2212]?[0-9]+(?:\\.[0-9]+)?)(?:\\s*[x\u00d7\u00b7]\\s*10\\s*(?:\\^\\s*([+\\-\u2212]?[0-9]+)'
                    '|([\u207a\u207b]?[\u2070\u00b9\u00b2\u00b3\u2074-\u2079]+))|[eE]([+\\-\u2212]?[0-9]+))')
 
 
@@ -59,7 +59,7 @@ def power_value(text: str) -> Fraction | None:
     if found is None:
         return None
     exponent = found.group(2) or (found.group(3) or '').translate(SUPERSCRIPT) or found.group(4)
-    return Fraction(found.group(1)) * Fraction(10) ** int(exponent.replace('\u2212', '-'))
+    return Fraction(found.group(1).replace('\u2212', '-')) * Fraction(10) ** int(exponent.replace('\u2212', '-'))
 
 
 SEPARATOR = re.compile('(?<=[0-9])[,\u2009\u202f\u00a0 ](?=[0-9]{3})')
@@ -76,8 +76,8 @@ def states(text: str, decimal: str) -> bool:
 
 
 def check_spans(claim: dict) -> None:
-    """A span's text is in the statement at its position, counted in code points, and writes the decimal: the same
-    sign, digits and point, or a power of ten exactly equal to it."""
+    """A span's text is in the statement at its position, counted in code points, and writes the decimal, as `states`
+    decides."""
     statement = claim['statement']
     for number in numbers(claim['envelope']):
         span = number.get('span')

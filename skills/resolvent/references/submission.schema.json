@@ -796,7 +796,7 @@
         "text"
       ],
       "additionalProperties": false,
-      "description": "The span of the statement that writes a number: its start and end, counted in code points, and its text. The text's digits are the decimal's digits, or it writes the number with a power of ten (a mantissa, then ×, x or ·, then 10 with an exponent after ^ or in superscript, or the e form such as 5e9) whose value is exactly the decimal."
+      "description": "The span of the statement that writes a number: its start and end, counted in code points, and its text. The text's digits are the decimal's digits, or it writes the number with a power of ten (a mantissa, which may carry a sign, then ×, x or ·, then 10 with an exponent after ^ or in superscript, or the e form such as 5e9) whose value is exactly the decimal."
     },
     "number": {
       "type": "object",

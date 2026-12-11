@@ -138,7 +138,7 @@ class EnvelopeAdmissionTests(unittest.TestCase):
 
     def test_a_span_may_write_its_number_with_a_power_of_ten(self):
         for written, decimal in (('5 × 10^9', '5000000000'), ('5×10⁹', '5000000000'), ('2.5e3', '2500'),
-                                 ('1.5 × 10^-3', '0.0015')):
+                                 ('1.5 × 10^-3', '0.0015'), ('\u22125 × 10^9', '-5000000000'), ('+2e2', '200')):
             with self.subTest(written=written):
                 p = enveloped()
                 statement = f'The dose was {written} CFU.'
@@ -146,7 +146,7 @@ class EnvelopeAdmissionTests(unittest.TestCase):
                 p['claims'][0]['envelope']['assertion']['value']['number'] = {
                     'decimal': decimal, 'span': {'start': 13, 'end': 13 + len(written), 'text': written}}
                 validate_state(state_for(p), ROOT)
-        for written, decimal in (('5 × 10^9', '500000000'), ('5 × 10^9', '59')):
+        for written, decimal in (('5 × 10^9', '500000000'), ('5 × 10^9', '59'), ('5 * 10^9', '5000000000')):
             with self.subTest(written=written, decimal=decimal), self.assertRaisesRegex(Invalid, 'does not write'):
                 p = enveloped()
                 p['claims'][0]['statement'] = f'The dose was {written} CFU.'
