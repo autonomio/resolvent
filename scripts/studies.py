@@ -62,17 +62,22 @@ def power_value(text: str) -> Fraction | None:
     return Fraction(found.group(1)) * Fraction(10) ** int(exponent.replace('\u2212', '-'))
 
 
+SEPARATOR = re.compile('(?<=[0-9])[,\u2009\u202f\u00a0 ](?=[0-9]{3})')
+
+
 def states(text: str, decimal: str) -> bool:
-    """Whether a span's text writes the decimal: the same digits, or a power of ten exactly equal to it."""
+    """Whether a span's text writes the decimal: the same sign, digits and point, allowing thousands separators, a
+    minus sign written as U+2212 and a leading plus, or a power of ten exactly equal to it."""
     powered = power_value(text)
     if powered is not None:
         return powered == Fraction(decimal)
-    return [c for c in text if c.isdigit()] == [c for c in decimal if c.isdigit()]
+    written = SEPARATOR.sub('', text.replace('\u2212', '-'))
+    return (written[1:] if written.startswith('+') else written) == decimal
 
 
 def check_spans(claim: dict) -> None:
-    """A span's text is in the statement at its position, counted in code points, and writes the decimal: its digits
-    are the decimal's, or it is a power of ten exactly equal to it."""
+    """A span's text is in the statement at its position, counted in code points, and writes the decimal: the same
+    sign, digits and point, or a power of ten exactly equal to it."""
     statement = claim['statement']
     for number in numbers(claim['envelope']):
         span = number.get('span')

@@ -302,8 +302,9 @@ none of the three is derived from another.
 Every number is exact decimal text in `decimal`, as answer ranges are, so `0.10`
 stays `0.10`. A number may carry a `span`: its `start` and `end` in the statement,
 counted in Unicode code points with the end excluded, and the `text` found there.
-The span's text is in the statement at that position and writes the decimal: its
-digits are the decimal's digits in order, or it writes the number with a power of
+The span's text is in the statement at that position and writes the decimal: the
+same sign, digits and decimal point, allowing thousands separators, a minus sign
+written as − and a leading +, or it writes the number with a power of
 ten (a mantissa, then ×, x or ·, then 10 with an exponent after ^ or in
 superscript, or the e form such as 5e9) whose value is exactly the decimal, so "5
 × 10^9" writes 5000000000.

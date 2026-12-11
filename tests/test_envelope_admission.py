@@ -99,6 +99,22 @@ class EnvelopeAdmissionTests(unittest.TestCase):
         with self.assertRaisesRegex(Invalid, 'group 1 has 21 events of 20'):
             validate_state(state_for(compared('21')), ROOT)
 
+    def test_a_span_writes_the_decimals_sign_and_point(self):
+        for written, decimal, valid in (('-0.50', '-0.50', True), ('\u22120.50', '-0.50', True), ('1,000', '1000', True),
+                                        ('+3', '3', True), ('-0.50', '0.50', False), ('0.50', '-0.50', False),
+                                        ('15', '1.5', False), ('0.5', '0.50', False)):
+            with self.subTest(written=written, decimal=decimal):
+                p = enveloped()
+                statement = f'The change was {written} units.'
+                p['claims'][0]['statement'] = statement
+                p['claims'][0]['envelope']['assertion']['value']['number'] = {
+                    'decimal': decimal, 'span': {'start': 15, 'end': 15 + len(written), 'text': written}}
+                if valid:
+                    validate_state(state_for(p), ROOT)
+                else:
+                    with self.assertRaisesRegex(Invalid, 'does not write'):
+                        validate_state(state_for(p), ROOT)
+
     def test_a_span_counts_code_points(self):
         p = enveloped()
         statement = 'Δ HbA1c 😀 fell by 0.5.'
