@@ -179,14 +179,18 @@ def canonical_record(record_id: str, study: dict, submission_id: str, edition: i
 
 def joined_record(record: dict, study: dict, submission_id: str, edition: int) -> dict:
     """The canonical record with one more run's record of the same study: the key is reassigned in registry order over
-    every record, the other identifiers stay aliases, and the match is logged with the identifiers it rested on."""
-    known = {record['key'], *record['aliases']}
+    every record, the other identifiers stay aliases, and the match is logged with the identifiers it rested on. A
+    later edition of a run replaces that run's earlier record; it is logged as a match only when another run's record
+    is there to match."""
     result = copy.deepcopy(record)
-    result['records'].append({'submission_id': submission_id, 'edition': edition, 'study': copy.deepcopy(study)})
+    others = [r for r in result['records'] if r['submission_id'] != submission_id]
+    known = set(registry_order([r['study'] for r in others])) if others else set()
+    result['records'] = [*others, {'submission_id': submission_id, 'edition': edition, 'study': copy.deepcopy(study)}]
     ordered = registry_order([r['study'] for r in result['records']])
     result['key'], result['aliases'] = ordered[0], ordered[1:]
-    result['matches'].append({'submission_id': submission_id, 'edition': edition, 'study_key': study['id'],
-                              'basis': [k for k in identifier_keys(study) if k in known]})
+    if others:
+        result['matches'].append({'submission_id': submission_id, 'edition': edition, 'study_key': study['id'],
+                                  'basis': [k for k in identifier_keys(study) if k in known]})
     return result
 
 

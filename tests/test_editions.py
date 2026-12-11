@@ -4,9 +4,10 @@ import copy
 import unittest
 
 from test_claim_envelope import submission
+from test_envelope_admission import enveloped, records
 from test_model import ROOT, contribution, decisions, state_for
 
-from scripts.model import Invalid, digest, edition_path, validate_state
+from scripts.model import Invalid, digest, edition_number, edition_path, validate_state
 from scripts.world_control import canonical_id, plan_admission
 
 RUN = 'RUN-' + '1' * 32
@@ -27,7 +28,7 @@ def first():
 def following(p, change):
     q = copy.deepcopy(p)
     change(q)
-    q['edition'] = {'number': p['edition']['number'] + 1, 'replaces_sha256': digest(p)}
+    q['edition'] = {'number': edition_number(p) + 1, 'replaces_sha256': digest(p)}
     return q
 
 
@@ -136,6 +137,25 @@ class EditionAdmissionTests(unittest.TestCase):
         admit(s, following(s[f'input-artefacts/{RUN}.json'], second))
         p = s[f'input-artefacts/{RUN}.json']
         self.assertEqual(plan_admission(s, RUN, decisions(p), ROOT), {})
+
+    def test_a_later_edition_replaces_the_runs_record_of_a_study_and_updates_the_envelope(self):
+        p = enveloped()
+        s = admit({}, p)
+        [before] = records(s, 'studies')
+
+        def corrected(q):
+            q['studies'][0]['sharing'][0]['outcomes'][0]['shared'] = 12
+            q['claims'][0]['envelope']['outcome']['metric'] = 'mean change'
+        admit(s, following(p, corrected))
+        validate_state(s, ROOT, True)
+        [after] = records(s, 'studies')
+        self.assertEqual(after['id'], before['id'])
+        self.assertEqual([(r['submission_id'], r['edition']) for r in after['records']], [(p['id'], 2)])
+        self.assertEqual(after['records'][0]['study']['sharing'][0]['outcomes'][0]['shared'], 12)
+        self.assertEqual(after['matches'], [])
+        updated = claim(s, p['id'], 'c1')
+        self.assertEqual(updated['envelope']['outcome']['metric'], 'mean change')
+        self.assertEqual(updated['history'][0]['envelope']['outcome']['metric'], 'mean difference')
 
 
 class EditionStateTests(unittest.TestCase):
