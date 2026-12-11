@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+from datetime import datetime, timedelta, timezone
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,6 +11,7 @@ from test_envelope_admission import enveloped, records
 from test_model import ROOT, contribution, decisions, state_for, write_state
 
 from scripts.gap_finder import awaiting_recheck
+from scripts.studies import canonical_worth
 from scripts.model import Invalid, digest, edition_number, edition_path, validate_delta, validate_state
 from scripts.world_control import canonical_id, plan_admission
 
@@ -178,6 +180,81 @@ class EditionAdmissionTests(unittest.TestCase):
                                                    'claim_ids': [kept], 'reviewed_claim_ids': [kept]}
         self.assertEqual(set(awaiting_recheck(s)), {dependent})
 
+    def test_a_statement_changed_in_two_editions_gets_a_new_claim_each_time(self):
+        s = admit({}, first())
+
+        def stating(value):
+            return lambda q: q['claims'][1].update(statement=f'The synthetic value is {value}.')
+        admit(s, following(s[f'input-artefacts/{RUN}.json'], stating('8.5')))
+        admit(s, following(s[f'input-artefacts/{RUN}.json'], stating('8.7')))
+        validate_state(s, ROOT, True)
+        one, two, three = (s[f"claims/{canonical_id(RUN, 'claims', local)}.yaml"] for local in ('c2', 'c2@2', 'c2@3'))
+        self.assertEqual([c['state'] for c in (one, two, three)], ['withdrawn', 'withdrawn', 'active'])
+        self.assertEqual(three['statement'], 'The synthetic value is 8.7.')
+        self.assertEqual((one['replaced_by'], two['replaces'], two['replaced_by'], three['replaces']),
+                         (two['id'], one['id'], three['id'], two['id']))
+
+    def test_a_candidate_dropped_then_sent_again_gets_a_new_claim(self):
+        s = admit({}, first())
+        returning = copy.deepcopy(first()['claims'][1])
+        admit(s, following(s[f'input-artefacts/{RUN}.json'], lambda q: q['claims'].pop(1)))
+        admit(s, following(s[f'input-artefacts/{RUN}.json'], lambda q: q['claims'].insert(1, returning)))
+        validate_state(s, ROOT, True)
+        self.assertEqual(claim(s, RUN, 'c2')['state'], 'withdrawn')
+        again = s[f"claims/{canonical_id(RUN, 'claims', 'c2@3')}.yaml"]
+        self.assertEqual((again['state'], again['statement']), ('active', 'The synthetic value is 8.'))
+
+    def test_a_later_edition_of_a_merged_claim_drops_its_earlier_provenance(self):
+        s = admit({}, enveloped())
+        other = enveloped(token='2' * 32)
+        admit(s, other)
+
+        def renamed(q):
+            q['evidence'][0]['id'] = 'e9'
+            q['claims'][0]['evidence_ids'] = ['e9']
+            q['claims'][0]['envelope']['provenance']['evidence_ids'] = ['e9']
+        admit(s, following(other, renamed))
+        validate_state(s, ROOT, True)
+        joined = claim(s, 'RUN-' + '1' * 32, 'c1')
+        self.assertEqual(joined['envelope']['provenance']['evidence_ids'], joined['evidence_ids'])
+        self.assertNotIn(canonical_id(other['id'], 'evidence', 'e1'), joined['evidence_ids'])
+
+    def test_a_study_a_later_edition_stops_sending_no_longer_counts(self):
+        p = enveloped()
+        s = admit({}, p)
+        [record] = records(s, 'studies')
+
+        def dropped(q):
+            del q['studies']
+            del q['claims'][0]['envelope']
+        admit(s, following(p, dropped))
+        validate_state(s, ROOT, True)
+        [kept] = records(s, 'studies')
+        self.assertEqual([r.get('withdrawn_in') for r in kept['records']], [2])
+        named = {'envelope': {'design': {'study_ids': [record['id']]}}}
+        self.assertEqual(canonical_worth(named, {record['id']: kept}), canonical_worth(named, {record['id']: {**kept, 'records': []}}))
+
+    def test_a_recheck_clears_only_for_a_pass_created_after_the_edition_as_an_instant(self):
+        s = admit({}, first())
+        other = contribution(token='3' * 32)
+        other['claims'][0].update(statement='The synthetic value is 7.', **{'class': 'hypothesis'})
+        admit(s, other)
+        admit(s, following(s[f'input-artefacts/{RUN}.json'], lambda q: q['claims'].pop(0)))
+        kept = claim(s, RUN, 'c1')['id']
+        self.assertIn(kept, awaiting_recheck(s))
+        closed = datetime.fromisoformat(s[CLOSURE]['completed_at'])
+        earlier = (closed - timedelta(hours=1)).astimezone(timezone(timedelta(hours=5, minutes=30))).isoformat()
+        later = (closed + timedelta(seconds=1)).astimezone(timezone(timedelta(hours=-5))).isoformat()
+        self.assertGreater(earlier, s[CLOSURE]['completed_at'])
+        self.assertLess(later, s[CLOSURE]['completed_at'])
+        for created, cleared in ((earlier, False), (later, True)):
+            with self.subTest(created=created):
+                state = dict(s)
+                state['maintenance/M-' + 'a' * 32 + '.yaml'] = {'id': 'M-' + 'a' * 32, 'status': 'completed',
+                                                               'created_at': created, 'claim_ids': [kept],
+                                                               'reviewed_claim_ids': [kept]}
+                self.assertEqual(kept not in awaiting_recheck(state), cleared)
+
 
 class EditionStateTests(unittest.TestCase):
     def test_a_sent_edition_awaits_admission_after_the_closure_of_the_one_before(self):
@@ -254,6 +331,20 @@ class EditionDeltaTests(unittest.TestCase):
         changed[edition_path('edition', RUN, 1)] = changed[f'input-artefacts/{RUN}.json']
         with self.assertRaisesRegex(Invalid, 'immutable'):
             delta(self.base, changed)
+
+    def test_a_closure_moves_only_to_close_its_runs_next_edition(self):
+        p = contribution('conversation', token='4' * 32)
+        base = admit({}, p)
+        path = 'briefs/closed/BC-' + '4' * 32 + '.yaml'
+        changed = copy.deepcopy(base)
+        closure = changed[path]
+        cid = closure['claim_dispositions'][0]['claim_id']
+        closure.update(schema_version='1.3', edition=2, releases=[
+            {'claim_id': cid, 'reason': 'missing', 'withdrawn': True, 'replaced_by': None, 'dependents': []}])
+        closure['counts'].update(updated_claims=0, withdrawn_claims=1, released_claims=0)
+        changed[f'claims/{cid}.yaml'] = {**changed[f'claims/{cid}.yaml'], 'state': 'withdrawn'}
+        with self.assertRaisesRegex(Invalid, 'immutable'):
+            delta(base, changed)
 
     def test_a_claim_is_withdrawn_only_by_a_later_editions_closure_and_then_never_changes(self):
         path = f"claims/{canonical_id(RUN, 'claims', 'c1')}.yaml"

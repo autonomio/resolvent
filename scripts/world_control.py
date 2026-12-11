@@ -128,7 +128,20 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
 
     def new_claim_id(local: str) -> str:
         found = canonical_id(submission_id, 'claims', local)
-        return canonical_id(submission_id, 'claims', f'{local}@{edition}') if found in before else found
+        return canonical_id(submission_id, 'claims', f'{local}@{edition}') if found in current_claims else found
+
+    run_sources = ({canonical_id(submission_id, 'sources', s['id']) for s in previous[0]['sources']}
+                   if previous is not None else set())
+
+    def without_run(claim: dict) -> None:
+        provenance = claim.get('envelope', {}).get('provenance')
+        if not provenance:
+            return
+        for name, own in (('evidence_ids', run_evidence), ('source_ids', run_sources)):
+            if name in provenance:
+                provenance[name] = [v for v in provenance[name] if v not in own]
+                if not provenance[name]:
+                    provenance.pop(name)
 
     for c in p['claims']:
         d = decisions['claims'][c['id']]
@@ -146,6 +159,7 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
                      f"{c['id']}: a later edition updates its own claim; merge it into no other")
                 kept.add(target)
                 current_claims[target]['evidence_ids'] = list(base[target])
+                without_run(current_claims[target])
                 if owned:
                     current_claims[target].pop('envelope', None)
                     current_claims[target].pop('valid_time', None)
@@ -249,6 +263,7 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
         rec['edition'] = {'submission_id': submission_id, 'number': edition}
         if base[target]:
             rec['evidence_ids'] = list(base[target])
+            without_run(rec)
         else:
             rec['state'] = 'withdrawn'
             if target in replacement:

@@ -46,12 +46,19 @@ def awaiting_reassessment(state: dict) -> dict[str, str]:
     for closure in [*idx.get('closure', {}).values(), *idx.get('edition_closure', {}).values()]:
         for item in closure.get('worth_reassessments', []):
             claim_id = item['claim_id']
-            reviewed = any(claim_id in m['reviewed_claim_ids'] and m['created_at'] > closure['completed_at'] for m in maintenance)
+            reviewed = reviewed_after(maintenance, claim_id, closure)
             if current.get(claim_id) == receipt_ref(closure) + '#' + item['operation_id'] and not reviewed:
                 waiting[claim_id] = (f"{claim_id}: held at medium because run {item['submission_id']} edition "
                                      f"{item['edition']} put its studies at a worth of {item['worth']['decimal']}; "
                                      'reassess its uncertainty')
     return waiting
+
+
+def reviewed_after(maintenance: list[dict], claim_id: str, closure: dict) -> bool:
+    """Whether a completed maintenance pass created after the closure, compared as instants, reviewed the claim."""
+    closed = datetime.fromisoformat(closure['completed_at'])
+    return any(claim_id in m['reviewed_claim_ids'] and datetime.fromisoformat(m['created_at']) > closed
+               for m in maintenance)
 
 
 def awaiting_recheck(state: dict) -> dict[str, str]:
@@ -67,7 +74,7 @@ def awaiting_recheck(state: dict) -> dict[str, str]:
             found = [] if release['withdrawn'] else [(release['claim_id'], f"{release['claim_id']}: {what}; its evidence and worth changed, so reassess its grade")]
             found += [(cid, f'{cid}: {what}, which it uses as a premise; recheck it') for cid in release['dependents']]
             for cid, why in found:
-                if not any(cid in m['reviewed_claim_ids'] and m['created_at'] > closure['completed_at'] for m in maintenance):
+                if not reviewed_after(maintenance, cid, closure):
                     waiting.setdefault(cid, why)
     return waiting
 

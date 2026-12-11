@@ -183,7 +183,7 @@ def joined_record(record: dict, study: dict, submission_id: str, edition: int) -
     later edition of a run replaces that run's earlier record; it is logged as a match only when another run's record
     is there to match."""
     result = copy.deepcopy(record)
-    others = [r for r in result['records'] if r['submission_id'] != submission_id]
+    others = [r for r in result['records'] if r['submission_id'] != submission_id or r['edition'] == edition]
     known = set(registry_order([r['study'] for r in others])) if others else set()
     result['records'] = [*others, {'submission_id': submission_id, 'edition': edition, 'study': copy.deepcopy(study)}]
     ordered = registry_order([r['study'] for r in result['records']])
@@ -217,6 +217,15 @@ def planned_studies(existing: dict[str, dict], studies: list[dict], new_id: Any,
         else:
             mapping[study['id']] = new_id(study['id'])
             written[mapping[study['id']]] = canonical_record(mapping[study['id']], study, submission_id, edition)
+    for record_id, record in existing.items():
+        if record_id in written:
+            continue
+        dropped = [i for i, r in enumerate(record['records']) if r['submission_id'] == submission_id
+                   and r['edition'] < edition and 'withdrawn_in' not in r]
+        if dropped:
+            written[record_id] = copy.deepcopy(record)
+            for i in dropped:
+                written[record_id]['records'][i]['withdrawn_in'] = edition
     return mapping, written
 
 
@@ -463,7 +472,7 @@ def canonical_worth(claim: dict, studies: dict[str, dict]) -> Worth | None:
     if ids is None:
         return None
     named = {i: studies[i] for i in ids if i in studies}
-    records = {i: [r['study'] for r in record['records']] for i, record in named.items()}
+    records = {i: [r['study'] for r in record['records'] if 'withdrawn_in' not in r] for i, record in named.items()}
     return worth(ids, claim['envelope'].get('outcome'), records, owners(named))
 
 

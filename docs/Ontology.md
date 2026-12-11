@@ -440,7 +440,10 @@ that use it as an evidence premise. A released claim that stays active has lost
 evidence, and its worth may have changed, so maintenance reassesses its grade;
 maintenance also rechecks each of those dependents. Both stay in the maintenance
 workset until a pass completed after the edition reviews them. A later edition's record of a study replaces the run's earlier record
-in the canonical study record.
+in the canonical study record. When a later edition no longer sends a study, the
+run's earlier record stays, marked with that edition in `withdrawn_in`, and no
+longer counts toward worth. A claim the run sends again after dropping or changing
+it gets a new ID, so a withdrawn claim never comes back.
 
 ## Worth (schema 1.4)
 

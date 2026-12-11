@@ -620,6 +620,16 @@ def later_edition(old: dict, new: dict) -> bool:
             and new.get("edition", {}).get("replaces_sha256") == digest(old))
 
 
+def closes_next_edition(old: dict, new: dict | None, current: dict[str, dict]) -> bool:
+    """Whether `new` closes the next edition of the run `old` closed: the same run, which is a schema 1.4
+    contribution now at that edition, numbered one higher than `old`."""
+    if new is None or new.get("submission_id") != old.get("submission_id"):
+        return False
+    run = current.get(f"input-artefacts/{old['submission_id']}.json")
+    return (run is not None and run.get("schema_version") == "1.4" and new.get("edition") == edition_number(run)
+            and edition_number(run) == edition_number(old) + 1)
+
+
 def validate_delta(root: Path, base: Path, current: dict[str, dict]) -> None:
     """Check the change from the trusted `base` checkout to `root`, whose records `current` holds.
 
@@ -650,8 +660,7 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict]) -> None:
         if kind in ("submission", "closure", "brief", "result", "maintenance", "edition", "edition_closure"):
             run = old[path].get("submission_id", old[path].get("id"))
             moved = (path in advanced or (kind in ("brief", "result") and run in advanced_runs) or
-                     (kind == "closure" and path in current and
-                      edition_number(current[path]) == edition_number(old[path]) + 1))
+                     (kind == "closure" and closes_next_edition(old[path], current.get(path), current)))
             fail(moved or old[path] == current.get(path), f"Merged provenance is immutable; use a new run: {path}")
     for path in (data_changes & current.keys()) - old.keys():
         if family(path) == "submission" and "report_passage_target" in current[path]:

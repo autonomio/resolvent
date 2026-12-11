@@ -30,6 +30,10 @@
           },
           "study": {
             "$ref": "#/$defs/study"
+          },
+          "withdrawn_in": {
+            "type": "integer",
+            "minimum": 2
           }
         },
         "required": [
