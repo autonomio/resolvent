@@ -434,6 +434,9 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
         check_answers(c, idx.get("questions", {}))
         fail(set(c["evidence_ids"]) <= set(evidence), f"{c['id']}: unresolved canonical evidence")
         no_duplicates(c["evidence_ids"], c["id"] + ".evidence_ids")
+        for entry in c.get("history", []):
+            fail(set(entry["evidence_ids"]) <= set(evidence),
+                 f"{c['id']}: its history of edition {entry['edition']} names unresolved evidence")
         for eid in c["evidence_ids"]:
             fail(c["id"] in evidence[eid]["claim_ids"], f"Missing evidence backlink {eid} -> {c['id']}")
             premise_edges.extend((c["id"], premise) for premise in evidence[eid]["premise_claim_ids"])

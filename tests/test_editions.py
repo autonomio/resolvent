@@ -93,6 +93,10 @@ class EditionAdmissionTests(unittest.TestCase):
         self.assertEqual(updated['edition'], {'submission_id': RUN, 'number': 2})
         self.assertEqual(updated['history'], [{'submission_id': RUN, 'edition': 1,
                                                'evidence_ids': before['c1']['evidence_ids']}])
+        unresolved = copy.deepcopy(s)
+        unresolved[f"claims/{updated['id']}.yaml"]['history'][0]['evidence_ids'] = ['E-' + '0' * 32]
+        with self.assertRaisesRegex(Invalid, 'its history of edition 1 names unresolved evidence'):
+            validate_state(unresolved, ROOT, True)
         old = claim(s, RUN, 'c2')
         new = s[f"claims/{old['replaced_by']}.yaml"]
         self.assertEqual((old['state'], old['statement'], old['evidence_ids']),
