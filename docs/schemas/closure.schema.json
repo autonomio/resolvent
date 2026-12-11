@@ -687,7 +687,8 @@
                   "pattern": "^T-[0-9a-f]{32}$"
                 },
                 "minItems": 2,
-                "maxItems": 2
+                "maxItems": 2,
+                "uniqueItems": true
               },
               "linked": {
                 "type": "boolean"
