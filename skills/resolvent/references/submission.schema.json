@@ -1363,6 +1363,83 @@
             "high"
           ],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "A range from the smallest to the largest value the study reports.",
+          "properties": {
+            "kind": {
+              "const": "range"
+            },
+            "minimum": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/number"
+                },
+                {
+                  "$ref": "#/$defs/unstated"
+                }
+              ]
+            },
+            "maximum": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/number"
+                },
+                {
+                  "$ref": "#/$defs/unstated"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "minimum",
+            "maximum"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "A precision the study names that is none of the typed kinds, such as a coefficient of variation, kept exactly as reported and never calculated with.",
+          "properties": {
+            "kind": {
+              "const": "other"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "kind",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "A precision whose kind the study does not state, such as \"\u00b1 2.1\" with no label. Its value is kept and it is never treated as a standard deviation.",
+          "properties": {
+            "kind": {
+              "$ref": "#/$defs/unstated"
+            },
+            "number": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/number"
+                },
+                {
+                  "$ref": "#/$defs/unstated"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "number"
+          ],
+          "additionalProperties": false
         }
       ]
     },

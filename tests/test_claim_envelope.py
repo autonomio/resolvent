@@ -140,6 +140,10 @@ class EnvelopeShapeTests(unittest.TestCase):
             {'kind': 'standard_deviation', 'number': {'decimal': '4'}},
             {'kind': 'standard_error', 'number': {'decimal': '0.4'}},
             {'kind': 'interquartile_range', 'low': {'decimal': '1'}, 'high': {'decimal': '3'}},
+            {'kind': 'range', 'minimum': {'decimal': '2'}, 'maximum': {'decimal': '19'}},
+            {'kind': 'range', 'minimum': {'decimal': '2'}, 'maximum': {'state': 'unreported'}},
+            {'kind': 'other', 'text': 'coefficient of variation 12%'},
+            {'kind': {'state': 'unreported'}, 'number': {'decimal': '2.1'}},
         ]
         for case in cases:
             with self.subTest(kind=case['kind']):
@@ -149,6 +153,10 @@ class EnvelopeShapeTests(unittest.TestCase):
             {'kind': 'standard_deviation', 'low': {'decimal': '1'}, 'high': {'decimal': '2'}},
             {'kind': 'variance', 'number': {'decimal': '16'}},
             '95% CI 1 to 2',
+            {'kind': 'range', 'low': {'decimal': '2'}, 'high': {'decimal': '19'}},
+            {'kind': 'other'},
+            {'kind': 'other', 'text': 'CV 12%', 'number': {'decimal': '12'}},
+            {'kind': {'state': 'unreported'}},
         ]
         for case in wrong:
             with self.subTest(wrong=case):

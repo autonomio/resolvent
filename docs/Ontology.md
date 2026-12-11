@@ -276,7 +276,14 @@ full and carries no span.
 
 Statistical uncertainty is typed as the source reports it: a `confidence_interval`
 with its `level`, `low` and `high`; a `standard_deviation` or `standard_error` with
-one `number`; or an `interquartile_range` with `low` and `high`. A distribution's
+one `number`; an `interquartile_range` with `low` and `high`; a `range` with the
+`minimum` and `maximum` the study reports, often given beside a median in small
+studies; or `other`, with one `text` holding the precision exactly as the study
+names it, such as a coefficient of variation or a 10th–90th percentile interval.
+Resolvent keeps an `other` as given and never calculates with it. `other` is only
+for a form the study names: a value whose kind the study does not state, such as
+"± 2.1" with no label, keeps its `number` with the `kind` unreported, and is never
+treated as a standard deviation. A distribution's
 spread, such as "mean 23%, SD 4%", is the mean as a distributional value and the SD
 as its uncertainty. Statistical uncertainty is a property of a number. The claim's
 ordinal `uncertainty` and the envelope's assessments are separate judgements, and
