@@ -450,6 +450,7 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
         for entry in c.get("history", []):
             fail(set(entry["evidence_ids"]) <= set(evidence),
                  f"{c['id']}: its history of edition {entry['edition']} names unresolved evidence")
+            check_temporal({**entry, "id": f"{c['id']} as of edition {entry['edition']} of {entry['submission_id']}"})
         for run_id, number in [*([(c["edition"]["submission_id"], c["edition"]["number"])] if "edition" in c else []),
                                *((entry["submission_id"], entry["edition"]) for entry in c.get("history", []))]:
             run = submissions.get(run_id)

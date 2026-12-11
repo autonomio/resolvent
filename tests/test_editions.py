@@ -195,6 +195,10 @@ class EditionAdmissionTests(unittest.TestCase):
                 change(changed[f"claims/{updated['id']}.yaml"]['history'][0]['envelope'])
                 with self.assertRaisesRegex(Invalid, message):
                     validate_state(changed, ROOT, True)
+        changed = copy.deepcopy(s)
+        changed[f"claims/{updated['id']}.yaml"]['history'][0]['valid_time'] = {**valid(), 'status': 'unknown'}
+        with self.assertRaisesRegex(Invalid, 'as of edition 1 of RUN-[0-9a-f]{32}: Unknown valid time must not assert intervals'):
+            validate_state(changed, ROOT, True)
 
     def test_maintenance_rechecks_released_claims_and_their_dependents_until_reviewed(self):
         s = admit({}, first())
