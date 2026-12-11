@@ -202,7 +202,9 @@ def owners(records: dict[str, dict]) -> dict[str, str]:
 def planned_studies(existing: dict[str, dict], studies: list[dict], new_id: Any, submission_id: str,
                     edition: int) -> tuple[dict[str, str], dict[str, dict]]:
     """Where each sent study goes: the canonical record it shares identifiers with, or a new one. A study sharing
-    identifiers with more than one record is never matched automatically."""
+    identifiers with more than one record, or two sent studies resolving to one record, are never matched
+    automatically. A record holding this run's study from an earlier edition that this edition no longer sends is
+    marked withdrawn in this edition."""
     resolved = owners(existing)
     mapping: dict[str, str] = {}
     written: dict[str, dict] = {}
@@ -210,6 +212,9 @@ def planned_studies(existing: dict[str, dict], studies: list[dict], new_id: Any,
         found = sorted({resolved[k] for k in identifier_keys(study) if k in resolved})
         model.fail(len(found) <= 1, f"{study['id']}: shares identifiers with study records {', '.join(found)}; "
                                     'a person decides which study it is')
+        model.fail(not found or found[0] not in mapping.values(),
+                   f"{study['id']}: resolves to study record {found[0] if found else ''}, as another study this "
+                   'contribution sends does; a person decides whether they are one study')
         if found:
             record = written.get(found[0], existing[found[0]])
             written[found[0]] = joined_record(record, study, submission_id, edition)

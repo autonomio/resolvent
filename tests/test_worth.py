@@ -14,7 +14,7 @@ from test_model_operations import QueryFixture
 from scripts.gap_finder import awaiting_reassessment
 from scripts.model import Invalid, digest, validate_state
 from scripts.model_operations import current_assessments, operation_records
-from scripts.studies import LOW_FLOOR, worth
+from scripts.studies import LOW_FLOOR, canonical_record, planned_studies, worth
 
 RESEARCH_STATE = json.loads((ROOT / 'docs/schemas/research-state.schema.json').read_text())
 OUTCOME = {'name': 'HbA1c', 'time_point': '12 weeks'}
@@ -215,6 +215,28 @@ class LowUncertaintyTests(unittest.TestCase):
         self.assertEqual(awaiting_reassessment(s), {})
 
 class WorthOutputTests(unittest.TestCase):
+    def test_research_state_reads_a_claim_whose_design_is_unstated(self):
+        p = two_studies(10)
+        p['claims'][0]['uncertainty'] = 'medium'
+        p['claims'][0]['envelope']['design'] = {'state': 'unreported'}
+        p['claims'][0]['envelope']['assessments'] = []
+        p['questions'] = [{'id': 'q1', 'question': 'Synthetic question?', 'claim_ids': ['c1']}]
+        fixture = QueryFixture(admitted(p))
+        self.addCleanup(fixture.temp.cleanup)
+        [qid] = fixture.query.records['questions']
+        [cid] = fixture.query.records['claims']
+        state = fixture.query.research_state(qid, repository='example/world', complete=True)
+        self.assertIn(cid, json.dumps(state))
+
+    def test_two_sent_studies_resolving_to_one_record_are_refused(self):
+        a = {'id': 'nct:NCT00000001', 'identifiers': {'registrations': ['nct:NCT00000001'], 'reports': []}}
+        b = {'id': 'doi:10.1/x', 'identifiers': {'registrations': [], 'reports': [{'main': True, 'doi': 'doi:10.1/x'}]}}
+        both = {'id': 'nct:NCT00000001', 'identifiers': {'registrations': ['nct:NCT00000001'],
+                                                         'reports': [{'main': True, 'doi': 'doi:10.1/x'}]}}
+        existing = {'T-1': canonical_record('T-1', both, 'RUN-' + '9' * 32, 1)}
+        with self.assertRaisesRegex(Invalid, 'a person decides whether they are one study'):
+            planned_studies(existing, [a, b], lambda key: 'T-new', 'RUN-' + '8' * 32, 1)
+
     def test_query_and_research_state_show_worth_and_the_numbers_behind_it(self):
         p = two_studies(1)
         p['studies'][0]['sharing'][0]['outcomes'][0].update(size=9, other_size=9)

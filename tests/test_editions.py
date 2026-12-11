@@ -296,13 +296,35 @@ class EditionStateTests(unittest.TestCase):
         with self.assertRaisesRegex(Invalid, 'only a schema 1.4 contribution keeps editions'):
             validate_state(s, ROOT)
 
+    def test_replacements_name_each_other_and_only_withdrawn_claims_are_replaced(self):
+        s = admit({}, first())
+        admit(s, following(s[f'input-artefacts/{RUN}.json'], second))
+        validate_state(s, ROOT, True)
+        old = claim(s, RUN, 'c2')
+        new_path = f"claims/{old['replaced_by']}.yaml"
+        for change, message in (
+                (lambda t: t[new_path].pop('replaces'), 'does not name it in replaces'),
+                (lambda t: t[f"claims/{old['id']}.yaml"].update(state='active'), 'only a withdrawn claim is replaced'),
+                (lambda t: t[f"claims/{claim(t, RUN, 'c1')['id']}.yaml"].update(replaces=old['replaced_by']),
+                 'which is not a withdrawn claim')):
+            with self.subTest(message=message):
+                broken = copy.deepcopy(s)
+                change(broken)
+                with self.assertRaisesRegex(Invalid, message):
+                    validate_state(broken, ROOT, True)
+
+    def test_a_closure_newer_than_its_contribution_is_refused_by_name(self):
+        s = admit({}, first())
+        s[CLOSURE] = {**s[CLOSURE], 'edition': 2}
+        with self.assertRaisesRegex(Invalid, 'newer than the contribution'):
+            validate_state(s, ROOT, True)
+
 
 def delta(old, new):
     with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
         write_state(Path(a), old)
         write_state(Path(b), new)
         validate_delta(Path(b), Path(a), new)
-
 
 class EditionDeltaTests(unittest.TestCase):
     def setUp(self):
@@ -322,7 +344,7 @@ class EditionDeltaTests(unittest.TestCase):
             with self.subTest(path=path):
                 changed = copy.deepcopy(admitted)
                 changed[path] = {**changed[path], 'completed_at' if 'closed' in path else 'title': '2027-01-01T00:00:00Z'}
-                with self.assertRaises(Invalid):
+                with self.assertRaisesRegex(Invalid, 'immutable'):
                     delta(admitted, changed)
 
     def test_a_contribution_changes_only_by_its_next_edition(self):

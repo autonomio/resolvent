@@ -16,7 +16,7 @@ import yaml
 from jsonschema import Draft202012Validator, FormatChecker
 from scripts.answers import validate_answers, validate_space
 from scripts.temporal import validate_temporal
-from scripts.studies import check_canonical, check_envelopes, check_low, identifier_keys, owners
+from scripts import studies
 
 DATA_ROOTS = ("claims", "evidence", "sources", "graph", "questions", "studies", "input-artefacts", "briefs", "maintenance")
 CANONICAL_ROOTS = ("claims", "evidence", "sources", "graph", "questions", "studies")
@@ -332,14 +332,14 @@ def validate_submission(p: dict, existing: dict[str, dict], existing_sources: di
                 s = sources[sid]
                 fail(s["kind"] in ("publication", "web") and s["access"] == "inspected" and bool(s["uri"]),
                      f"{e['id']}: independent evidence needs an inspected, addressable external source")
-    check_envelopes(p)
+    studies.check_envelopes(p)
     local_studies = {s["id"]: [s] for s in p.get("studies", [])}
-    local_keys = {key: s["id"] for s in p.get("studies", []) for key in identifier_keys(s)}
+    local_keys = {key: s["id"] for s in p.get("studies", []) for key in studies.identifier_keys(s)}
     for c in p["claims"]:
         check_temporal(c)
         no_duplicates(c["evidence_ids"], c["id"] + ".evidence_ids")
         fail(set(c["evidence_ids"]) <= local["evidence"], f"{c['id']}: unresolved evidence")
-        check_low(c, local_studies, local_keys, any(evidence[e]["independent"] for e in c["evidence_ids"]),
+        studies.check_low(c, local_studies, local_keys, any(evidence[e]["independent"] for e in c["evidence_ids"]),
                   "low uncertainty requires independent inspected evidence in the contribution")
     for r in p["connectors"]:
         fail(r["from"] in known_claims and r["to"] in known_claims, f"{r['id']}: unknown connector endpoint")
@@ -427,7 +427,7 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
         check_ancestry(source, set(sources))
     acyclic([(source['id'], parent) for source in sources.values()
              for parent in source.get('ancestry', {}).get('parent_source_ids', [])], 'source ancestry')
-    check_canonical(claims, idx.get("studies", {}), evidence, sources)
+    studies.check_canonical(claims, idx.get("studies", {}), evidence, sources)
     canonical_studies = {i: [r["study"] for r in record["records"]] for i, record in idx.get("studies", {}).items()}
     for c in claims.values():
         check_temporal(c)
@@ -438,7 +438,7 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
             fail(c["id"] in evidence[eid]["claim_ids"], f"Missing evidence backlink {eid} -> {c['id']}")
             premise_edges.extend((c["id"], premise) for premise in evidence[eid]["premise_claim_ids"])
         if c["state"] != "withdrawn":
-            check_low(c, canonical_studies, owners(idx.get("studies", {})),
+            studies.check_low(c, canonical_studies, studies.owners(idx.get("studies", {})),
                       any(evidence[e]["independent"] for e in c["evidence_ids"]), "low uncertainty lacks independent evidence")
     for e in evidence.values():
         fail(set(e["source_ids"]) <= set(sources), f"{e['id']}: unresolved source")
@@ -460,6 +460,7 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
         fail(set(q["claim_ids"]) <= set(claims), f"{q['id']}: unresolved question claim")
     closures = idx.get("closure", {})
     check_editions(idx, submissions, closures)
+    check_replacements(idx.get("claims", {}))
     closed = set()
     for c in closures.values():
         sid = c["submission_id"]
@@ -562,6 +563,21 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
     return {name: len(records) for name, records in idx.items()}
 
 
+def check_replacements(claims: dict[str, dict]) -> None:
+    """A withdrawn claim's `replaced_by` and the new claim's `replaces` name each other, and only a withdrawn claim is
+    replaced."""
+    for claim in claims.values():
+        if "replaced_by" in claim:
+            other = claims.get(claim["replaced_by"])
+            fail(claim["state"] == "withdrawn", f"{claim['id']}: only a withdrawn claim is replaced")
+            fail(other is not None and other.get("replaces") == claim["id"],
+                 f"{claim['id']}: the claim replacing it does not name it in replaces")
+        if "replaces" in claim:
+            other = claims.get(claim["replaces"])
+            fail(other is not None and other["state"] == "withdrawn",
+                 f"{claim['id']}: replaces {claim['replaces']}, which is not a withdrawn claim")
+
+
 def check_editions(idx: dict[str, dict[str, dict]], submissions: dict[str, dict], closures: dict[str, dict]) -> None:
     """A schema 1.4 contribution keeps every edition, the first included, under input-artefacts/editions/RUN-x/, each
     replacing the one before by its digest, the last equal to the contribution; each admitted edition keeps its own
@@ -584,6 +600,7 @@ def check_editions(idx: dict[str, dict[str, dict]], submissions: dict[str, dict]
              f"{run}: an edition is newer than the contribution")
         closure = closures.get(run.replace("RUN-", "BC-"))
         admitted = edition_number(closure) if closure else 0
+        fail(admitted <= latest, f"{run}: its closure is of edition {admitted}, newer than the contribution's {latest}")
         for number in range(1, admitted + 1):
             record = kept.get(f"{run.replace('RUN-', 'BC-')}/{number}")
             fail(record is not None, f"{run}: the closure of edition {number} is missing")

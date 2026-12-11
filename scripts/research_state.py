@@ -312,7 +312,7 @@ def export_state(knowledge, reference, *, repository, reference_pointer=None, so
         elif kind == 'claims':
             linked.update(record['evidence_ids'])
             design = record.get('envelope', {}).get('design')
-            if isinstance(design, dict):
+            if isinstance(design, dict) and 'study_ids' in design:
                 linked.update(design['study_ids'])
         elif kind == 'evidence':
             linked.update(record['premise_claim_ids'])
