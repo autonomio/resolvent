@@ -155,6 +155,8 @@ def check_canonical(claims: dict[str, dict], studies: dict[str, dict], evidence:
     for record in studies.values():
         model.no_duplicates([f"{kept['submission_id']}/{kept['edition']}" for kept in record['records']],
                             f"{record['id']}.records")
+        model.fail([record['key'], *record['aliases']] == registry_order([kept['study'] for kept in record['records']]),
+                   f"{record['id']}: its key and aliases are not its records' identifiers in registry order")
         for kept in record['records']:
             if 'withdrawn_in' in kept:
                 model.fail(kept['withdrawn_in'] > kept['edition'],

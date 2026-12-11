@@ -61,12 +61,16 @@ class EnvelopeAdmissionTests(unittest.TestCase):
         def foreign_evidence(s, claim, record):
             claim['envelope']['provenance']['evidence_ids'] = ['E-' + '0' * 32]
 
+        def reordered_key(s, claim, record):
+            record['key'], record['aliases'] = 'pmid:12345678', [record['key'], *record['aliases']]
+
         def shared_alias(s, claim, record):
-            twin = dict(copy.deepcopy(record), id='T-' + '0' * 32, key='nct:NCT07654321')
+            twin = dict(copy.deepcopy(record), id='T-' + '0' * 32)
             s[f"studies/{twin['id']}.yaml"] = twin
 
         for message, change in (('unknown study record', dangling), ('does not use', foreign_evidence),
-                                ('also resolves', shared_alias)):
+                                ('also resolves', shared_alias),
+                                ('not its records\' identifiers in registry order', reordered_key)):
             s = admitted(enveloped())
             [claim], [record] = records(s, 'claims'), records(s, 'studies')
             change(s, claim, record)

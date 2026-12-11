@@ -187,6 +187,10 @@ class LowUncertaintyTests(unittest.TestCase):
         admit(s, later)
         path = 'briefs/closed/BC-' + '2' * 32 + '.yaml'
         closure = s[path]
+        unnamed = copy.deepcopy(s)
+        unnamed[path]['worth_reassessments'][0]['operation_id'] = 'worth-elsewhere'
+        with self.assertRaisesRegex(Invalid, 'names no reassessment of it in the closure'):
+            validate_state(unnamed, ROOT, True)
         closure['worth_reassessments'].append(copy.deepcopy(closure['worth_reassessments'][0]))
         with self.assertRaisesRegex(Invalid, r'Duplicate entries in RUN-[0-9a-f]{32}\.worth_reassessments'):
             validate_state(s, ROOT, True)

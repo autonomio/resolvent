@@ -503,7 +503,14 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
                 claim = claims.get(release["claim_id"])
                 fail(claim is not None and (claim["state"] == "withdrawn" or not release["withdrawn"]),
                      f"{sid}: a claim the closure withdraws is not withdrawn")
+                fail(release["replaced_by"] == claim.get("replaced_by"),
+                     f"{sid}: a release names a replacement its claim does not")
+                fail(set(release["dependents"]) <= set(claims), f"{sid}: a release names an unknown dependent claim")
         no_duplicates([r["claim_id"] for r in c.get("worth_reassessments", [])], f"{sid}.worth_reassessments")
+        for item in c.get("worth_reassessments", []):
+            fail(any(op["id"] == item["operation_id"] and op["kind"] == "reassessment" and item["claim_id"] in op["subject_ids"]
+                     for op in c.get("model_operations", [])),
+                 f"{sid}: the worth reassessment of {item['claim_id']} names no reassessment of it in the closure")
         fail(c["counts"] == expected_counts, f"{sid}: closure counts disagree with dispositions")
         touched = []
         for mode in ("created", "updated"):

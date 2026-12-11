@@ -370,6 +370,13 @@ class EditionStateTests(unittest.TestCase):
         closure['counts']['withdrawn_claims'] += 1
         with self.assertRaisesRegex(Invalid, r'Duplicate entries in RUN-[0-9a-f]{32}\.releases'):
             validate_state(repeated, ROOT)
+        for field, value, message in (('replaced_by', 'C-' + '0' * 32, 'names a replacement its claim does not'),
+                                      ('dependents', ['C-' + '0' * 32], 'names an unknown dependent claim')):
+            changed = copy.deepcopy(s)
+            changed[CLOSURE]['releases'][0][field] = value
+            changed[edition_path('edition_closure', changed[CLOSURE]['id'], 2)] = changed[CLOSURE]
+            with self.subTest(field), self.assertRaisesRegex(Invalid, message):
+                validate_state(changed, ROOT)
         p = enveloped()
         t = admit({}, p)
         path = next(k for k in t if k.startswith('studies/'))
