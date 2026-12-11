@@ -592,7 +592,9 @@ for further investigation. No read implies exhaustive coverage.
 Query envelope 1.1 retains build pins and adds `model_sha256` (canonical records
 plus accepted operation contents). The compiled artifact wrapper stays 1.0.
 Supplied assessments are visible at `RUN-ID#candidate-id`; operation references
-are `BC-ID#local-id` or `M-ID#local-id`. Grouped views combine provenance, list
+are `BC-ID#local-id` or `M-ID#local-id`, and `BC-ID/N#local-id` for edition N of a
+schema 1.4 contribution, so each admitted edition's operations stay addressable.
+Grouped views combine provenance, list
 member IDs and legacy states, and expose differing assessments as disputed.
 Every original record remains directly addressable. The representative can change
 when members join; use an original member ID as the stable group address.
