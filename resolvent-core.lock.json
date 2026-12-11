@@ -506,10 +506,10 @@
       "sha256": "1451b0a9bfbe43e0df97a0cb58789466d101cb48e12d28e97d791591d2ff09cf"
     },
     "docs/PLUGIN_RELEASE.md": {
-      "bytes": 30531,
-      "git_blob": "09a20459a422eec5b64e1375662086fd02cb5023",
+      "bytes": 31330,
+      "git_blob": "a8c4c3611f39c1b83aadde8597aead3e5d5366ee",
       "mode": "100644",
-      "sha256": "4f5c12dd6006f3a9ffdc10a4159b7af3fc155bd8b44bb5b9358e696da7534367"
+      "sha256": "caa33f77e6298d555a22e487f31781718005d785c55b9697df218af43c5ab664"
     },
     "docs/SMOKE_TEST.md": {
       "bytes": 1343,
