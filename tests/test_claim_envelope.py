@@ -239,6 +239,61 @@ class EnvelopeShapeTests(unittest.TestCase):
                 self.assertTrue(errors(submission(envelope={'design': {'study_ids': [key]}})))
         self.assertEqual(errors(submission(envelope={'design': {'study_ids': ['doi:10.1000/(SICI)1097-é;2-#<x>']}})), [])
 
+    def test_a_group_comparison_sets_each_groups_result_side_by_side(self):
+        n = lambda d: {'decimal': d}
+        binary = {'type': 'group_comparison', 'outcome_kind': 'binary', 'proportion_scale': 'percent',
+                  'groups': [{'role': 'intervention', 'name': 'synbiotic', 'events': n('18'), 'total': n('20'),
+                              'proportion': n('90')},
+                             {'role': 'comparator', 'events': {'state': 'unreported'}, 'total': n('38'),
+                              'proportion': n('63.15')}]}
+        continuous = {'type': 'group_comparison', 'outcome_kind': 'continuous',
+                      'groups': [{'role': 'intervention', 'mean': n('7.1'), 'sd': n('1.2'), 'size': n('40')},
+                                 {'role': 'comparator', 'mean': n('7.6'), 'sd': {'state': 'unreported'}, 'size': n('41')}]}
+        for value in (binary, continuous):
+            self.assertEqual(errors(submission(envelope={'assertion': {'value': value}})), [], value)
+        wrong = {
+            'one group': dict(binary, groups=binary['groups'][:1]),
+            'no comparator': dict(binary, groups=[binary['groups'][0], dict(binary['groups'][0], name='other')]),
+            'a mean in a binary group': dict(binary, groups=[dict(binary['groups'][0], mean=n('1')), binary['groups'][1]]),
+            'events in a continuous group': dict(continuous, groups=[dict(continuous['groups'][0], events=n('1')),
+                                                                     continuous['groups'][1]]),
+            'a proportion without its scale': {k: v for k, v in binary.items() if k != 'proportion_scale'},
+            'a scale for a continuous outcome': dict(continuous, proportion_scale='percent'),
+            'an unknown role': dict(binary, groups=[dict(binary['groups'][0], role='control'), binary['groups'][1]]),
+        }
+        for name, value in wrong.items():
+            with self.subTest(name):
+                self.assertTrue(errors(submission(envelope={'assertion': {'value': value}})))
+
+    def test_a_test_names_its_statistic_comparison_and_value(self):
+        for test in ({'comparison': '=', 'value': {'decimal': '0.16'}},
+                     {'statistic': 'p', 'comparison': '<', 'value': {'decimal': '0.05'}, 'test': 'chi-squared'},
+                     {'state': 'unreported'}):
+            self.assertEqual(errors(submission(envelope={'assertion': {'test': test}})), [], test)
+        for test in ({'comparison': '<=', 'value': {'decimal': '0.05'}}, {'comparison': '='},
+                     {'comparison': '=', 'value': {'decimal': '0.05'}, 'note': 'two-sided'}):
+            with self.subTest(test):
+                self.assertTrue(errors(submission(envelope={'assertion': {'test': test}})))
+
+    def test_scope_quantities_type_each_dose_duration_and_age(self):
+        n = lambda d: {'decimal': d}
+        quantities = [{'kind': 'age', 'low': n('6'), 'high': n('16'), 'unit': 'years'},
+                      {'kind': 'age', 'statistic': 'mean', 'value': n('43.5'), 'unit': 'years'},
+                      {'kind': 'dose', 'subject': 'inulin', 'value': n('900'), 'unit': 'mg'},
+                      {'kind': 'duration', 'subject': 'synbiotic', 'value': n('14'), 'unit': 'days'},
+                      {'kind': 'duration', 'low': n('4'), 'high': {'state': 'unreported'}, 'unit': 'weeks'}]
+        scope = {'observed': {'quantities': quantities}, 'asserted': {'quantities': quantities[:1]}}
+        self.assertEqual(errors(submission(envelope={'scope': scope})), [])
+        wrong = {'no unit': {'kind': 'age', 'value': n('6')},
+                 'a value and a range': {'kind': 'age', 'value': n('6'), 'low': n('6'), 'high': n('16'), 'unit': 'years'},
+                 'half a range': {'kind': 'age', 'low': n('6'), 'unit': 'years'},
+                 'another kind': {'kind': 'weight', 'value': n('70'), 'unit': 'kg'},
+                 'a number as text': {'kind': 'dose', 'value': '900', 'unit': 'mg'}}
+        for name, quantity in wrong.items():
+            with self.subTest(name):
+                self.assertTrue(errors(submission(envelope={'scope': {'observed': {'quantities': [quantity]}}})))
+        self.assertTrue(errors(submission(envelope={'scope': {'observed': {'quantities': []}}})))
+
     def test_unknown_envelope_fields_are_rejected(self):
         self.assertTrue(errors(submission(envelope={'confidence': 'high'})))
         self.assertTrue(errors(submission(envelope={'outcome': {'units': 'mg'}})))

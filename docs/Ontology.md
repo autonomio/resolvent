@@ -215,11 +215,13 @@ Its parts are all optional:
 
 - `scope`: where the claim holds, twice over. `observed` is where the evidence was
   gathered; `asserted` is where the claim says it applies. Each has `population`,
-  `interventions`, `comparators`, `setting`, `conditions` and `time`, as written.
+  `interventions`, `comparators`, `setting`, `conditions` and `time`, as written,
+  and `quantities`: each dose, duration or age the scope states, typed.
 - `outcome`: what the assertion is about: `name`, `measurement`, `metric`, `unit`,
   `time_point` and `comparison`, as written. Units are never converted.
 - `assertion`: the `relation` (causal, associative, descriptive, comparative,
-  predictive or existential), the `value` and the statistical `uncertainty`.
+  predictive or existential), the `value`, the statistical `uncertainty` and the
+  statistical `test`.
 - `design`: the `study_ids` of the study records the evidence comes from.
 - `provenance`: the claim's own `evidence_ids` and `source_ids`, and a `derivation`
   saying whether the value was `reported` or `calculated`, with the method and its
@@ -239,6 +241,37 @@ A value has a `type`, and each type has one shape:
 | `directional` | `direction`: increase, decrease or no_change | an increase |
 | `boolean` | `present` | present |
 | `qualitative` | `text` | altered morphology |
+| `group_comparison` | `outcome_kind`, `groups`, `proportion_scale` | 27/35 versus 20/34 |
+
+The assertion carries the numbers the statement states, and only those. A value
+the producer calculated from the statement's numbers, such as a risk ratio from two
+groups' counts, belongs in the assertion only when the statement states it; when
+it does not, the value stays with the producer's results and the assertion's
+`value` is left out or `unstated`.
+
+A group comparison sets each group's result side by side. Its `outcome_kind` is
+`binary` or `continuous`, and each of its `groups` has a `role`, `intervention` or
+`comparator`, and an optional `name`; at least one group has each role. A binary
+group carries its `events`, its `total` and its `proportion`, and the comparison
+then says whether proportions are a `percent` or a `fraction` in
+`proportion_scale`. A continuous group carries its `mean`, its `sd` and its `size`.
+Any of these may be `unstated` while the rest are kept: "18/20 (90%)" is a binary
+group with events 18, total 20 and proportion 90, and "92.1% of 38" one with
+proportion 92.1 and total 38.
+
+A `test` records a statistical test the statement reports: the `statistic`, which
+is `p` unless the statement names another, the `comparison`, `=` or `<`, the
+`value`, and the `test` used when the statement names it. "p = 0.16" is
+`{"comparison": "=", "value": {"decimal": "0.16"}}`, and "p < 0.05" uses `<`.
+
+A scope quantity is a dose, duration or age the scope states, in `kind`. It has a
+`unit` as written, a single `value` or a range from `low` to `high`, and may name
+its `subject`, such as the intervention a dose or duration belongs to, and a
+`statistic` when it summarises a group, such as a mean age. "aged 6–16 years" is
+an age from 6 to 16 years, "inulin 900 mg daily" a dose of 900 mg of inulin, and
+"mean age 43.5 years" an age whose value is 43.5 and statistic is mean. A number
+the statement writes in scientific notation, such as 5 × 10^9, is written out in
+full and carries no span.
 
 Statistical uncertainty is typed as the source reports it: a `confidence_interval`
 with its `level`, `low` and `high`; a `standard_deviation` or `standard_error` with
@@ -267,7 +300,7 @@ always stated. An empty envelope is valid.
 Schema 1.4 defines the envelope in `docs/schemas/submission.schema.json`, and
 earlier versions reject the field. Admission checks what the schema cannot: each
 span holds its text at its position in the statement and carries the decimal's
-digits, `design.study_ids` names study records in the same contribution, the
+digits, a binary group's events are no more than its total, `design.study_ids` names study records in the same contribution, the
 provenance names the claim's own evidence and the contribution's sources, and a
 study-bias assessment names a study in `design`. The canonical claim keeps the
 envelope with every reference replaced by a canonical ID, and its studies by
