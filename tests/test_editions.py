@@ -1292,6 +1292,26 @@ class EditionDeltaTests(unittest.TestCase):
         delta(sent_only, admitted)
         delta(self.base, admitted)
 
+    def test_a_reassessment_precedes_a_withdrawal_in_the_same_pr(self):
+        p = two_studies(0)
+        base = admit({}, p)
+        overlap = two_studies(50, '2' * 32)
+        overlap['claims'][0]['uncertainty'] = 'high'
+        lowered = admit(base.copy(), overlap)
+        self.assertEqual(claim(lowered, RUN, 'c1')['uncertainty'], 'medium')
+        delta(base, lowered)
+        with self.assertRaisesRegex(Invalid, 'subsequent change'):
+            delta({}, lowered)
+        for local in ('c1', 'c2'):
+            with self.subTest(local=local):
+                statement = p['claims'][0]['statement'] + ' Variant.'
+                revised = following(p, lambda r: r['claims'][0].update(id=local, statement=statement))
+                final = admit(lowered.copy(), revised)
+                held = claim(final, RUN, 'c1')
+                self.assertEqual((held['state'], held['uncertainty']), ('withdrawn', 'medium'))
+                delta(lowered, final)
+                delta(base, final)
+
     def test_withdrawal_cannot_reassess_a_claim_in_the_same_admission(self):
         from test_model_operations import reassessment
 

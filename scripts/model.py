@@ -1014,12 +1014,14 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict], policy_root
     assessed, linked = set(), set()
     for ref in new_refs:
         operation = proposed_ops[ref]
-        if ref.partition('#')[0] in maintenance:
+        maintenance_op = ref.partition('#')[0] in maintenance
+        if maintenance_op:
             for identity, expected in operation['read_sha256'].items():
                 record = old_records.get(identity, new_records.get(identity))
                 fail(record is not None and expected == digest(record), 'Stale model operation read: ' + identity)
         if operation['kind'] == 'reassessment':
-            check_reassessment_subjects(operation['subject_ids'], new_records)
+            if maintenance_op:
+                check_reassessment_subjects(operation['subject_ids'], new_records)
             for subject, predecessor in operation['predecessors'].items():
                 fail(subject not in assessed, 'Only one new reassessment per claim in a delta')
                 assessed.add(subject)

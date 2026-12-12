@@ -280,7 +280,9 @@ an age from 6 to 16 years, "inulin 900 mg daily" a dose of 900 mg of inulin, and
 patients" is a sample size of 76 patients. It is a total, or one count per
 `analysis_population` (`intention_to_treat`, `per_protocol`, `{"other": "<name as
 the study gives it>"}`, or unstated), so "38 randomized per arm and 24 per-protocol
-completers" is two sample sizes. Only a sample size names an analysis population.
+completers" is two sample sizes. For each subject and unit, a scope can give
+one total and one count per analysis population. The observed and asserted
+scopes each have their own counts. Only a sample size names an analysis population.
 A number the statement writes with a power of ten, such as 5 × 10^9, is written
 out in full, 5000000000, and its span is the words that write it.
 
@@ -523,8 +525,13 @@ Their digest covers the decisions as submitted, before admission resolves local
 IDs, merges matching claims or adds follow-up work. The compiler checks the
 digest and repeats admission on the accepted base, using the recorded completion
 time. When a PR admits several runs, the compiler checks each admission against
-the records left by the preceding one. Maintenance can review a claim’s grade
-and answers. Only admission can change its envelope, edition or history.
+the records left by the preceding one. A claim can be reassessed while active
+and withdrawn by a later admission in the same PR. A first reassessment needs
+the claim's grade on the base branch. If one run creates a claim and another
+would reassess it, merge the first run before submitting the second PR.
+
+Maintenance can review a claim’s grade and answers. Only admission can change
+its envelope, edition or history.
 Every record the writer produces must match the proposed change, including
 the sources, evidence, study records and closure. The edition named on a claim
 or in its history must have admitted or released that claim.
