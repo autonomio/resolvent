@@ -199,6 +199,39 @@ class WithdrawnStudyTests(unittest.TestCase):
 
 
 class UnstatedOutcomeTests(unittest.TestCase):
+    def test_an_unstated_time_point_never_matches_a_text_label(self):
+        for label in ('unknown', 'unreported', 'not_applicable'):
+            state = {'state': label}
+            for given, requested in ((state, label), (label, state)):
+                with self.subTest(given=given, requested=requested):
+                    p = two_studies(10)
+                    p['studies'][0]['sharing'][0]['outcomes'][0]['outcome']['time_point'] = given
+                    p['claims'][0]['envelope']['outcome']['time_point'] = requested
+                    with self.assertRaisesRegex(Invalid, 'worth 1.0000'):
+                        validate_state(state_for(p), ROOT)
+
+    def test_notes_do_not_distinguish_shared_counts(self):
+        for field in ('measurement', 'time_point', 'unit', 'from', 'value', 'shares', 'analysis_population'):
+            with self.subTest(field=field):
+                p = two_studies(10)
+                links = p['studies'][0]['sharing']
+                links.append(copy.deepcopy(links[0]))
+                for i, link in enumerate(links):
+                    item = link['outcomes'][0]
+                    item['shared'] += 20 * i
+                    state = {'state': 'unknown', 'note': f'Note {i}'}
+                    if field == 'shares':
+                        link[field] = state
+                    elif field == 'analysis_population':
+                        item[field] = state
+                    elif field in ('measurement', 'time_point'):
+                        item['outcome'][field] = state
+                    else:
+                        item['outcome']['time_point'] = {
+                            'value': {'decimal': '1'}, 'unit': 'week', 'from': 'randomization', field: state}
+                with self.assertRaisesRegex(Invalid, 'duplicate shared outcome'):
+                    validate_state(state_for(p), ROOT)
+
     def test_unlinked_studies_count_as_overlapping_when_the_outcome_is_unstated(self):
         a, b = 'nct:NCT01234567', 'nct:NCT07654321'
         records = {a: [{'id': a, 'sharing': []}], b: [{'id': b, 'sharing': []}]}

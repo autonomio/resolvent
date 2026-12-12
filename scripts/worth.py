@@ -83,14 +83,21 @@ class Worth:
         return Fraction(self.studies ** 2) / (self.studies + low + high)
 
 
+def field_key(value: Any) -> str:
+    """Distinguish stated text from unstated fields without treating explanatory notes as data."""
+    if isinstance(value, dict) and 'state' in value:
+        value = {'state': value['state']}
+    return json.dumps(value, sort_keys=True)
+
+
 def time_point(value: Any) -> Any:
     """A time point as it is compared: text as written; a typed time point as its value, unit and start, with the
     value as an exact fraction and without its span; an unstated one as its state."""
     if not isinstance(value, dict) or 'state' in value:
-        return value.get('state') if isinstance(value, dict) else value
+        return field_key(value)
     number = value['value']
     return (Fraction(number['decimal']) if 'decimal' in number else number['state'],
-            json.dumps(value['unit'], sort_keys=True), json.dumps(value['from'], sort_keys=True))
+            field_key(value['unit']), field_key(value['from']))
 
 
 def stated_time_point(value: Any) -> bool:
@@ -105,17 +112,15 @@ def matches_outcome(entry: dict, outcome: dict) -> bool:
     """Check whether the shared counts describe the claim’s outcome."""
     identity = entry['outcome']
     measurement = identity.get('measurement')
-    return (identity['name'] == outcome.get('name')
+    return (isinstance(identity['name'], str) and identity['name'] == outcome.get('name')
+            and stated_time_point(identity['time_point']) and stated_time_point(outcome.get('time_point'))
             and time_point(identity['time_point']) == time_point(outcome.get('time_point'))
             and (not isinstance(measurement, str) or measurement == outcome.get('measurement')))
 
 
 def population_key(entry: dict) -> str:
     """Identify the population independently of the explanation of an unstated value."""
-    value = entry.get('analysis_population', {'state': 'unreported'})
-    if isinstance(value, dict) and 'state' in value:
-        value = {'state': value['state']}
-    return json.dumps(value, sort_keys=True)
+    return field_key(entry.get('analysis_population', {'state': 'unreported'}))
 
 
 def sharing_counts(entry: dict) -> tuple[int | None, int | None, int | None]:
@@ -128,7 +133,7 @@ def sharing_counts(entry: dict) -> tuple[int | None, int | None, int | None]:
 
 
 def _population(reports: dict) -> str | None:
-    itt = json.dumps('intention_to_treat')
+    itt = field_key('intention_to_treat')
     if itt in reports:
         return itt
     if len(reports) == 1:
@@ -173,7 +178,7 @@ def worth(study_ids: list[str], outcome: Any, records: dict[str, list[dict]], re
                 pair = tuple(sorted((study_id, other)))
                 observations = reports[pair]
                 for entry in link['outcomes']:
-                    if stated and matches_outcome(entry, outcome):
+                    if matches_outcome(entry, outcome):
                         shared, size, other_size = sharing_counts(entry)
                         sizes = (size, other_size) if study_id == pair[0] else (other_size, size)
                         observations[population_key(entry)].add((study_id, (shared, *sizes)))

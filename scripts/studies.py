@@ -9,7 +9,8 @@ import copy
 from collections.abc import Callable
 
 from scripts import envelopes, model
-from scripts.worth import LOW_FLOOR, Worth, matches_outcome, population_key, sharing_counts, time_point, worth, worth_report
+from scripts.worth import (LOW_FLOOR, Worth, field_key, matches_outcome, population_key, sharing_counts,
+                           time_point, worth, worth_report)
 
 REPORT_KEYS = ('doi', 'openalex', 'pmid')
 
@@ -47,8 +48,8 @@ def check_study(study: dict, owners: dict[str, str]) -> None:
         model.fail(target != identity, f"{study['id']}: a study cannot share with itself")
         for entry in link['outcomes']:
             outcome = entry['outcome']
-            key = (target, model.digest(link['shares']), outcome['name'], time_point(outcome['time_point']),
-                   model.digest(outcome.get('measurement')), population_key(entry))
+            key = (target, field_key(link['shares']), outcome['name'], time_point(outcome['time_point']),
+                   field_key(outcome.get('measurement')), population_key(entry))
             model.fail(key not in seen, f"{study['id']}: duplicate shared outcome for this population")
             seen.add(key)
             shared, *sizes = sharing_counts(entry)
