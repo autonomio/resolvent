@@ -220,6 +220,13 @@ def claim_worth_report(claim: dict, study: Callable[[str], dict]) -> dict | None
     return worth_report(canonical_worth(claim, named), {i: record['key'] for i, record in named.items()})
 
 
+def admission_uncertainty(item: dict) -> dict:
+    """The original grade decision and its calculation, even after the study records change."""
+    return {'submission_id': item['submission_id'], 'edition': item['edition'],
+            'requested': item['uncertainty_before'], 'assigned': item['uncertainty_after'],
+            'reason': 'worth_below_1_8', 'worth': item['worth']}
+
+
 def revealed_sharing(claim: dict, sent: list[dict], mapping: dict[str, str], studies: dict[str, dict]) -> list[dict]:
     """The sharing entries a run sent between a claim's studies for the claim's outcome."""
     named = set(claim['envelope']['design']['study_ids'])

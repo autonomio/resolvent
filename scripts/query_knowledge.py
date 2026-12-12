@@ -49,9 +49,14 @@ def claim_assessment(members, claims, current, supplied, limit, offset):
     ratings = [{'claim_id': cid, 'uncertainty': claims[cid]['uncertainty'],
                 'assessment': current.get(cid)} for cid in members]
     for cid in members:
-        if cid not in current:
-            ratings.extend({'claim_id': cid, 'uncertainty': item['uncertainty'], 'assessment': item['id']}
-                           for item in supplied[cid] if item['uncertainty'] != claims[cid]['uncertainty'])
+        if cid in current:
+            continue
+        initial = claims[cid].get('admission_uncertainty')
+        for item in supplied[cid]:
+            if initial and item['id'].startswith(initial['submission_id'] + '/') and item['uncertainty'] == initial['requested']:
+                continue
+            if item['uncertainty'] != claims[cid]['uncertainty']:
+                ratings.append({'claim_id': cid, 'uncertainty': item['uncertainty'], 'assessment': item['id']})
     values = {item['uncertainty'] for item in ratings}
     return {'status': 'agreed' if len(values) == 1 else 'disputed',
             'uncertainty': next(iter(values)) if len(values) == 1 else None,

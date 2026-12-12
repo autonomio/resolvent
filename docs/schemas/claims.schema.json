@@ -27,6 +27,24 @@
         "high"
       ]
     },
+    "admission_uncertainty": {
+      "description": "The producer's requested grade, the grade assigned and the worth recorded in the admission closure.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["submission_id", "edition", "requested", "assigned", "reason", "worth"],
+      "properties": {
+        "submission_id": {"$ref": "#/properties/edition/properties/submission_id"},
+        "edition": {"$ref": "#/properties/edition/properties/number"},
+        "requested": {"const": "low"},
+        "assigned": {"const": "medium"},
+        "reason": {"const": "worth_below_1_8"},
+        "worth": {
+          "type": "object",
+          "required": ["exact", "decimal", "at_least_1_8", "studies", "pairs"],
+          "properties": {"at_least_1_8": {"const": false}}
+        }
+      }
+    },
     "evidence_ids": {
       "type": "array",
       "items": {

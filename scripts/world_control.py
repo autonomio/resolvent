@@ -26,7 +26,7 @@ from scripts.editions import Admission, canonical_id, dependents, local_ids, stu
 from scripts.model_operations import (GroupedCycle, apply_operations, check_merges, current_assessments, equivalence_groups,
                                      model_digest, operation_records)
 from scripts.recent_recovery import cycle_blocks, pending_recoveries, replay_operations
-from scripts.studies import claim_worth_report, lowered_claims, revealed_sharing
+from scripts.studies import admission_uncertainty, claim_worth_report, lowered_claims, revealed_sharing
 
 FAMILIES = ('claims', 'evidence', 'sources', 'graph', 'questions', 'studies', 'briefs')
 
@@ -158,20 +158,22 @@ def admission_changes(state: dict[str, dict], submission_id: str, decisions: dic
     for claim_id in lowered_claims(canonical_claims, canonical_studies):
         claim = canonical_claims[claim_id]
         report = claim_worth_report(claim, canonical_studies.__getitem__)
-        operation_id = None
-        if claim_id not in idx.get('claims', {}):
-            set_record(f'claims/{claim_id}.yaml', {**claim, 'uncertainty': 'medium'})
+        existing = claim_id in idx.get('claims', {})
+        operation_id = 'worth-' + claim_id.lower() if existing else None
+        item = {'claim_id': claim_id, 'operation_id': operation_id, 'submission_id': submission_id,
+                'edition': edition, 'uncertainty_before': claim['uncertainty'], 'uncertainty_after': 'medium',
+                'worth': report,
+                'sharing': revealed_sharing(claim, p.get('studies', []), maps['studies'], canonical_studies)}
+        reassessments.append(item)
+        if not existing:
+            set_record(f'claims/{claim_id}.yaml', {**claim, 'uncertainty': item['uncertainty_after'],
+                                                   'admission_uncertainty': copy.deepcopy(admission_uncertainty(item))})
         else:
-            operation_id = 'worth-' + claim_id.lower()
             worth_operations.append({
                 'id': operation_id, 'kind': 'reassessment', 'subject_ids': [claim_id], 'basis_ids': [submission_id],
                 'uncertainty': 'medium', 'predecessors': {claim_id: current.get(claim_id)},
                 'reason': (f"Run {submission_id} edition {edition} puts this claim's studies at a worth of {report['decimal']}, "
                            'below the 1.8 that low uncertainty needs; it is held at medium until maintenance reassesses it.')})
-        reassessments.append({'claim_id': claim_id, 'operation_id': operation_id, 'submission_id': submission_id,
-                              'edition': edition, 'uncertainty_before': 'low', 'uncertainty_after': 'medium',
-                              'worth': report,
-                              'sharing': revealed_sharing(claim, p.get('studies', []), maps['studies'], canonical_studies)})
     operations = []
     if worth_operations:
         operations, worth_changes = apply_operations(after, worth_operations, read_state=state)

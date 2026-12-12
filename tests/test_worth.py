@@ -141,6 +141,16 @@ def two_studies(shared, token='1' * 32):
     return p
 
 
+def combined_records():
+    first = two_studies(30)
+    first['claims'][0]['uncertainty'] = 'high'
+    base = admitted(first)
+    later = two_studies(10, '2' * 32)
+    later['claims'][0]['statement'] += ' Synthetic variant.'
+    later['questions'] = [{'id': 'q1', 'question': 'Synthetic question?', 'claim_ids': ['c1']}]
+    return first, later, base, admit(copy.deepcopy(base), later)
+
+
 class WithdrawnStudyTests(unittest.TestCase):
     def test_a_study_with_no_counted_record_counts_for_nothing(self):
         from scripts.studies import worth_report
@@ -273,13 +283,7 @@ class LowUncertaintyTests(unittest.TestCase):
 
     def test_a_new_claim_below_the_floor_on_combined_records_starts_at_medium(self):
         from test_editions import delta
-        first = two_studies(30)
-        first['claims'][0]['uncertainty'] = 'high'
-        base = admitted(first)
-        later = two_studies(10, '2' * 32)
-        later['claims'][0]['statement'] += ' Synthetic variant.'
-        state = copy.deepcopy(base)
-        admit(state, later)
+        _, later, base, state = combined_records()
         validate_state(state, ROOT, True)
         delta(base, state)
         closure = state['briefs/closed/BC-' + '2' * 32 + '.yaml']
@@ -291,6 +295,13 @@ class LowUncertaintyTests(unittest.TestCase):
         self.assertEqual(later['claims'][0]['uncertainty'], 'low')
         self.assertEqual(state[f'claims/{cid}.yaml']['uncertainty'], 'medium')
         self.assertIn(cid, awaiting_reassessment(state))
+        claim = state[f'claims/{cid}.yaml']
+        self.assertEqual(claim['admission_uncertainty'], {
+            'submission_id': later['id'], 'edition': 1, 'requested': 'low', 'assigned': 'medium',
+            'reason': 'worth_below_1_8', 'worth': item['worth']})
+        claim['admission_uncertainty']['worth']['pairs'][0]['shared'] = 10
+        with self.assertRaisesRegex(Invalid, 'initial uncertainty differs'):
+            validate_state(state, ROOT, True)
 
     def test_a_later_run_revealing_sharing_holds_the_claim_at_medium_for_maintenance(self):
         s = admitted(two_studies(10))
@@ -348,6 +359,52 @@ class WorthOutputTests(unittest.TestCase):
             patcher = mock.patch.object(module, 'ROOT', ROOT)
             patcher.start()
             self.addCleanup(patcher.stop)
+
+    @mock.patch('test_model_operations.ROOT', ROOT)
+    def test_maintenance_can_restore_low_without_losing_the_admission_calculation(self):
+        from test_editions import delta, following
+        from test_model_operations import maintain, reassessment
+
+        def query_for(state):
+            fixture = QueryFixture(state)
+            self.addCleanup(fixture.temp.cleanup)
+            return fixture.query
+
+        first, _, _, state = combined_records()
+        cid, = awaiting_reassessment(state)
+        query = query_for(state)
+        view = query.lookup(cid)
+        initial = view['record']['admission_uncertainty']
+        supplied, = query.assessments(cid)['items']
+        self.assertEqual(supplied['uncertainty'], 'low')
+        self.assertEqual(view['current_assessment']['uncertainty'], 'medium')
+        self.assertEqual(initial['worth'], view['worth'])
+        pair, = initial['worth']['pairs']
+        self.assertEqual(set(pair['study_ids']), set(query.records['studies']))
+        self.assertEqual((pair['shared'], pair['size'], pair['other_size']), (30, 100, 100))
+        qid, = query.records['questions']
+        exported = query.research_state(qid, repository='example/world', complete=True)
+        self.assertEqual(exported['claims'][0]['admission_uncertainty'], initial)
+        self.assertEqual(exported['assessments'][cid]['uncertainty'], 'medium')
+        jsonschema.validate(exported, RESEARCH_STATE)
+        with self.assertRaisesRegex(Invalid, 'at least 1.8'):
+            maintain(state, [reassessment(state, [cid], 'low')], seeds=[cid])
+
+        def correct(p):
+            p['studies'][0]['sharing'][0]['outcomes'][0].update(shared=10, size=90, other_size=90)
+
+        corrected = admit(copy.deepcopy(state), following(first, correct))
+        delta(state, corrected)
+        self.assertIn(cid, awaiting_reassessment(corrected))
+        self.assertEqual(corrected[f'claims/{cid}.yaml']['uncertainty'], 'medium')
+        raised, _, _ = maintain(corrected, [reassessment(corrected, [cid], 'low')], seeds=[cid])
+        validate_state(raised, ROOT, True)
+        delta(corrected, raised)
+        self.assertNotIn(cid, awaiting_reassessment(raised))
+        view = query_for(raised).lookup(cid)
+        self.assertEqual(view['worth']['exact'], '9/5')
+        self.assertEqual(view['current_assessment']['uncertainty'], 'low')
+        self.assertEqual(view['record']['admission_uncertainty'], initial)
 
     def test_research_state_reads_a_claim_whose_design_is_unstated(self):
         p = two_studies(10)

@@ -541,7 +541,13 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
     from scripts.editions import history_links
     receipts = idx.get("edition_closure", {})
     expected_links = set()
+    initial_grades = {}
     for record in receipts.values():
+        for item in record.get("worth_reassessments", []):
+            if item["operation_id"] is None:
+                cid = item["claim_id"]
+                fail(cid not in initial_grades, f"{cid}: two admissions set its initial grade")
+                initial_grades[cid] = studies.admission_uncertainty(item)
         run, number = record["submission_id"], record["edition"]
         sent = idx["edition"][f"{run}/{number}"]
         previous = None if number == 1 else (idx["edition"][f"{run}/{number - 1}"], receipts[f"{record['id']}/{number - 1}"])
@@ -553,6 +559,8 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
     held = {key: {d["claim_id"] for d in record["claim_dispositions"]} |
                  {r["claim_id"] for r in record.get("releases", [])} for key, record in receipts.items()}
     for cid, claim in claims.items():
+        fail(claim.get("admission_uncertainty") == initial_grades.get(cid),
+             f"{cid}: initial uncertainty differs from its admission")
         versions = [(h["submission_id"], h["edition"]) for h in claim.get("history", [])]
         if "edition" in claim:
             versions.append((claim["edition"]["submission_id"], claim["edition"]["number"]))
@@ -656,6 +664,8 @@ def check_closure(c: dict, p: dict, claims: dict[str, dict], state: dict[str, di
                  f"{sid}: a claim released as {release['reason'].replace('_', ' ')} has no replacement")
             fail(set(release["dependents"]) <= set(claims), f"{sid}: a release names an unknown dependent claim")
     no_duplicates([r["claim_id"] for r in c.get("worth_reassessments", [])], f"{sid}.worth_reassessments")
+    proposed = {x["id"]: x["uncertainty"] for x in p["claims"]}
+    created = {d["claim_id"]: proposed[d["candidate_id"]] for d in c["claim_dispositions"] if d["disposition"] == "created"}
     for item in c.get("worth_reassessments", []):
         fail((item["submission_id"], item["edition"]) == (sid, edition_number(c)),
              f"{sid}: a worth reassessment names another run or edition than its closure")
@@ -665,8 +675,8 @@ def check_closure(c: dict, p: dict, claims: dict[str, dict], state: dict[str, di
              and all({s["study_id"], s["other_study_id"]} <= listed for s in item["sharing"]),
              f"{sid}: a worth reassessment of {item['claim_id']} pairs studies it does not list")
         if item["operation_id"] is None:
-            fail(f"claims/{item['claim_id']}.yaml" in c["created"]["claims"],
-                 f"{sid}: only a new claim can start at medium without a reassessment operation")
+            fail(created.get(item["claim_id"]) == "low" and f"claims/{item['claim_id']}.yaml" in c["created"]["claims"],
+                 f"{sid}: only a new claim proposed at low can start at medium without a reassessment operation")
             continue
         fail(any(op["id"] == item["operation_id"] and op["kind"] == "reassessment" and item["claim_id"] in op["subject_ids"]
                  for op in c.get("model_operations", [])),

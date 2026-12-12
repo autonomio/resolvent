@@ -575,9 +575,17 @@ studies.
 
 A run may propose low uncertainty for a new claim whose studies overlap more
 than the run reports. If the combined records put worth below 1.8, the claim
-starts at medium. The closure records the proposed grade, the initial grade
-and the calculation in `worth_reassessments`. Its `operation_id` is null because
-the claim had no previous grade. Maintenance reviews the claim.
+starts at medium and enters the maintenance queue. The claim's
+`admission_uncertainty` records the run and edition, the requested and assigned
+grades, and the worth calculation with the studies, shared counts and sizes.
+The closure keeps the same calculation in `worth_reassessments`. Its
+`operation_id` is null because the claim had no previous grade.
+
+Query results and research-state exports keep this original calculation on the
+claim and show its current `worth` separately. The producer's request stays in
+the assessment history. The current assessment uses the assigned grade until
+a reassessment changes it. If later evidence brings worth to 1.8 or more,
+maintenance can raise the claim to low uncertainty.
 
 A later run can reveal sharing that lowers an existing low claim's worth below 1.8.
 The run is still admitted. Its admission lowers each such claim to medium through a

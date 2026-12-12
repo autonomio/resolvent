@@ -482,7 +482,10 @@ fixed client protocol and live workflow remain at 1.0 and 1.0.3.
 Core 1.17.0 admits what core 1.16.0 defined. Admission carries claim envelopes into
 canonical claims, stores each study once as a study record, and computes worth
 across runs; a low-uncertainty claim whose envelope names its studies needs a worth
-of at least 1.8. A contribution's later editions are admitted: every edition and
+of at least 1.8. When the combined study records put a new claim below that
+threshold, the canonical claim keeps the grade decision and its calculation.
+This affects query output only on the receiving side. The plugin still submits
+the producer's grade. A contribution's later editions are admitted: every edition and
 its closure are kept, claims a later edition drops or changes are withdrawn or
 replaced, and maintenance reassesses what they leave behind. Version 1.4 is still
 not accepted: the contract registry's submission protocol versions, the ingestion
