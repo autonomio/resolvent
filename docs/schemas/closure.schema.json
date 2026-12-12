@@ -600,7 +600,11 @@
       },
       "then": {
         "required": [
-          "edition"
+          "edition",
+          "admission_decisions",
+          "model_operations",
+          "model_base_sha256",
+          "model_decisions_sha256"
         ],
         "properties": {
           "counts": {

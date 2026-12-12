@@ -1142,6 +1142,24 @@ class EditionAdmissionTests(unittest.TestCase):
 
 
 class EditionStateTests(unittest.TestCase):
+    def test_every_edition_keeps_the_original_decisions_operations_and_digests(self):
+        p = first()
+        p['connectors'] = [{'id': 'r1', 'from': 'c1', 'to': 'c2', 'type': 'coupling', 'spec': 'structural:weak:balanced',
+                            'uncertainty': 'high', 'reason': 'Supplied relation.', 'evidence_ids': ['e1']}]
+        state = admit(admit({}, p), following(p, lambda r: r.update(connectors=[])))
+        fields = ('admission_decisions', 'model_operations', 'model_base_sha256', 'model_decisions_sha256')
+        for number in (1, 2):
+            for missing in [(field,) for field in fields] + [fields]:
+                with self.subTest(number=number, missing=missing):
+                    changed = copy.deepcopy(state)
+                    receipt = changed[edition_path('edition_closure', state[CLOSURE]['id'], number)]
+                    for field in missing:
+                        del receipt[field]
+                    if number == 2:
+                        changed[CLOSURE] = receipt
+                    with self.assertRaisesRegex(Invalid, 'required property'):
+                        validate_state(changed, ROOT, True)
+
     def test_a_sent_edition_awaits_admission_after_the_closure_of_the_one_before(self):
         s = admit({}, first())
         sent(s, following(s[f'input-artefacts/{RUN}.json'], second))
