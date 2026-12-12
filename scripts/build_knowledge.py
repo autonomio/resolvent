@@ -232,7 +232,7 @@ def projection(state: dict[str, dict], multipart_files: dict[str, str] | None = 
         result['format_version'] = PINNED_FORMAT_VERSION
         result['pinned'] = pinned_index(state, records['claims'], reference_pointers)
         result['provenance'] = {path: submission_reference(record, input_files[path])
-                                if family(path) == 'submission' else record
+                                if family(path) in ('submission', 'edition') else record
                                 for path, record in result['provenance'].items()}
         return result
     if multipart_files:

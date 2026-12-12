@@ -1,0 +1,183 @@
+"""Check claim values and references before and after local IDs become canonical IDs."""
+from __future__ import annotations
+
+import copy
+import re
+from decimal import Decimal, InvalidOperation
+from fractions import Fraction
+from typing import Any
+
+from scripts import model
+
+
+def numbers(node: Any) -> list[dict]:
+    """Every number object (one with a `decimal`) inside an envelope."""
+    if isinstance(node, dict):
+        found = [node] if 'decimal' in node else []
+        return found + [n for value in node.values() for n in numbers(value)]
+    if isinstance(node, list):
+        return [n for value in node for n in numbers(value)]
+    return []
+
+
+SUPERSCRIPT = str.maketrans('\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079\u207a\u207b', '0123456789+-')
+POWER = re.compile('([+\\-\u2212]?[0-9]+(?:\\.[0-9]+)?)(?:\\s*[x\u00d7\u00b7]\\s*10\\s*(?:\\^\\s*([+\\-\u2212]?[0-9]+)'
+                   '|([\u207a\u207b]?[\u2070\u00b9\u00b2\u00b3\u2074-\u2079]+))|[eE]([+\\-\u2212]?[0-9]+))')
+
+
+SEPARATOR = re.compile('(?<=[0-9])[,\u2009\u202f\u00a0 ](?=[0-9]{3})')
+
+
+def states(text: str, decimal: str) -> bool:
+    """Whether a span's text writes the decimal: the same sign, digits and point, allowing thousands separators, a
+    minus sign written as U+2212 and a leading plus, or a power of ten exactly equal to it."""
+    found = POWER.fullmatch(text)
+    if found:
+        power = found.group(2) or (found.group(3) or '').translate(SUPERSCRIPT) or found.group(4)
+        try:
+            return Decimal(f'{found.group(1)}e{power}'.replace('−', '-')) == Decimal(decimal)
+        except InvalidOperation:
+            return False
+    written = SEPARATOR.sub('', text.replace('\u2212', '-'))
+    return (written[1:] if written.startswith('+') else written) == decimal
+
+
+def spans_fit(envelope: dict, statement: str) -> bool:
+    """Whether every span of the envelope holds its text in the statement and writes its decimal."""
+    try:
+        check_spans({'id': '', 'statement': statement, 'envelope': envelope})
+    except model.Invalid:
+        return False
+    return True
+
+
+def check_spans(claim: dict) -> None:
+    """A span's text is in the statement at its position, counted in code points, and writes the decimal, as `states`
+    decides."""
+    statement = claim['statement']
+    for number in numbers(claim['envelope']):
+        span = number.get('span')
+        if span is None:
+            continue
+        model.fail(span['end'] <= len(statement) and statement[span['start']:span['end']] == span['text'],
+             f"{claim['id']}: span {span['start']}–{span['end']} does not hold {span['text']!r} in the statement")
+        model.fail(states(span['text'], number['decimal']),
+             f"{claim['id']}: span {span['text']!r} does not write {number['decimal']}")
+
+
+NON_NEGATIVE = ('events', 'total', 'sd', 'size')
+SCALE = {'fraction': Fraction(1), 'percent': Fraction(100)}
+
+
+def _value(node: Any) -> Fraction | None:
+    return Fraction(node['decimal']) if isinstance(node, dict) and 'decimal' in node else None
+
+
+def _ordered(node: Any, claim_id: str) -> None:
+    if isinstance(node, list):
+        for value in node:
+            _ordered(value, claim_id)
+        return
+    if not isinstance(node, dict):
+        return
+    for low, high in (('low', 'high'), ('minimum', 'maximum')):
+        a, b = _value(node.get(low)), _value(node.get(high))
+        if a is not None and b is not None:
+            model.fail(a <= b, f"{claim_id}: its {low} {node[low]['decimal']} is above its {high} {node[high]['decimal']}")
+    kind = node.get('kind')
+    if kind in ('standard_deviation', 'standard_error') and _value(node.get('number')) is not None:
+        model.fail(_value(node['number']) >= 0, f"{claim_id}: a {kind.replace('_', ' ')} is negative")
+    if kind == 'confidence_interval' and isinstance(node.get('level'), str):
+        model.fail(0 < Fraction(node['level']) <= 100, f"{claim_id}: a confidence level of {node['level']} is outside 0 to 100")
+    if kind in ('dose', 'duration', 'age', 'sample_size'):
+        for name in ('value', 'low', 'high'):
+            found = _value(node.get(name))
+            model.fail(found is None or found >= 0, f"{claim_id}: a {kind.replace('_', ' ')} is negative")
+    for value in node.values():
+        _ordered(value, claim_id)
+
+
+def check_numbers(claim: dict) -> None:
+    """Every low is at most its high and every minimum at most its maximum; a confidence level lies above 0 and at
+    most 100; a standard deviation or error, a dose, duration, age or sample size, and a group's events, total, SD and
+    size are never negative; a binary group's proportion lies within its scale; and groups have distinct names."""
+    _ordered(claim['envelope'], claim['id'])
+    value = (claim['envelope'].get('assertion') or {}).get('value')
+    if not isinstance(value, dict) or value.get('type') != 'group_comparison':
+        return
+    names = [group['name'] for group in value['groups'] if 'name' in group]
+    model.no_duplicates(names, f"{claim['id']}: group comparison names")
+    for index, group in enumerate(value['groups'], 1):
+        for name in NON_NEGATIVE:
+            found = _value(group.get(name))
+            model.fail(found is None or found >= 0, f"{claim['id']}: group {index} has a negative {name}")
+        proportion = _value(group.get('proportion'))
+        if proportion is not None and value.get('proportion_scale') in SCALE:
+            model.fail(0 <= proportion <= SCALE[value['proportion_scale']],
+                       f"{claim['id']}: group {index} has a proportion outside its {value['proportion_scale']} scale")
+        events, total = group.get('events', {}).get('decimal'), group.get('total', {}).get('decimal')
+        if events is not None and total is not None:
+            model.fail(Fraction(events) <= Fraction(total),
+                       f"{claim['id']}: group {index} has {events} events of {total}")
+
+
+def check(claim: dict, studies: set, sources: set, *, canonical: bool = False) -> None:
+    if 'envelope' not in claim:
+        return
+    check_spans(claim)
+    check_numbers(claim)
+    label, envelope = claim['id'], claim['envelope']
+    named = set(envelope.get('design', {}).get('study_ids', []))
+    missing = 'an unknown study record' if canonical else 'a study without a study record'
+    model.fail(named <= studies, f"{label}: its envelope names {missing}")
+    provenance = envelope.get('provenance', {})
+    model.fail(set(provenance.get('evidence_ids', [])) <= set(claim['evidence_ids']),
+               f"{label}: envelope provenance names evidence the claim does not use")
+    model.fail(set(provenance.get('source_ids', [])) <= sources, f"{label}: envelope provenance names an unknown source")
+    for assessment in envelope.get('assessments', []):
+        if assessment['kind'] == 'study_bias':
+            model.fail(assessment['study_id'] in named, f"{label}: a study-bias assessment names a study outside design")
+
+
+def comparable(envelope: dict | None) -> dict | None:
+    """The envelope without the evidence and sources its provenance lists, which differ between runs that say the
+    same thing."""
+    if envelope is None:
+        return None
+    result = copy.deepcopy(envelope)
+    for name in ('evidence_ids', 'source_ids'):
+        result.get('provenance', {}).pop(name, None)
+    return result
+
+
+def joined_envelope(envelope: dict, other: dict) -> dict:
+    """An envelope joined by an identical one: its provenance lists the evidence and sources of both."""
+    result = copy.deepcopy(envelope)
+    for name in ('evidence_ids', 'source_ids'):
+        listed = [*envelope.get('provenance', {}).get(name, []), *other.get('provenance', {}).get(name, [])]
+        if listed:
+            result.setdefault('provenance', {})[name] = list(dict.fromkeys(listed))
+    return result
+
+
+def canonical_envelope(envelope: dict, studies: dict[str, str], evidence: dict[str, str],
+                       sources: dict[str, str], claim_id: str) -> dict:
+    """The envelope with the contribution's study keys, evidence and source IDs replaced by canonical IDs."""
+    result = copy.deepcopy(envelope)
+
+    def mapped(mapping: dict[str, str], value: Any, what: str) -> str:
+        model.fail(value in mapping, f'{claim_id}: envelope names an unknown {what} {value}')
+        return mapping[value]
+
+    design = result.get('design')
+    if isinstance(design, dict) and 'study_ids' in design:
+        design['study_ids'] = [mapped(studies, key, 'study') for key in design['study_ids']]
+    provenance = result.get('provenance') or {}
+    if 'evidence_ids' in provenance:
+        provenance['evidence_ids'] = [mapped(evidence, value, 'evidence record') for value in provenance['evidence_ids']]
+    if 'source_ids' in provenance:
+        provenance['source_ids'] = [mapped(sources, value, 'source') for value in provenance['source_ids']]
+    for assessment in result.get('assessments') or []:
+        if 'study_id' in assessment:
+            assessment['study_id'] = mapped(studies, assessment['study_id'], 'study')
+    return result

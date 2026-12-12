@@ -10,7 +10,8 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from scripts.model import DATA_ROOTS, Invalid, indexes, load_state
+from scripts.editions import transfers
+from scripts.model import DATA_ROOTS, Invalid, indexes, load_state, receipt_ref
 
 
 def recent_workset(root: Path, hours: int = 24, now: datetime | None = None) -> dict | None:
@@ -35,12 +36,75 @@ def recent_workset(root: Path, hours: int = 24, now: datetime | None = None) -> 
     return record
 
 
+def awaiting_reassessment(state: dict) -> dict[str, str]:
+    """Claims an admission held at medium because their worth fell below 1.8, with why, until maintenance reviews them
+    or a later reassessment replaces the admission's."""
+    from scripts.model_operations import current_assessments, operation_records
+    current = current_assessments(operation_records(state))
+    idx = indexes(state)
+    maintenance = [m for m in idx.get('maintenance', {}).values() if m['status'] == 'completed']
+    waiting = {}
+    for closure in [*idx.get('closure', {}).values(), *idx.get('edition_closure', {}).values()]:
+        for item in closure.get('worth_reassessments', []):
+            claim_id = item['claim_id']
+            reviewed = reviewed_after(maintenance, claim_id, closure)
+            if current.get(claim_id) == receipt_ref(closure) + '#' + item['operation_id'] and not reviewed:
+                waiting[claim_id] = (f"{claim_id}: held at medium because run {item['submission_id']} edition "
+                                     f"{item['edition']} put its studies at a worth of {item['worth']['decimal']}; "
+                                     'reassess its uncertainty')
+    return waiting
+
+
+def reviewed_after(maintenance: list[dict], claim_id: str, closure: dict) -> bool:
+    """Whether a completed maintenance pass created after the closure, compared as instants, reviewed the claim."""
+    closed = instant(closure['completed_at'])
+    return closed is not None and any(claim_id in m['reviewed_claim_ids'] and (instant(m['created_at']) or closed) > closed
+                                      for m in maintenance)
+
+
+def instant(value: str) -> datetime | None:
+    """An RFC 3339 time as an instant; one without an offset is read as UTC, as Resolvent writes its times. A value
+    that is not a time gives None, so nothing is cleared on it."""
+    try:
+        found = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+    return found if found.tzinfo is not None else found.replace(tzinfo=timezone.utc)
+
+
+def awaiting_recheck(state: dict) -> dict[str, str]:
+    """Claims a later edition released while they keep other runs' evidence, existing claims that a changed candidate
+    joined as the replacement of a released claim, and claims using a released claim as a premise, with why, until a
+    completed maintenance pass created after that edition reviews them."""
+    idx = indexes(state)
+    maintenance = [m for m in idx.get('maintenance', {}).values() if m['status'] == 'completed']
+    waiting = {}
+    for closure in idx.get('edition_closure', {}).values():
+        previous = idx['edition_closure'].get(f"{closure['id']}/{closure['edition'] - 1}", {})
+        moved = transfers(previous, closure['claim_dispositions'])
+        for release in closure.get('releases', []):
+            what = (f"run {closure['submission_id']} edition {closure['edition']} "
+                    + ('withdrew' if release['withdrawn'] else 'no longer supports') + f" {release['claim_id']}")
+            found = [] if release['withdrawn'] else [(release['claim_id'], f"{release['claim_id']}: {what}; its evidence and worth changed, so reassess its grade")]
+            for cid in sorted(moved[release['claim_id']]):
+                found.append((cid, f"{cid}: gained run {closure['submission_id']} edition {closure['edition']}'s "
+                              "evidence; reassess its grade"))
+            found += [(cid, f'{cid}: {what}, which it uses as a premise; recheck it') for cid in release['dependents']]
+            for cid, why in found:
+                if not reviewed_after(maintenance, cid, closure):
+                    waiting.setdefault(cid, why)
+    return waiting
+
+
 def workset(root: Path, limit: int = 40) -> dict | None:
     if limit < 2:
         raise ValueError('Maintenance workset limit must be at least 2')
-    idx = indexes(load_state(root))
+    state = load_state(root)
+    idx = indexes(state)
     claims = idx.get('claims', {})
     active = sorted(cid for cid, c in claims.items() if c['state'] == 'active')
+    waiting = {cid: why for cid, why in {**awaiting_recheck(state), **awaiting_reassessment(state)}.items()
+               if cid in active}
     if not active:
         return None
     reviewed = set()
@@ -55,12 +119,13 @@ def workset(root: Path, limit: int = 40) -> dict | None:
                          if record['status'] == 'completed' and not record.get('trigger') and 'window' not in record)
     start = (completed_runs * max(1, limit // 2)) % len(active)
     rotating = active[start:] + active[:start]
-    selected = list(dict.fromkeys(never_reviewed[:limit // 2] + rotating[:limit // 2]))
+    selected = list(dict.fromkeys(list(waiting)[:limit] + never_reviewed[:limit // 2] + rotating[:limit // 2]))[:limit]
     selected += [cid for cid in rotating if cid not in selected][:max(0, limit-len(selected))]
     commit = subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'], text=True).strip()
     return {'schema_version':'1.0','id':'M-'+uuid.uuid4().hex,'status':'pending','base_commit':commit,
             'created_at':datetime.now(timezone.utc).isoformat().replace('+00:00','Z'),
-            'claim_ids':selected,'reviewed_claim_ids':[],'touched_files':[], 'findings':[], 'deferred':[], 'no_change_reason':None}
+            'claim_ids':selected,'reviewed_claim_ids':[],'touched_files':[],
+            'findings':[why for cid, why in waiting.items() if cid in selected], 'deferred':[], 'no_change_reason':None}
 
 
 def main() -> int:

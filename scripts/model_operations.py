@@ -4,7 +4,7 @@ from __future__ import annotations
 import copy
 import re
 
-from scripts.model import CANONICAL_ROOTS, Invalid, digest, fail, family, indexes, no_duplicates
+from scripts.model import CANONICAL_ROOTS, Invalid, by_id as records_by_id, digest, fail, family, indexes, no_duplicates, receipt_ref
 from scripts.temporal import temporal_scope
 
 OUTCOMES = {'equivalent', 'overlap', 'distinct', 'unresolved'}
@@ -38,17 +38,20 @@ def model_digest(state):
 
 
 def operation_records(state):
+    """Every recorded operation by `receipt#id`. A closure of a schema 1.4 contribution names its edition, so the
+    operations of each admitted edition are kept; the contribution's closure repeats those of its latest edition."""
     result = {}
     for path, record in sorted(state.items()):
-        if family(path) not in ('closure', 'maintenance'):
+        if family(path) not in ('closure', 'edition_closure', 'maintenance'):
             continue
         if family(path) == 'maintenance' and record['status'] != 'completed':
             continue
         for op in record.get('model_operations', []):
             fail(isinstance(op, dict) and isinstance(op.get('id'), str) and
                  LOCAL_ID.fullmatch(op['id']) is not None, 'Invalid model operation ID')
-            ref = record['id'] + '#' + op['id']
-            fail(ref not in result, 'Duplicate model operation: ' + ref)
+            ref = receipt_ref(record) + '#' + op['id']
+            fail(result.get(ref, op) == op and (ref not in result or family(path) != 'maintenance'),
+                 'Duplicate model operation: ' + ref)
             result[ref] = op
     return result
 
@@ -80,7 +83,8 @@ def validate_operations(state, policy_root=None):
         fail(isinstance(reads, dict) and set(subjects + basis) <= set(reads) and
              all(key in known | set(ops) and isinstance(value,str) and re.fullmatch('[0-9a-f]{64}',value)
                  for key,value in reads.items()), 'Operation needs digests of its subjects and supplied basis')
-        fail(ref.split('#')[0] not in reads and ref not in reads, 'An operation cannot cite its own receipt as its basis')
+        fail(ref.split('#')[0].split('/')[0] not in reads and ref not in reads,
+             'An operation cannot cite its own receipt as its basis')
         fingerprint = digest({k:v for k,v in op.items() if k not in ('id','reason')})
         fail(fingerprint not in fingerprints, 'Duplicate model operation result')
         fingerprints.add(fingerprint)
@@ -276,10 +280,10 @@ def apply_operations(state, operations, *, read_state=None):
     base_graph = indexes(state if read_state is None else read_state).get('graph', {})
     by_id = {r['id']: (p, r) for p, r in state.items() if family(p) in CANONICAL_ROOTS}
     current = current_assessments(operation_records(state))
-    reads = {r['id']:r for r in state.values()}
+    reads = records_by_id(state)
     reads.update(operation_records(state))
     if read_state is not None:
-        reads.update({r['id']:r for r in read_state.values()})
+        reads.update(records_by_id(read_state))
         reads.update(operation_records(read_state))
     for supplied in operations:
         op = copy.deepcopy(supplied)

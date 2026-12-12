@@ -1,0 +1,379 @@
+from __future__ import annotations
+
+import copy
+import json
+import unittest
+from unittest import mock
+from fractions import Fraction
+
+import jsonschema
+from test_claim_envelope import study
+from test_envelope_admission import admit, enveloped, records
+from test_model import PROTOCOL_1_4 as ROOT, admitted, state_for
+from test_model_operations import QueryFixture
+
+from scripts import build_knowledge, query_knowledge
+from scripts.gap_finder import awaiting_reassessment
+from scripts.model import Invalid, digest, validate_state
+from scripts.model_operations import current_assessments, operation_records
+from scripts.studies import LOW_FLOOR, canonical_record, planned_studies, worth
+
+RESEARCH_STATE = json.loads((ROOT / 'docs/schemas/research-state.schema.json').read_text())
+OUTCOME = {'name': 'HbA1c', 'time_point': '12 weeks'}
+
+
+def entry(shared, size, other_size, population='intention_to_treat', **outcome):
+    return {'outcome': {**OUTCOME, **outcome}, 'shared': shared, 'size': size, 'other_size': other_size,
+            'analysis_population': population}
+
+
+def record(other, *entries):
+    return {'sharing': [{'study_id': other, 'shares': 'participants', 'outcomes': list(entries)}]} if entries else {}
+
+
+def worth_of(records, outcome=OUTCOME):
+    return worth(list(records), outcome, {k: [v] for k, v in records.items()}, {k: k for k in records})
+
+
+def rounded(found):
+    return round(float(found.approximate()), 2)
+
+
+class WorthTests(unittest.TestCase):
+    def test_the_ontology_table(self):
+        cases = [
+            ({'a': {}}, 1),
+            ({'a': {}, 'b': {}}, 2),
+            ({'a': record('b', entry(10, 100, 100)), 'b': {}}, 1.82),
+            ({'a': record('b', entry(12, 100, 100)), 'b': {}}, 1.79),
+            ({'a': record('b', entry(40, 400, 100)), 'b': {}}, 1.67),
+            ({'a': record('b', entry({'state': 'unknown'}, 100, 100)), 'b': {}}, 1),
+            ({'a': record('b', entry(10, 100, 100)), 'b': {}, 'c': {}}, 2.81),
+        ]
+        for given, expected in cases:
+            with self.subTest(expected=expected):
+                self.assertEqual(rounded(worth_of(given)), expected)
+
+    def test_a_ninth_shared_is_worth_exactly_1_8(self):
+        found = worth_of({'a': record('b', entry(1, 9, 9)), 'b': {}})
+        self.assertEqual(found.approximate(), Fraction(9, 5))
+        self.assertTrue(found.at_least(LOW_FLOOR))
+        self.assertFalse(worth_of({'a': record('b', entry(101, 900, 900)), 'b': {}}).at_least(LOW_FLOOR))
+
+    def test_irrational_correlations_are_decided_exactly(self):
+        self.assertTrue(worth_of({'a': record('b', entry(15, 200, 100)), 'b': {}}).at_least(LOW_FLOOR))
+        sixteen = worth_of({'a': record('b', entry(16, 200, 100)), 'b': {}})
+        self.assertFalse(sixteen.at_least(LOW_FLOOR))
+        self.assertTrue(sixteen.at_least(Fraction(179672, 100000)))
+        self.assertFalse(sixteen.at_least(Fraction(179673, 100000)))
+
+    def test_counts_unknown_by_size_missing_entry_or_unstated_outcome_count_as_one(self):
+        for given, outcome in (
+            ({'a': record('b', entry(10, {'state': 'unreported'}, 100)), 'b': {}}, OUTCOME),
+            ({'a': record('b', entry(10, 100, 100, time_point='24 weeks')), 'b': {}}, OUTCOME),
+            ({'a': record('b', entry(10, 100, 100)), 'b': {}}, {'name': 'HbA1c', 'time_point': {'state': 'unknown'}}),
+            ({'a': record('b', entry(10, 100, 100)), 'b': {}}, None),
+        ):
+            with self.subTest(outcome=outcome, given=given):
+                self.assertEqual(worth_of(given, outcome).approximate(), 1)
+
+    def test_a_typed_time_point_matches_by_value_unit_and_start(self):
+        week = lambda decimal, unit='week', start='randomization': {'value': {'decimal': decimal}, 'unit': unit, 'from': start}
+        spanned = {'value': {'decimal': '6.0', 'span': {'start': 0, 'end': 3, 'text': '6.0'}}, 'unit': 'week', 'from': 'randomization'}
+        given = {'a': record('b', entry(10, 100, 100, time_point=week('6'))), 'b': {}}
+        self.assertEqual(rounded(worth_of(given, {'name': 'HbA1c', 'time_point': spanned})), 1.82)
+        for other in (week('8'), week('6', 'month'), week('6', start='end_of_treatment'), '6 weeks',
+                      {'value': {'state': 'unknown'}, 'unit': 'week', 'from': 'randomization'}):
+            with self.subTest(other=other):
+                self.assertEqual(worth_of(given, {'name': 'HbA1c', 'time_point': other}).approximate(), 1)
+        unknown = {'value': {'decimal': '6'}, 'unit': 'week', 'from': {'state': 'unreported'}}
+        partly = {'a': record('b', entry(10, 100, 100, time_point=unknown)), 'b': {}}
+        self.assertEqual(worth_of(partly, {'name': 'HbA1c', 'time_point': unknown}).approximate(), 1)
+
+    def test_a_pair_judges_its_shared_counts_within_one_analysis_population(self):
+        both = worth_of({'a': record('b', entry(40, 446, 446), entry(30, 416, 416, 'per_protocol')), 'b': {}})
+        [pair] = both.pairs
+        self.assertEqual((pair['shared'], pair['analysis_population'], pair['flagged']), (40, 'intention_to_treat', False))
+        protocol = worth_of({'a': record('b', entry(30, 416, 416, 'per_protocol')),
+                             'b': record('a', entry(30, 416, 416, 'per_protocol'), entry(5, 20, 20, {'other': 'safety set'}))})
+        [pair] = protocol.pairs
+        self.assertEqual((pair['shared'], pair['analysis_population'], pair['flagged']), (30, 'per_protocol', False))
+        unsettled = worth_of({'a': record('b', entry(30, 416, 416, 'per_protocol')),
+                              'b': record('a', entry(5, 20, 20, {'other': 'safety set'}))})
+        [pair] = unsettled.pairs
+        self.assertEqual((pair['shared'], pair['analysis_population'], pair['flagged']), (5, None, True))
+        disagreeing = worth_of({'a': record('b', entry(40, 446, 446)), 'b': record('a', entry(50, 446, 446))})
+        [pair] = disagreeing.pairs
+        self.assertEqual((pair['shared'], pair['flagged']), (50, True))
+
+    def test_a_size_of_zero_shares_nothing(self):
+        self.assertEqual(worth_of({'a': record('b', entry(0, 0, 100)), 'b': {}}).approximate(), 2)
+
+    def test_measurement_is_matched_where_an_entry_gives_one(self):
+        given = {'a': record('b', entry(10, 100, 100, measurement='laboratory assay')), 'b': {}}
+        self.assertEqual(rounded(worth_of(given, {**OUTCOME, 'measurement': 'laboratory assay'})), 1.82)
+        self.assertEqual(worth_of(given, {**OUTCOME, 'measurement': 'home meter'}).approximate(), 1)
+
+    def test_links_on_either_record_agree_or_take_the_highest_and_are_flagged(self):
+        agreeing = worth_of({'a': record('b', entry(10, 400, 100)), 'b': record('a', entry(10, 100, 400))})
+        self.assertEqual((rounded(agreeing), agreeing.flagged), (1.9, ()))
+        disagreeing = worth_of({'a': record('b', entry(10, 100, 100)), 'b': record('a', entry(30, 100, 100))})
+        self.assertEqual((rounded(disagreeing), disagreeing.flagged), (1.54, (('a', 'b'),)))
+
+    def test_every_run_s_record_of_a_study_is_read(self):
+        found = worth(['a', 'b'], OUTCOME, {'a': [{}, record('b-alias', entry(40, 100, 100))], 'b': [{}]},
+                      {'a': 'a', 'b': 'b', 'b-alias': 'b'})
+        self.assertEqual(rounded(found), 1.43)
+
+
+def two_studies(shared, token='1' * 32):
+    p = enveloped(token)
+    second = {'id': 'nct:NCT07654321', 'identifiers': {'registrations': ['nct:NCT07654321'], 'reports': []}}
+    first = copy.deepcopy(study())
+    first['sharing'] = [{'study_id': 'nct:NCT07654321', 'shares': 'participants', 'outcomes': [
+        {'outcome': {'name': 'HbA1c', 'time_point': '12 weeks', 'measurement': 'laboratory assay'},
+         'shared': shared, 'size': 100, 'other_size': 100,
+         'analysis_population': 'intention_to_treat'}]}]
+    p['studies'] = [first, second]
+    claim = p['claims'][0]
+    claim['uncertainty'] = 'low'
+    claim['envelope']['design']['study_ids'] = ['nct:NCT01234567', 'nct:NCT07654321']
+    return p
+
+
+class WithdrawnStudyTests(unittest.TestCase):
+    def test_a_study_with_no_counted_record_counts_for_nothing(self):
+        from scripts.studies import worth_report
+        a, b = 'T-' + 'a' * 32, 'T-' + 'b' * 32
+        record = {'id': a, 'sharing': []}
+        found = worth([a, b], {}, {a: [record], b: []}, {a: a, b: b})
+        self.assertEqual((found.studies, found.study_ids), (1, (a,)))
+        self.assertEqual([s['id'] for s in worth_report(found, {a: 'nct:1', b: 'nct:2'})['studies']], [a])
+        none = worth([a, b], {}, {a: [], b: []}, {a: a, b: b})
+        self.assertEqual((none.studies, none.at_least(LOW_FLOOR), none.approximate()), (0, False, Fraction(0)))
+        self.assertEqual(worth_report(none, {})['exact'], '0')
+
+    def test_a_low_claim_whose_studies_its_run_withdraws_is_held_at_medium(self):
+        from test_editions import following
+        from test_model import contribution
+        x = two_studies(10, token='5' * 32)
+        x['edition'] = {'number': 1, 'replaces_sha256': None}
+        s = admit({}, x)
+        y = contribution(token='6' * 32)
+        y['claims'][0].update(statement=x['claims'][0]['statement'], uncertainty='low', **{'class': x['claims'][0]['class']})
+        y['evidence'][0].update(kind='external', independent=True)
+        y['sources'][0].update(kind='publication', access='inspected', uri='https://example.org/a')
+        admit(s, y)
+        [shared] = [c for path, c in s.items() if path.startswith('claims/')]
+        self.assertEqual(shared['uncertainty'], 'low')
+
+        def dropped(q):
+            del q['studies']
+            other = {k: v for k, v in q['claims'][0].items() if k != 'envelope'}
+            q['claims'] = [{**other, 'id': 'c2', 'statement': 'A different synthetic statement.', 'uncertainty': 'high'}]
+        admit(s, following(x, dropped))
+        validate_state(s, ROOT, True)
+        held = s[f"claims/{shared['id']}.yaml"]
+        self.assertEqual((held['state'], held['uncertainty']), ('active', 'medium'))
+        [item] = s['briefs/closed/BC-' + '5' * 32 + '.yaml']['worth_reassessments']
+        self.assertEqual((item['claim_id'], item['worth']['studies'], item['worth']['at_least_1_8']), (shared['id'], [], False))
+
+
+class UnstatedOutcomeTests(unittest.TestCase):
+    def test_unlinked_studies_count_as_overlapping_when_the_outcome_is_unstated(self):
+        a, b = 'nct:NCT01234567', 'nct:NCT07654321'
+        records = {a: [{'id': a, 'sharing': []}], b: [{'id': b, 'sharing': []}]}
+        resolve = {a: a, b: b}
+        for outcome in ({}, {'name': 'HbA1c'}, {'name': 'HbA1c', 'time_point': {'state': 'unreported'}}):
+            with self.subTest(outcome=outcome):
+                found = worth([a, b], outcome, records, resolve)
+                self.assertEqual(found.approximate(), 1)
+                self.assertTrue(found.pairs[0]['unknown'])
+        stated = {'name': 'HbA1c', 'time_point': '12 weeks', 'measurement': 'laboratory assay'}
+        self.assertEqual(worth([a, b], stated, records, resolve).approximate(), 2)
+
+
+class LowUncertaintyTests(unittest.TestCase):
+    def test_two_studies_sharing_a_tenth_or_less_can_be_low_without_independent_evidence(self):
+        p = two_studies(10)
+        self.assertFalse(p['evidence'][0]['independent'])
+        self.assertEqual(validate_state(admitted(p), ROOT, True)['claims'], 1)
+
+    def test_studies_worth_less_than_1_8_cannot_be_low(self):
+        with self.assertRaisesRegex(Invalid, 'worth of at least 1.8, and its studies are worth 1.79'):
+            validate_state(state_for(two_studies(12)), ROOT)
+        p = enveloped()
+        p['claims'][0]['uncertainty'] = 'low'
+        with self.assertRaisesRegex(Invalid, 'worth of at least 1.8'):
+            validate_state(state_for(p), ROOT)
+
+    def test_unstated_studies_cannot_be_low_even_with_independent_evidence(self):
+        p = two_studies(10)
+        p['claims'][0]['envelope']['design'] = {'state': 'unreported'}
+        p['claims'][0]['envelope']['assessments'] = []
+        p['evidence'][0].update(kind='external', independent=True)
+        p['sources'][0].update(kind='publication', access='inspected', uri='https://example.org/a')
+        with self.assertRaisesRegex(Invalid, 'studies known, and design is unreported'):
+            validate_state(state_for(p), ROOT)
+        p['claims'][0]['envelope'].pop('design')
+        validate_state(state_for(p), ROOT)
+
+    def test_an_admitted_worth_reassessment_holds_the_worth_its_study_records_give(self):
+        from test_editions import delta
+        base = admitted(two_studies(10))
+        s = copy.deepcopy(base)
+        later = two_studies(30, '2' * 32)
+        later['claims'][0]['uncertainty'] = 'high'
+        admit(s, later)
+        delta(base, s)
+        path = 'briefs/closed/BC-' + '2' * 32 + '.yaml'
+        s[path]['worth_reassessments'][0]['worth']['decimal'] = '1.7'
+        with self.assertRaisesRegex(Invalid, 'its worth reassessment differs from the worth its study records give'):
+            delta(base, s)
+
+    def test_a_closure_reassesses_a_claim_once(self):
+        s = admitted(two_studies(10))
+        later = two_studies(30, '2' * 32)
+        later['claims'][0]['uncertainty'] = 'high'
+        admit(s, later)
+        path = 'briefs/closed/BC-' + '2' * 32 + '.yaml'
+        closure = s[path]
+        for change, message in (
+                (lambda item: item.update(edition=2), 'names another run or edition than its closure'),
+                (lambda item: item.update(submission_id='RUN-' + '9' * 32), 'names another run or edition than its closure'),
+                (lambda item: item['worth'].update(at_least_1_8=True), 'is not below 1.8'),
+                (lambda item: item['worth']['studies'].pop(), 'pairs studies it does not list')):
+            with self.subTest(message):
+                changed = copy.deepcopy(s)
+                change(changed[path]['worth_reassessments'][0])
+                with self.assertRaisesRegex(Invalid, message):
+                    validate_state(changed, ROOT, True)
+        unnamed = copy.deepcopy(s)
+        unnamed[path]['worth_reassessments'][0]['operation_id'] = 'worth-elsewhere'
+        with self.assertRaisesRegex(Invalid, 'names no reassessment of it in the closure'):
+            validate_state(unnamed, ROOT, True)
+        closure['worth_reassessments'].append(copy.deepcopy(closure['worth_reassessments'][0]))
+        with self.assertRaisesRegex(Invalid, r'Duplicate entries in RUN-[0-9a-f]{32}\.worth_reassessments'):
+            validate_state(s, ROOT, True)
+
+    def test_a_study_record_holds_one_record_per_run_edition(self):
+        s = admitted(two_studies(10))
+        path = next(k for k in s if k.startswith('studies/'))
+        s[path]['records'].append(copy.deepcopy(s[path]['records'][0]))
+        with self.assertRaisesRegex(Invalid, r'Duplicate entries in T-[0-9a-f]{32}\.records'):
+            validate_state(s, ROOT, True)
+
+    def test_a_later_run_revealing_sharing_holds_the_claim_at_medium_for_maintenance(self):
+        s = admitted(two_studies(10))
+        [claim] = records(s, 'claims')
+        later = two_studies(30, '2' * 32)
+        later['claims'][0]['uncertainty'] = 'high'
+        admit(s, later)
+        self.assertEqual(validate_state(s, ROOT, True)['claims'], 2)
+        held = s[f"claims/{claim['id']}.yaml"]
+        self.assertEqual(held['uncertainty'], 'medium')
+        closure = s['briefs/closed/BC-' + '2' * 32 + '.yaml']
+        self.assertEqual(closure['schema_version'], '1.3')
+        [item] = closure['worth_reassessments']
+        self.assertEqual((item['claim_id'], item['submission_id'], item['edition']), (claim['id'], later['id'], 1))
+        self.assertEqual((item['worth']['decimal'], item['worth']['at_least_1_8']), ('1.5385', False))
+        [pair] = item['worth']['pairs']
+        self.assertEqual((pair['shared'], pair['size'], pair['other_size'], pair['flagged']), (30, 100, 100, True))
+        self.assertEqual([e['entry']['shared'] for e in item['sharing']], [30])
+        [operation] = closure['model_operations']
+        self.assertEqual((operation['kind'], operation['previous_uncertainty'], operation['uncertainty']),
+                         ('reassessment', {claim['id']: 'low'}, 'medium'))
+        self.assertEqual(current_assessments(operation_records(s))[claim['id']], closure['id'] + '/1#' + operation['id'])
+        self.assertEqual(list(awaiting_reassessment(s)), [claim['id']])
+        self.assertIn(later['id'], awaiting_reassessment(s)[claim['id']])
+
+    def test_a_reassessment_from_an_earlier_edition_stays_in_the_history(self):
+        s = admitted(two_studies(10))
+        [claim] = records(s, 'claims')
+        later = two_studies(30, '2' * 32)
+        later['claims'][0]['uncertainty'] = 'high'
+        admit(s, later)
+        again = copy.deepcopy(later)
+        again['edition'] = {'number': 2, 'replaces_sha256': digest(later)}
+        admit(s, again)
+        validate_state(s, ROOT, True)
+        operations = operation_records(s)
+        held = 'BC-' + '2' * 32 + '/1#worth-' + claim['id'].lower()
+        self.assertIn(held, operations)
+        self.assertEqual(current_assessments(operations)[claim['id']], held)
+        self.assertEqual(s[f"claims/{claim['id']}.yaml"]['uncertainty'], 'medium')
+        self.assertEqual(list(awaiting_reassessment(s)), [claim['id']])
+
+    def test_a_run_that_leaves_worth_at_or_above_1_8_changes_no_grade(self):
+        s = admitted(two_studies(10))
+        later = two_studies(11, '2' * 32)
+        later['claims'][0]['uncertainty'] = 'high'
+        admit(s, later)
+        self.assertEqual({c['uncertainty'] for c in records(s, 'claims')}, {'low', 'high'})
+        self.assertNotIn('worth_reassessments', s['briefs/closed/BC-' + '2' * 32 + '.yaml'])
+        self.assertEqual(awaiting_reassessment(s), {})
+
+class WorthOutputTests(unittest.TestCase):
+    def setUp(self):
+        for module in (build_knowledge, query_knowledge):
+            patcher = mock.patch.object(module, 'ROOT', ROOT)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_research_state_reads_a_claim_whose_design_is_unstated(self):
+        p = two_studies(10)
+        p['claims'][0]['uncertainty'] = 'medium'
+        p['claims'][0]['envelope']['design'] = {'state': 'unreported'}
+        p['claims'][0]['envelope']['assessments'] = []
+        p['questions'] = [{'id': 'q1', 'question': 'Synthetic question?', 'claim_ids': ['c1']}]
+        fixture = QueryFixture(admitted(p))
+        self.addCleanup(fixture.temp.cleanup)
+        [qid] = fixture.query.records['questions']
+        [cid] = fixture.query.records['claims']
+        state = fixture.query.research_state(qid, repository='example/world', complete=True)
+        self.assertIn(cid, json.dumps(state))
+
+    def test_two_sent_studies_resolving_to_one_record_are_refused(self):
+        a = {'id': 'nct:NCT00000001', 'identifiers': {'registrations': ['nct:NCT00000001'], 'reports': []}}
+        b = {'id': 'doi:10.1/x', 'identifiers': {'registrations': [], 'reports': [{'main': True, 'doi': 'doi:10.1/x'}]}}
+        both = {'id': 'nct:NCT00000001', 'identifiers': {'registrations': ['nct:NCT00000001'],
+                                                         'reports': [{'main': True, 'doi': 'doi:10.1/x'}]}}
+        existing = {'T-1': canonical_record('T-1', both, 'RUN-' + '9' * 32, 1)}
+        with self.assertRaisesRegex(Invalid, 'a person decides whether they are one study'):
+            planned_studies(existing, [a, b], lambda key: 'T-new', 'RUN-' + '8' * 32, 1)
+
+    def test_query_and_research_state_show_worth_and_the_numbers_behind_it(self):
+        p = two_studies(1)
+        p['studies'][0]['sharing'][0]['outcomes'][0].update(size=9, other_size=9)
+        p['questions'] = [{'id': 'q1', 'question': 'Synthetic question?', 'claim_ids': ['c1']}]
+        fixture = QueryFixture(admitted(p))
+        self.addCleanup(fixture.temp.cleanup)
+        query = fixture.query
+        [claim_id] = query.records['claims']
+        [question_id] = query.records['questions']
+        studies = query.records['studies']
+        report = query.view(claim_id, 0, 100, 0)['worth']
+        self.assertEqual((report['exact'], report['decimal'], report['at_least_1_8']), ('9/5', '1.8000', True))
+        self.assertEqual([s['key'] for s in report['studies']], ['euctr:2015-001234-56', 'nct:NCT07654321'])
+        self.assertEqual({s['id'] for s in report['studies']}, set(studies))
+        [pair] = report['pairs']
+        self.assertEqual({k: pair[k] for k in ('linked', 'shared', 'flagged', 'unknown')},
+                         {'linked': True, 'shared': 1, 'flagged': False, 'unknown': False})
+        self.assertEqual(pair['correlation'], {'exact': '1/9', 'decimal': '0.1111'})
+        exported = query.research_state(question_id, repository='example/world', complete=True)
+        self.assertEqual(exported['worth'], {claim_id: report})
+        self.assertEqual({s['id'] for s in exported['studies']}, set(studies))
+        jsonschema.validate(exported, RESEARCH_STATE)
+
+    def test_claims_without_named_studies_show_no_worth(self):
+        p = enveloped()
+        p['claims'][0]['envelope'].pop('design')
+        p['claims'][0]['envelope']['assessments'] = []
+        fixture = QueryFixture(admitted(p))
+        self.addCleanup(fixture.temp.cleanup)
+        [claim_id] = fixture.query.records['claims']
+        self.assertNotIn('worth', fixture.query.view(claim_id, 0, 100, 0))
+
+
+if __name__ == '__main__':
+    unittest.main()

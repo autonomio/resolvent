@@ -16,12 +16,13 @@ import yaml
 from jsonschema import Draft202012Validator, FormatChecker
 from scripts.answers import validate_answers, validate_space
 from scripts.temporal import validate_temporal
+from scripts import envelopes, studies
 
-DATA_ROOTS = ("claims", "evidence", "sources", "graph", "questions", "input-artefacts", "briefs", "maintenance")
-CANONICAL_ROOTS = ("claims", "evidence", "sources", "graph", "questions")
-PREFIXES = {"claims": "C", "evidence": "E", "sources": "S", "graph": "R", "questions": "Q"}
+DATA_ROOTS = ("claims", "evidence", "sources", "graph", "questions", "studies", "input-artefacts", "briefs", "maintenance")
+CANONICAL_ROOTS = ("claims", "evidence", "sources", "graph", "questions", "studies")
+PREFIXES = {"claims": "C", "evidence": "E", "sources": "S", "graph": "R", "questions": "Q", "studies": "T"}
 MAX_FILE_BYTES = 10 * 1024 * 1024
-ID = re.compile(r"^(?:C|E|S|R|Q|RUN|BR|BC|M)-[0-9a-f]{32}$")
+ID = re.compile(r"^(?:C|E|S|R|Q|T|RUN|BR|BC|M)-[0-9a-f]{32}$")
 
 
 class Invalid(ValueError):
@@ -175,9 +176,17 @@ def load_state(root: Path, unchanged: dict[str, dict] | None = None) -> dict[str
     return state
 
 
+EDITION_FAMILIES = {"edition": ("submission", "input-artefacts/editions/{}/{}.json"),
+                    "edition_closure": ("closure", "briefs/closed/editions/{}/{}.yaml")}
+
+
 def family(path: str) -> str:
+    if path.startswith("input-artefacts/editions/"):
+        return "edition"
     if path.startswith("input-artefacts/"):
         return "submission"
+    if path.startswith("briefs/closed/editions/"):
+        return "edition_closure"
     if path.startswith("briefs/closed/"):
         return "closure"
     if path.startswith("briefs/open/done/"):
@@ -190,11 +199,40 @@ def family(path: str) -> str:
     raise Invalid(f"Unexpected data path: {path}")
 
 
+def edition_number(record: dict) -> int:
+    """The edition a contribution or its closure is: the contribution's `edition.number`, or the closure's `edition`;
+    1 when absent."""
+    found = record.get("edition", 1)
+    return found.get("number", 1) if isinstance(found, dict) else found
+
+
+def edition_path(kind: str, record_id: str, number: int) -> str:
+    """Where an edition of a contribution, or that edition's closure, is kept."""
+    return EDITION_FAMILIES[kind][1].format(record_id, number)
+
+
+def by_id(state: dict[str, dict]) -> dict[str, dict]:
+    """Every record by its ID, leaving out the kept copies of editions and their closures, which share the IDs of the
+    contribution and its closure."""
+    return {record["id"]: record for path, record in state.items() if family(path) not in EDITION_FAMILIES}
+
+
+def receipt_ref(record: dict) -> str:
+    """How operations recorded in a receipt are named: a closure of a schema 1.4 contribution by its ID and edition,
+    as BC-x/2, so each edition's operations stay distinct; any other receipt by its ID."""
+    if record.get("id", "").startswith("BC-") and "edition" in record:
+        return f"{record['id']}/{record['edition']}"
+    return record["id"]
+
+
 def indexes(state: dict[str, dict]) -> dict[str, dict[str, dict]]:
+    """Every record by family and ID; editions and their closures by ID and edition number, as `ID/N`."""
     result: dict[str, dict[str, dict]] = {}
     for path, record in state.items():
         kind = family(path)
         key = record.get("id", "")
+        if kind in EDITION_FAMILIES:
+            key = f"{key}/{edition_number(record)}"
         by_kind = result.setdefault(kind, {})
         if key in by_kind:
             raise Invalid(f"Duplicate {kind} ID: {key}")
@@ -294,13 +332,16 @@ def validate_submission(p: dict, existing: dict[str, dict], existing_sources: di
                 s = sources[sid]
                 fail(s["kind"] in ("publication", "web") and s["access"] == "inspected" and bool(s["uri"]),
                      f"{e['id']}: independent evidence needs an inspected, addressable external source")
+    studies.check_studies(p)
+    local_studies = {s["id"]: [s] for s in p.get("studies", [])}
+    local_keys = {key: s["id"] for s in p.get("studies", []) for key in studies.identifier_keys(s)}
     for c in p["claims"]:
         check_temporal(c)
         no_duplicates(c["evidence_ids"], c["id"] + ".evidence_ids")
         fail(set(c["evidence_ids"]) <= local["evidence"], f"{c['id']}: unresolved evidence")
-        if c["uncertainty"] == "low":
-            fail(any(evidence[e]["independent"] for e in c["evidence_ids"]),
-                 f"{c['id']}: low uncertainty requires independent inspected evidence in the contribution")
+        envelopes.check(c, local_studies.keys(), sources.keys())
+        studies.check_low(c, local_studies, local_keys, any(evidence[e]["independent"] for e in c["evidence_ids"]),
+                  "low uncertainty requires independent inspected evidence in the contribution")
     for r in p["connectors"]:
         fail(r["from"] in known_claims and r["to"] in known_claims, f"{r['id']}: unknown connector endpoint")
         fail(r["from"] != r["to"], f"{r['id']}: self-connector")
@@ -344,6 +385,19 @@ def validate_submission(p: dict, existing: dict[str, dict], existing_sources: di
              "Liminal claims are capped at assumption/high uncertainty")
 
 
+CHECKED_VALIDATORS: dict[str, Draft202012Validator] = {}
+
+
+def checked_validator(schema: dict) -> Draft202012Validator:
+    """A validator for a schema checked against the metaschema once per distinct content: a schema whose content
+    changes is checked again."""
+    key = digest(schema)
+    if key not in CHECKED_VALIDATORS:
+        Draft202012Validator.check_schema(schema)
+        CHECKED_VALIDATORS[key] = Draft202012Validator(schema, format_checker=FormatChecker())
+    return CHECKED_VALIDATORS[key]
+
+
 def validate_state(state: dict[str, dict], policy_root: Path, require_closure: bool = False) -> dict[str, int]:
     schemas: dict[str, Draft202012Validator] = {}
     for path, record in state.items():
@@ -351,14 +405,17 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
         if kind in ("brief", "result"):
             fail(set(record) == {"id", "submission_id", kind}, f"Invalid {kind} archive: {path}")
         else:
-            if kind not in schemas:
-                schema = read_data(policy_root / "docs/schemas" / f"{kind}.schema.json")
-                Draft202012Validator.check_schema(schema)
-                schemas[kind] = Draft202012Validator(schema, format_checker=FormatChecker())
-            errors = sorted(schemas[kind].iter_errors(record), key=lambda e: str(list(e.path)))
+            named = EDITION_FAMILIES.get(kind, (kind,))[0]
+            if named not in schemas:
+                schemas[named] = checked_validator(read_data(policy_root / "docs/schemas" / f"{named}.schema.json"))
+            errors = sorted(schemas[named].iter_errors(record), key=lambda e: str(list(e.path)))
             if errors:
                 err = errors[0]
                 raise Invalid(f"{path} {list(err.path)}: {err.message}")
+        if kind in EDITION_FAMILIES:
+            expected = edition_path(kind, record["id"], edition_number(record))
+            fail(path == expected, f"Unexpected record location: {path}; expected {expected}")
+            continue
         fail(record.get("id") == Path(path).stem, f"ID does not match filename: {path}")
         # Exactly one record per file, at a fixed location.
         expected = {
@@ -371,7 +428,8 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
     idx = indexes(state)
     claims, evidence, sources, graph = [idx.get(n, {}) for n in ("claims", "evidence", "sources", "graph")]
     submissions = idx.get("submission", {})
-    for p in submissions.values():
+    for p in [*submissions.values(), *(e for e in idx.get("edition", {}).values()
+                                       if e["id"] in submissions and digest(e) != digest(submissions[e["id"]]))]:
         validate_submission(p, claims, sources)
         parent = p["parent_run_id"]
         fail(parent is None or parent in submissions, f"{p['id']}: unknown parent contribution")
@@ -382,16 +440,30 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
         check_ancestry(source, set(sources))
     acyclic([(source['id'], parent) for source in sources.values()
              for parent in source.get('ancestry', {}).get('parent_source_ids', [])], 'source ancestry')
+    studies.check_canonical(claims, idx.get("studies", {}), evidence, sources,
+                            lambda run, number: edition_input(idx, submissions, run, number),
+                            lambda run: admitted_edition(idx.get("closure", {}), run))
+    canonical_studies = {i: studies.counted(record) for i, record in idx.get("studies", {}).items()}
+    study_owners = studies.owners(idx.get("studies", {}))
     for c in claims.values():
         check_temporal(c)
         check_answers(c, idx.get("questions", {}))
         fail(set(c["evidence_ids"]) <= set(evidence), f"{c['id']}: unresolved canonical evidence")
         no_duplicates(c["evidence_ids"], c["id"] + ".evidence_ids")
+        for entry in c.get("history", []):
+            fail(set(entry["evidence_ids"]) <= set(evidence),
+                 f"{c['id']}: its history of edition {entry['edition']} names unresolved evidence")
+            check_temporal({**entry, "id": f"{c['id']} as of edition {entry['edition']} of {entry['submission_id']}"})
+        for run_id, number in [*([(c["edition"]["submission_id"], c["edition"]["number"])] if "edition" in c else []),
+                               *((entry["submission_id"], entry["edition"]) for entry in c.get("history", []))]:
+            fail(number <= admitted_edition(idx.get("closure", {}), run_id),
+                 f"{c['id']}: names edition {number} of {run_id}, which it has not reached")
         for eid in c["evidence_ids"]:
             fail(c["id"] in evidence[eid]["claim_ids"], f"Missing evidence backlink {eid} -> {c['id']}")
             premise_edges.extend((c["id"], premise) for premise in evidence[eid]["premise_claim_ids"])
-        if c["uncertainty"] == "low":
-            fail(any(evidence[e]["independent"] for e in c["evidence_ids"]), f"{c['id']}: low uncertainty lacks independent evidence")
+        if c["state"] != "withdrawn":
+            studies.check_low(c, canonical_studies, study_owners,
+                      any(evidence[e]["independent"] for e in c["evidence_ids"]), "low uncertainty lacks independent evidence")
     for e in evidence.values():
         fail(set(e["source_ids"]) <= set(sources), f"{e['id']}: unresolved source")
         fail(set(e["premise_claim_ids"]) <= set(claims), f"{e['id']}: unresolved derivation premise")
@@ -411,6 +483,8 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
         check_space(q)
         fail(set(q["claim_ids"]) <= set(claims), f"{q['id']}: unresolved question claim")
     closures = idx.get("closure", {})
+    check_editions(idx, submissions, closures)
+    check_replacements(idx.get("claims", {}))
     closed = set()
     for c in closures.values():
         sid = c["submission_id"]
@@ -418,45 +492,44 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
         p = submissions[sid]
         fail(c["id"] == sid.replace("RUN-", "BC-"), "Closure ID must match run")
         fail(c["input_method"] == p["input_method"], "Closure route differs from submission")
+        awaiting = (p["schema_version"] == "1.4" and edition_number(c) == edition_number(p) - 1
+                    and p["edition"]["replaces_sha256"] == c["submission_sha256"])
+        if awaiting:
+            p = idx.get("edition", {}).get(f"{sid}/{edition_number(c)}")
+            fail(p is not None, f"{sid}: edition {edition_number(c)} is missing from input-artefacts/editions/{sid}/")
         fail(c["submission_sha256"] == digest(p), f"{sid}: contribution changed after admission; closure is stale")
-        candidate_ids = [d["candidate_id"] for d in c["claim_dispositions"]]
-        no_duplicates(candidate_ids, "closure dispositions")
-        fail(set(candidate_ids) == {x["id"] for x in p["claims"]}, f"{sid}: every candidate needs a disposition")
-        for d in c["claim_dispositions"]:
-            admitted = d["disposition"] in ("created", "merged")
-            fail((d["claim_id"] in claims) if admitted else d["claim_id"] is None, f"{sid}: invalid disposition target")
-        admitted_ids = {d["candidate_id"] for d in c["claim_dispositions"] if d["claim_id"] is not None}
-        reviewed_ids = [r["candidate_id"] for r in c["connection_review"]]
-        no_duplicates(reviewed_ids, "connection review")
-        fail(set(reviewed_ids) == admitted_ids, f"{sid}: every admitted candidate needs a bounded connection assessment")
-        for assessment in c["connection_review"]:
-            fail(set(assessment["considered_claim_ids"]) <= set(claims), "Connection assessment references unknown claims")
-            if assessment["outcome"] == "deferred":
-                fail(bool(c["follow_up_gaps"]), "Deferred connection work must be recorded for maintenance")
-        expected_counts = {f"{n}_claims": sum(d["disposition"] == n for d in c["claim_dispositions"]) for n in ("created", "merged", "rejected", "deferred")}
-        expected_counts["created_connectors"] = len(c["created"]["graph"])
-        fail(c["counts"] == expected_counts, f"{sid}: closure counts disagree with dispositions")
-        touched = []
-        for mode in ("created", "updated"):
-            for group, paths in c[mode].items():
-                for path in paths:
-                    fail(safe_relative(path) and path in state and path.startswith(group + "/"), f"{sid}: invalid {mode} path {path}")
-                touched.extend(paths)
-        fail(set(touched) == set(c["touched_files"]), f"{sid}: closure touched-files mismatch")
+        check_closure(c, p, claims, state)
         if p["input_method"] == "research":
             bid = sid.replace("RUN-", "BR-")
             for kind, payload in (("brief", p["brief"]), ("result", p["result"])):
                 archive = idx.get(kind, {}).get(bid)
                 fail(archive is not None and archive["submission_id"] == sid and archive[kind] == payload,
                      f"{sid}: missing or inconsistent {kind} artifact")
-        closed.add(sid)
+        if not awaiting:
+            closed.add(sid)
+    for record in idx.get("edition_closure", {}).values():
+        if record != closures.get(record["id"]):
+            check_closure(record, idx["edition"][f"{record['submission_id']}/{record['edition']}"], claims, state)
+    for key, record in sorted(idx.get("edition_closure", {}).items()):
+        run, number = record["submission_id"], record["edition"]
+        check_edition_closure(record, idx["edition"][f"{run}/{number}"],
+                              (idx["edition"][f"{run}/{number - 1}"], idx["edition_closure"][f"{record['id']}/{number - 1}"])
+                              if number > 1 else None)
+    for c in claims.values():
+        if "edition" in c:
+            stamp = idx.get("edition_closure", {}).get(f"{c['edition']['submission_id'].replace('RUN-', 'BC-')}/{c['edition']['number']}")
+            fail(stamp is not None and c["id"] in {d["claim_id"] for d in stamp["claim_dispositions"]}
+                 | {r["claim_id"] for r in stamp.get("releases", [])},
+                 f"{c['id']}: names edition {c['edition']['number']} of {c['edition']['submission_id']}, whose closure "
+                 "neither admits nor releases it")
     for p in submissions.values():
         if "report_passage_target" in p:
-            parent = p["parent_run_id"]
-            fail(parent in closed, f"{p['id']}: report passage target requires a closed parent submission")
-            parent_closure = closures[parent.replace("RUN-", "BC-")]
-            fail(p["report_passage_target"]["submission_sha256"] == parent_closure["submission_sha256"],
-                 f"{p['id']}: report passage target digest differs from the parent closure")
+            parent = p["parent_run_id"].replace("RUN-", "BC-")
+            fail(parent in closures, f"{p['id']}: report passage target requires a closed parent submission")
+            admitted = {closures[parent]["submission_sha256"]} | {
+                r["submission_sha256"] for r in idx.get("edition_closure", {}).values() if r["id"] == parent}
+            fail(p["report_passage_target"]["submission_sha256"] in admitted,
+                 f"{p['id']}: report passage target digest differs from every admitted edition of the parent")
     if require_closure:
         fail(set(submissions) <= closed, "Awaiting admission agent: contributions need a materialized closure before merge: " + ", ".join(sorted(set(submissions)-closed)))
     for m in idx.get("maintenance", {}).values():
@@ -488,7 +561,7 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
     from scripts.model_operations import validate_operations
     validate_operations(state, policy_root)
     historical_coverage = set()
-    for record in idx.get("closure", {}).values():
+    for record in [*idx.get("closure", {}).values(), *idx.get("edition_closure", {}).values()]:
         historical_coverage.update(record["touched_files"])
     for record in idx.get("maintenance", {}).values():
         if record["status"] == "completed":
@@ -496,6 +569,188 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
     canonical_paths = {p for p in state if family(p) in (*CANONICAL_ROOTS, "brief", "result")}
     fail(canonical_paths <= historical_coverage, "Canonical records lack an admission/maintenance provenance record: " + ", ".join(sorted(canonical_paths-historical_coverage)))
     return {name: len(records) for name, records in idx.items()}
+
+
+def check_closure(c: dict, p: dict, claims: dict[str, dict], state: dict[str, dict]) -> None:
+    """A closure accounts for every candidate of the contribution `p` it closed, its connection review, counts,
+    releases, worth reassessments and touched files."""
+    sid = c["submission_id"]
+    candidate_ids = [d["candidate_id"] for d in c["claim_dispositions"]]
+    no_duplicates(candidate_ids, "closure dispositions")
+    fail(set(candidate_ids) == {x["id"] for x in p["claims"]}, f"{sid}: every candidate needs a disposition")
+    for d in c["claim_dispositions"]:
+        admitted = d["disposition"] in ("created", "merged", "updated")
+        fail((d["claim_id"] in claims) if admitted else d["claim_id"] is None, f"{sid}: invalid disposition target")
+    admitted_ids = {d["candidate_id"] for d in c["claim_dispositions"] if d["claim_id"] is not None}
+    reviewed_ids = [r["candidate_id"] for r in c["connection_review"]]
+    no_duplicates(reviewed_ids, "connection review")
+    fail(set(reviewed_ids) == admitted_ids, f"{sid}: every admitted candidate needs a bounded connection assessment")
+    for assessment in c["connection_review"]:
+        fail(set(assessment["considered_claim_ids"]) <= set(claims), "Connection assessment references unknown claims")
+        if assessment["outcome"] == "deferred":
+            fail(bool(c["follow_up_gaps"]), "Deferred connection work must be recorded for maintenance")
+    expected_counts = {f"{n}_claims": sum(d["disposition"] == n for d in c["claim_dispositions"]) for n in ("created", "merged", "rejected", "deferred")}
+    expected_counts["created_connectors"] = len(c["created"]["graph"])
+    if c["schema_version"] == "1.3":
+        releases = c.get("releases", [])
+        expected_counts.update(updated_claims=sum(d["disposition"] == "updated" for d in c["claim_dispositions"]),
+                               withdrawn_claims=sum(r["withdrawn"] for r in releases),
+                               released_claims=sum(not r["withdrawn"] for r in releases))
+        no_duplicates([r["claim_id"] for r in releases], f"{sid}.releases")
+        for release in releases:
+            claim = claims.get(release["claim_id"])
+            fail(claim is not None and (claim["state"] == "withdrawn" or not release["withdrawn"]),
+                 f"{sid}: a claim the closure withdraws is not withdrawn")
+            fail(release["replaced_by"] == (claim.get("replaced_by") if release["withdrawn"] else None),
+                 f"{sid}: a release names a replacement its claim does not")
+            fail(release["replaced_by"] is None or release["reason"] not in ("missing", "not_admitted"),
+                 f"{sid}: a claim released as {release['reason'].replace('_', ' ')} has no replacement")
+            fail(set(release["dependents"]) <= set(claims), f"{sid}: a release names an unknown dependent claim")
+    no_duplicates([r["claim_id"] for r in c.get("worth_reassessments", [])], f"{sid}.worth_reassessments")
+    for item in c.get("worth_reassessments", []):
+        fail((item["submission_id"], item["edition"]) == (sid, edition_number(c)),
+             f"{sid}: a worth reassessment names another run or edition than its closure")
+        fail(not item["worth"]["at_least_1_8"], f"{sid}: a worth reassessment of {item['claim_id']} is not below 1.8")
+        listed = {study["id"] for study in item["worth"]["studies"]}
+        fail(all(set(pair["study_ids"]) <= listed for pair in item["worth"]["pairs"])
+             and all({s["study_id"], s["other_study_id"]} <= listed for s in item["sharing"]),
+             f"{sid}: a worth reassessment of {item['claim_id']} pairs studies it does not list")
+        fail(any(op["id"] == item["operation_id"] and op["kind"] == "reassessment" and item["claim_id"] in op["subject_ids"]
+                 for op in c.get("model_operations", [])),
+             f"{sid}: the worth reassessment of {item['claim_id']} names no reassessment of it in the closure")
+    fail(c["counts"] == expected_counts, f"{sid}: closure counts disagree with dispositions")
+    touched = []
+    for mode in ("created", "updated"):
+        for group, paths in c[mode].items():
+            for path in paths:
+                fail(safe_relative(path) and path in state and path.startswith(group + "/"), f"{sid}: invalid {mode} path {path}")
+            touched.extend(paths)
+    fail(set(touched) == set(c["touched_files"]), f"{sid}: closure touched-files mismatch")
+
+
+def check_edition_closure(record: dict, sent: dict, previous: tuple[dict, dict] | None) -> None:
+    """An edition's closure creates claims under the run's own IDs; updates in place only a claim its candidate held in
+    the previous edition, sent again with the same statement, class and uncertainty; and releases exactly the claims
+    the previous edition held that this one holds no longer, for the reason the first candidate that held the claim
+    gives, with the claim that candidate became as the replacement of a withdrawn claim."""
+    from scripts.editions import canonical_id, change_reason
+
+    run, number = record["submission_id"], record["edition"]
+    earlier: dict[str, str] = {}
+    sent_before: dict[str, dict] = {}
+    if previous is not None:
+        earlier = {d["candidate_id"]: d["claim_id"] for d in previous[1]["claim_dispositions"] if d["claim_id"]}
+        sent_before = {c["id"]: c for c in previous[0]["claims"]}
+    now = {c["id"]: c for c in sent["claims"]}
+    for d in record["claim_dispositions"]:
+        if d["disposition"] == "created":
+            local = d["candidate_id"]
+            fail(d["claim_id"] in (canonical_id(run, "claims", local), canonical_id(run, "claims", f"{local}@{number}")),
+                 f"{run}: edition {number} creates {d['claim_id']} for candidate {local}, which is not the run's ID for it")
+        if d["disposition"] != "updated":
+            continue
+        before, after = sent_before.get(d["candidate_id"]), now[d["candidate_id"]]
+        fail(earlier.get(d["candidate_id"]) == d["claim_id"] and before is not None
+             and change_reason(before, after) is None,
+             f"{run}: edition {number} updates {d['claim_id']}, which candidate {d['candidate_id']} did not hold "
+             "in the previous edition with the same statement, class and uncertainty")
+    held = {d["claim_id"] for d in record["claim_dispositions"] if d["claim_id"]}
+    releases = {r["claim_id"]: r for r in record.get("releases", [])}
+    fail(set(releases) == set(earlier.values()) - held,
+         f"{run}: edition {number} releases other claims than those the previous edition held and this one does not")
+    for target, release in releases.items():
+        resent = any(local in now for local, cid in earlier.items() if cid == target)
+        fail((release["reason"] == "missing") != resent,
+             f"{run}: edition {number} releases {target} as {release['reason'].replace('_', ' ')}, but "
+             + ("a candidate that held it is sent again" if resent else "no candidate that held it is sent again"))
+        if not resent:
+            continue
+        locals_ = [c["id"] for c in sent["claims"] if earlier.get(c["id"]) == target]
+        first = next(d for d in record["claim_dispositions"] if d["candidate_id"] == locals_[0])
+        before, after = sent_before[locals_[0]], now[locals_[0]]
+        reason = "not_admitted" if first["disposition"] in ("rejected", "deferred") else change_reason(before, after)
+        expected = {reason} if reason else {"envelope_differs", "scope_differs"}
+        fail(release["reason"] in expected,
+             f"{run}: edition {number} releases {target} as {release['reason'].replace('_', ' ')}; candidate "
+             f"{locals_[0]} gives {' or '.join(sorted(r.replace('_', ' ') for r in expected))}")
+        if release["withdrawn"] and release["reason"] != "not_admitted":
+            successors = {d["claim_id"] for d in record["claim_dispositions"]
+                          if d["candidate_id"] in locals_ and d["disposition"] in ("created", "merged")}
+            fail(release["replaced_by"] in successors,
+                 f"{run}: edition {number} withdraws {target} naming {release['replaced_by']} as its replacement; "
+                 f"the candidates that held it became {sorted(successors)}")
+
+
+def admitted_edition(closures: dict[str, dict], run: str) -> int:
+    """The last edition of the contribution `run` that has a closure; 0 when none has."""
+    closure = closures.get(run.replace("RUN-", "BC-"))
+    return edition_number(closure) if closure else 0
+
+
+def edition_input(idx: dict[str, dict[str, dict]], submissions: dict[str, dict], run: str, number: int) -> dict | None:
+    """Edition `number` of the contribution `run` as sent: a kept edition of a schema 1.4 contribution, or the
+    contribution itself as its only edition; None when the run has not reached that edition."""
+    p = submissions.get(run)
+    if p is None or number > edition_number(p):
+        return None
+    if p["schema_version"] == "1.4":
+        return idx.get("edition", {}).get(f"{run}/{number}")
+    return p if number == 1 else None
+
+
+def check_replacements(claims: dict[str, dict]) -> None:
+    """A withdrawn claim's `replaced_by` names a claim whose `replaces` lists it, each claim a `replaces` lists names it
+    in `replaced_by`, and only a withdrawn claim is replaced."""
+    for claim in claims.values():
+        if "replaced_by" in claim:
+            other = claims.get(claim["replaced_by"])
+            fail(claim["state"] == "withdrawn", f"{claim['id']}: only a withdrawn claim is replaced")
+            fail(other is not None and claim["id"] in other.get("replaces", []),
+                 f"{claim['id']}: the claim replacing it does not name it in replaces")
+        for replaced in claim.get("replaces", []):
+            other = claims.get(replaced)
+            fail(other is not None and other["state"] == "withdrawn",
+                 f"{claim['id']}: replaces {replaced}, which is not a withdrawn claim")
+            fail(other.get("replaced_by") == claim["id"], f"{claim['id']}: replaces {replaced}, which names another replacement")
+
+
+def check_editions(idx: dict[str, dict[str, dict]], submissions: dict[str, dict], closures: dict[str, dict]) -> None:
+    """A schema 1.4 contribution keeps every edition, the first included, under input-artefacts/editions/RUN-x/, each
+    replacing the one before by its digest, the last equal to the contribution; each admitted edition keeps its own
+    closure under briefs/closed/editions/BC-x/, the last equal to the contribution's closure."""
+    editions, kept = idx.get("edition", {}), idx.get("edition_closure", {})
+    runs = {key.rsplit("/", 1)[0] for key in editions} | {kept[key]["submission_id"] for key in kept}
+    for run in sorted(runs | {sid for sid, p in submissions.items() if p["schema_version"] == "1.4"}):
+        fail(run in submissions, f"{run}: editions without the contribution")
+        p = submissions[run]
+        fail(p["schema_version"] == "1.4", f"{run}: only a schema 1.4 contribution keeps editions")
+        latest = edition_number(p)
+        for number in range(1, latest + 1):
+            edition = editions.get(f"{run}/{number}")
+            fail(edition is not None, f"{run}: edition {number} is missing from input-artefacts/editions/{run}/")
+            replaced = edition.get("edition", {}).get("replaces_sha256")
+            fail(replaced == (None if number == 1 else digest(editions[f'{run}/{number - 1}'])),
+                 f"{run}: edition {number} does not replace edition {number - 1} by its digest")
+        fail(digest(editions[f"{run}/{latest}"]) == digest(p), f"{run}: the contribution differs from its edition {latest}")
+        fail(not any(key.rsplit("/", 1)[0] == run and int(key.rsplit("/", 1)[1]) > latest for key in editions),
+             f"{run}: an edition is newer than the contribution")
+        closure = closures.get(run.replace("RUN-", "BC-"))
+        admitted = edition_number(closure) if closure else 0
+        fail(admitted <= latest, f"{run}: its closure is of edition {admitted}, newer than the contribution's {latest}")
+        for number in range(1, admitted + 1):
+            record = kept.get(f"{run.replace('RUN-', 'BC-')}/{number}")
+            fail(record is not None, f"{run}: the closure of edition {number} is missing")
+            fail(record["schema_version"] == "1.3" and record.get("edition") == number,
+                 f"{run}: the closure of edition {number} is not a closure schema 1.3 naming edition {number}")
+            fail(record["submission_id"] == run and record["input_method"] == editions[f"{run}/{number}"]["input_method"],
+                 f"{run}: the closure of edition {number} names another run or route")
+            fail(record["submission_sha256"] == digest(editions[f"{run}/{number}"]),
+                 f"{run}: the closure of edition {number} refers to different input")
+        fail(not any(r["submission_id"] == run and r["edition"] > admitted for r in kept.values()),
+             f"{run}: an edition closure is newer than the contribution's closure")
+        if closure:
+            fail(kept[f"{run.replace('RUN-', 'BC-')}/{admitted}"] == closure,
+                 f"{run}: the contribution's closure differs from the closure of edition {admitted}")
 
 
 def tracked_files(root: Path) -> dict[str, bytes]:
@@ -512,6 +767,78 @@ def tracked_files(root: Path) -> dict[str, bytes]:
             with path.open("rb") as handle:
                 files[rel.as_posix()] = hashlib.file_digest(handle, "sha256").digest()
     return files
+
+
+def later_edition(old: dict, new: dict) -> bool:
+    """Whether `new` is the next edition of the contribution `old`: same run, schema 1.4, numbered one higher and
+    replacing `old` by its digest."""
+    return (new.get("id") == old.get("id") and new.get("schema_version") == "1.4"
+            and edition_number(new) == edition_number(old) + 1
+            and new.get("edition", {}).get("replaces_sha256") == digest(old))
+
+
+def closes_next_edition(old: dict, new: dict | None, current: dict[str, dict]) -> bool:
+    """Whether `new` closes the next edition of the run `old` closed: the same run, which is a schema 1.4
+    contribution now at that edition, numbered one higher than `old`."""
+    if new is None or new.get("submission_id") != old.get("submission_id"):
+        return False
+    run = current.get(f"input-artefacts/{old['submission_id']}.json")
+    return (run is not None and run.get("schema_version") == "1.4" and new.get("edition") == edition_number(run)
+            and edition_number(run) == edition_number(old) + 1)
+
+
+def check_new_admission(old: dict[str, dict], current: dict[str, dict], data_changes: set[str]) -> None:
+    """Check each admission against the records as they stood immediately before the change."""
+    from scripts.editions import SUPPORT, canonical_id, check_support
+    from scripts.studies import claim_worth_report
+
+    idx, before = indexes(current), indexes(old).get("claims", {})
+    claims, evidence, studies_ = idx.get("claims", {}), idx.get("evidence", {}), idx.get("studies", {})
+    for cid, claim in claims.items():
+        was = before.get(cid)
+        if was is None:
+            continue
+        kept, now = was.get("history", []), claim.get("history", [])
+        fail(now[:len(kept)] == kept and len(now) - len(kept) in (0, 1),
+             f"{cid}: its history changes other than by one new entry")
+        if len(now) > len(kept):
+            entry = now[-1]
+            fail("edition" in was and (entry["submission_id"], entry["edition"]) == (was["edition"]["submission_id"],
+                                                                                     was["edition"]["number"])
+                 and all(entry.get(k) == was.get(k) for k in SUPPORT),
+                 f"{cid}: its new history entry is not the claim as it stood before this change")
+    for path in sorted(data_changes):
+        if path not in current or family(path) not in ("closure", "edition_closure"):
+            continue
+        for item in current[path].get("worth_reassessments", []):
+            fail(item["worth"] == claim_worth_report(claims[item["claim_id"]], studies_.__getitem__),
+                 f"{item['claim_id']}: its worth reassessment differs from the worth its study records give")
+    for path in sorted(data_changes - old.keys()):
+        if path not in current or family(path) != "edition_closure":
+            continue
+        record = current[path]
+        run, number = record["submission_id"], record["edition"]
+        sent = {n: idx.get("edition", {}).get(f"{run}/{n}", {}) for n in (number - 1, number)}
+        prior = {canonical_id(run, "evidence", e["id"]) for e in sent[number - 1].get("evidence", [])}
+        own = prior | {canonical_id(run, "evidence", e["id"]) for e in sent[number].get("evidence", [])}
+        for release in record.get("releases", []):
+            target = release["claim_id"]
+            dependents = sorted({cid for cid, claim in claims.items() if claim["state"] == "active"
+                                 for eid in claim["evidence_ids"] if target in evidence[eid]["premise_claim_ids"]})
+            fail(release["dependents"] == dependents,
+                 f"{run}: edition {number} releases {target} naming dependents {release['dependents']}; "
+                 f"the claims using it as a premise are {dependents}")
+            was, claim = before[target], claims[target]
+            fail(release["withdrawn"] == (not set(was["evidence_ids"]) - prior),
+                 f"{run}: edition {number} releases {target} as " + ("withdrawn" if release["withdrawn"] else "active")
+                 + ", but it " + ("keeps" if release["withdrawn"] else "has no") + " other runs' evidence")
+            if release["withdrawn"]:
+                fail(all(claim.get(k) == was.get(k) for k in ("evidence_ids", "envelope")),
+                     f"{run}: edition {number} withdraws {target} but changes its evidence or envelope")
+            else:
+                fail(not own & set(claim["evidence_ids"]),
+                     f"{run}: edition {number} releases {target} while it still holds the run's evidence")
+        check_support(before, idx, record)
 
 
 def validate_delta(root: Path, base: Path, current: dict[str, dict]) -> None:
@@ -536,9 +863,16 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict]) -> None:
     governance_changes = changed - data_changes - reports
     fail(not ((data_changes or reports) and governance_changes), "Separate governance/code changes from model-data PRs: " + ", ".join(sorted(governance_changes)))
     fail(not (set(old) - set(current)), "Do not delete model history")
+    advanced = {path: record for path, record in current.items() if path in old and family(path) == "submission"
+                and record != old[path] and later_edition(old[path], record)}
+    advanced_runs = {record["id"] for record in advanced.values()}
     for path in old:
-        if family(path) in ("submission", "closure", "brief", "result", "maintenance"):
-            fail(old[path] == current.get(path), f"Merged provenance is immutable; use a new run: {path}")
+        kind = family(path)
+        if kind in ("submission", "closure", "brief", "result", "maintenance", "edition", "edition_closure"):
+            run = old[path].get("submission_id", old[path].get("id"))
+            moved = (path in advanced or (kind in ("brief", "result") and run in advanced_runs) or
+                     (kind == "closure" and closes_next_edition(old[path], current.get(path), current)))
+            fail(moved or old[path] == current.get(path), f"Merged provenance is immutable; use a new run: {path}")
     for path in (data_changes & current.keys()) - old.keys():
         if family(path) == "submission" and "report_passage_target" in current[path]:
             parent_closure = current[path]["parent_run_id"].replace("RUN-", "BC-")
@@ -555,14 +889,29 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict]) -> None:
         record = current[path]
         if family(path) == "closure" or (family(path) == "maintenance" and record["status"] == "completed"):
             covered.update(record["touched_files"])
+    withdrawn_here = {release['claim_id'] for path in data_changes if path in current and family(path) == 'closure'
+                      for release in current[path].get('releases', []) if release['withdrawn']}
+    for path in data_changes:
+        if path in current and family(path) == 'claims':
+            record, previous = current[path], old.get(path)
+            fail(record['state'] != 'retired' or previous is not None and previous['state'] == 'retired',
+                 'Claims remain permanent; do not create claim-retirement transitions')
+            fail(previous is None or previous['state'] != 'withdrawn', f"{record['id']}: a withdrawn claim does not change")
+            fail(record['state'] != 'withdrawn' or record['id'] in withdrawn_here,
+                 f"{record['id']}: only a later edition's closure withdraws a claim")
+    check_new_admission(old, current, data_changes)
     fail(actual == covered, f"Materialized delta and integration records differ. Unrecorded: {sorted(actual-covered)}; not changed: {sorted(covered-actual)}")
+    for path in data_changes:
+        if path in current and family(path) == 'claims' and path in old:
+            if old[path]['uncertainty'] != current[path]['uncertainty']:
+                fail(current[path]['id'] in new_assessments, 'Uncertainty changes require an explicit reassessment')
     from scripts.model_operations import operation_records, current_assessments
     old_ops, proposed_ops = operation_records(old), operation_records(current)
     old_current = current_assessments(old_ops)
     new_refs = set(proposed_ops) - set(old_ops)
     old_claims = indexes(old).get('claims', {})
-    old_records = {r['id']:r for r in old.values()} | old_ops
-    new_records = {r['id']:r for r in current.values()} | proposed_ops
+    old_records = by_id(old) | old_ops
+    new_records = by_id(current) | proposed_ops
     assessed, linked = set(), set()
     for ref in new_refs:
         operation = proposed_ops[ref]
@@ -585,13 +934,6 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict]) -> None:
             fail(operation['previous_sha256'] == (digest(old_records[rid]) if rid in old_records else None),
                  'Relationship must continue the actual base record')
             fail(new_records[rid] == record, 'Recorded relationship differs from materialized delta')
-    for path in data_changes:
-        if path in current and family(path) == 'claims':
-            record, previous = current[path], old.get(path)
-            fail(record['state'] != 'retired' or previous is not None and previous['state'] == 'retired',
-                 'Claims remain permanent; do not create claim-retirement transitions')
-            if previous and previous['uncertainty'] != record['uncertainty']:
-                fail(record['id'] in new_assessments, 'Uncertainty changes require an explicit reassessment')
     from scripts.model_operations import check_merges
     check_merges(old, current)
     from scripts.verified_admission import validate_verified_delta

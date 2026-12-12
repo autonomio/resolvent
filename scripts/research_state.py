@@ -13,6 +13,7 @@ from pathlib import Path
 
 from scripts.build_knowledge import git, json_bytes, sha256
 from scripts.model import CANONICAL_ROOTS, MAX_FILE_BYTES, Invalid, digest, family, parse_data, unique_pairs
+from scripts.studies import claim_worth_report
 from scripts.model_context import context_record_ids, text_page
 from scripts.multipart import multipart_parts, read_multipart
 
@@ -310,6 +311,9 @@ def export_state(knowledge, reference, *, repository, reference_pointer=None, so
             linked.update(record['claim_ids'])
         elif kind == 'claims':
             linked.update(record['evidence_ids'])
+            design = record.get('envelope', {}).get('design')
+            if isinstance(design, dict) and 'study_ids' in design:
+                linked.update(design['study_ids'])
         elif kind == 'evidence':
             linked.update(record['premise_claim_ids'])
             linked.update(knowledge.source_ancestors(record['source_ids']))
@@ -486,13 +490,15 @@ def continuation_view(knowledge, reference, repository, reference_pointer, sourc
                 proposals.append({'submission_id': run['id'], 'basis': path,
                     'dispositions': dispositions, 'claims': claims, 'evidence': evidence,
                     'sources': [{k: v[k] for k in ('id', 'kind', 'title', 'uri', 'locator', 'access')} for v in run['sources'] if v['id'] in sids]})
-    return copy.deepcopy({'schema_version': '1.1', 'kind': 'resolvent.research-state',
+    return copy.deepcopy({'schema_version': '1.2', 'kind': 'resolvent.research-state',
         'repository': repository, 'build': dict(knowledge.build), 'model_sha256': knowledge.model_sha256,
         'question': {'reference': reference, 'recorded_texts': question_texts},
         'selection': {'kind': selection_kind, 'reference': reference, 'reference_pointer': reference_pointer,
                       'matched_submission_ids': sorted(direct_runs), 'rule': 'question_claims_and_support_chains'},
         **{kind: [knowledge.by_id[i][1] for i in sorted(grouped[kind])] for kind in CANONICAL_ROOTS},
         'assessments': {cid: knowledge.assessment(cid) for cid in sorted(grouped['claims'])},
+        'worth': {cid: report for cid in sorted(grouped['claims'])
+                  if (report := claim_worth_report(knowledge.by_id[cid][1], lambda i: knowledge.by_id[i][1])) is not None},
         'references': list(references.values()), 'reviewed_papers': list(reviewed.values()),
         'review_coverage': {'submissions': coverage, 'unidentified_references': list(unidentified.values()),
             'other_reviews': list(other_reviews.values()),
@@ -522,4 +528,4 @@ def research_state(knowledge, reference, *, repository, reference_pointer=None, 
     text = json.dumps(state, ensure_ascii=False, sort_keys=True, indent=2)
     return text_page(knowledge, 'research_state', text, offset=offset, max_bytes=max_bytes,
                        include_truncated=True,
-                       research_state_schema='1.1', state_sha256=sha256(text.encode()))
+                       research_state_schema='1.2', state_sha256=sha256(text.encode()))

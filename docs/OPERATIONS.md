@@ -592,7 +592,9 @@ for further investigation. No read implies exhaustive coverage.
 Query envelope 1.1 retains build pins and adds `model_sha256` (canonical records
 plus accepted operation contents). The compiled artifact wrapper stays 1.0.
 Supplied assessments are visible at `RUN-ID#candidate-id`; operation references
-are `BC-ID#local-id` or `M-ID#local-id`. Grouped views combine provenance, list
+are `BC-ID#local-id` or `M-ID#local-id`, and `BC-ID/N#local-id` for edition N of a
+schema 1.4 contribution, so each admitted edition's operations stay addressable.
+Grouped views combine provenance, list
 member IDs and legacy states, and expose differing assessments as disputed.
 Every original record remains directly addressable. The representative can change
 when members join; use an original member ID as the stable group address.
@@ -684,8 +686,10 @@ field reads the same response as before.
 ### Per-question research-state export
 
 `Knowledge.research_state(reference, repository=..., reference_pointer=None)` and
-the `research-state` CLI expose portable schema 1.1 in
-`docs/schemas/research-state.schema.json`. Use a closed package built from the
+the `research-state` CLI expose portable schema 1.2 in
+`docs/schemas/research-state.schema.json`. Schema 1.2 adds `studies`, the study
+records that the selected claims' envelopes name, and `worth`, each such claim's
+worth with the numbers behind it. Use a closed package built from the
 selected admitted/reviewed revision. Package validation checks structure; it does
 not certify maintainer approval. The repository identity is supplied by the caller
 from its selected destination, not guessed from the package or an external page.
@@ -855,7 +859,7 @@ python scripts/compiler.py --require-closure
 ```
 
 The writer validates before applying, captures per-record read digests and previous
-grades, and writes closure 1.1 or completed maintenance 1.2. Retry the same receipt
+grades, and writes closure 1.1 to 1.3 or completed maintenance 1.2 or 1.3. Retry the same receipt
 and decisions for no changes; changed decisions cannot rewrite a closed receipt.
 CI checks read digests against the actual base, current predecessors, history
 branching, grouped cycles, exact canonical deltas and legacy provenance integrity.
