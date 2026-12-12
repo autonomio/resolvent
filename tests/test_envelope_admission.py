@@ -91,6 +91,27 @@ class EnvelopeAdmissionTests(unittest.TestCase):
             with self.subTest(span=span, decimal=decimal), self.assertRaisesRegex(Invalid, 'span'):
                 validate_state(state_for(p), ROOT)
 
+    def test_sample_sizes_are_unique_within_each_scope_subject_unit_and_population(self):
+        total = {'kind': 'sample_size', 'unit': 'patients', 'value': {'decimal': '10'}}
+        per_protocol = dict(total, analysis_population='per_protocol')
+        sizes = [total, per_protocol, dict(total, unit='children'), dict(total, subject='Control'),
+                 dict(total, analysis_population='intention_to_treat'),
+                 dict(total, analysis_population={'other': 'safety'}),
+                 dict(total, analysis_population={'state': 'unknown', 'note': 'Not specified.'})]
+        scope = {part: {'quantities': copy.deepcopy(sizes)} for part in ('observed', 'asserted')}
+        admit({}, enveloped(scope=scope))
+        for part in scope:
+            for sample in sizes:
+                with self.subTest(part=part, sample=sample):
+                    duplicate = copy.deepcopy(scope)
+                    extra = dict(sample, value={'decimal': '20'})
+                    population = extra.get('analysis_population')
+                    if isinstance(population, dict) and 'state' in population:
+                        extra['analysis_population'] = {'state': 'unknown', 'note': 'Unclear.'}
+                    duplicate[part]['quantities'].append(extra)
+                    with self.assertRaisesRegex(Invalid, 'duplicate sample size'):
+                        admit({}, enveloped(scope=duplicate))
+
     def test_a_binary_group_has_no_more_events_than_its_total(self):
         def compared(events):
             p = enveloped()

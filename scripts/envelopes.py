@@ -9,6 +9,7 @@ from fractions import Fraction
 from typing import Any
 
 from scripts import model
+from scripts.worth import field_key
 
 
 def numbers(node: Any) -> list[dict]:
@@ -102,6 +103,19 @@ def _ordered(node: Any, claim_id: str) -> None:
         _ordered(value, claim_id)
 
 
+def _check_sample_sizes(claim: dict) -> None:
+    for scope, fields in claim['envelope'].get('scope', {}).items():
+        quantities = fields.get('quantities')
+        if not isinstance(quantities, list):
+            continue
+        seen = set()
+        for item in quantities:
+            if item['kind'] == 'sample_size':
+                key = (item.get('subject'), field_key(item['unit']), field_key(item.get('analysis_population')))
+                model.fail(key not in seen, f"{claim['id']}: duplicate sample size in {scope} scope")
+                seen.add(key)
+
+
 def check_numbers(claim: dict) -> None:
     """Every low is at most its high and every minimum at most its maximum; a confidence level lies above 0 and at
     most 100; a standard deviation or error, a dose, duration, age or sample size, and a group's events, total, SD and
@@ -132,6 +146,7 @@ def check(claim: dict, studies: Set[str], sources: Set[str], *, canonical: bool 
         return
     check_spans(claim)
     check_numbers(claim)
+    _check_sample_sizes(claim)
     label, envelope = claim['id'], claim['envelope']
     named = set(envelope.get('design', {}).get('study_ids', []))
     missing = 'an unknown study record' if canonical else 'a study without a study record'
