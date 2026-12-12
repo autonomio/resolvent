@@ -515,13 +515,25 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
         check_edition_closure(record, idx["edition"][f"{run}/{number}"],
                               (idx["edition"][f"{run}/{number - 1}"], idx["edition_closure"][f"{record['id']}/{number - 1}"])
                               if number > 1 else None)
-    for c in claims.values():
-        if "edition" in c:
-            stamp = idx.get("edition_closure", {}).get(f"{c['edition']['submission_id'].replace('RUN-', 'BC-')}/{c['edition']['number']}")
-            fail(stamp is not None and c["id"] in {d["claim_id"] for d in stamp["claim_dispositions"]}
-                 | {r["claim_id"] for r in stamp.get("releases", [])},
-                 f"{c['id']}: names edition {c['edition']['number']} of {c['edition']['submission_id']}, whose closure "
-                 "neither admits nor releases it")
+    receipts = idx.get("edition_closure", {})
+    held = {key: {d["claim_id"] for d in record["claim_dispositions"]} |
+                 {r["claim_id"] for r in record.get("releases", [])} for key, record in receipts.items()}
+    for cid, claim in claims.items():
+        versions = [(h["submission_id"], h["edition"]) for h in claim.get("history", [])]
+        if "edition" in claim:
+            versions.append((claim["edition"]["submission_id"], claim["edition"]["number"]))
+        for run, number in versions:
+            fail(cid in held.get(f"{run.replace('RUN-', 'BC-')}/{number}", ()),
+                 f"{cid}: names edition {number} of {run}, whose closure neither admits nor releases it")
+        for entry in claim.get("history", []):
+            move = entry.get("support_moved")
+            if move:
+                bc, n = move["submission_id"].replace("RUN-", "BC-"), move["edition"]
+                prior = {d["candidate_id"] for d in receipts.get(f"{bc}/{n-1}", {}).get("claim_dispositions", [])
+                         if d["claim_id"] == cid}
+                targets = {d["claim_id"] for d in receipts.get(f"{bc}/{n}", {}).get("claim_dispositions", [])
+                           if d["candidate_id"] in prior and d["claim_id"] not in (None, cid)}
+                fail(targets == set(move["claim_ids"]), f"{cid}: support moved to different claims than its history records")
     for p in submissions.values():
         if "report_passage_target" in p:
             parent = p["parent_run_id"].replace("RUN-", "BC-")

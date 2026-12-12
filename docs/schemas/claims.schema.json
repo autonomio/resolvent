@@ -104,6 +104,21 @@
             "type": "integer",
             "minimum": 1
           },
+          "support_moved": {
+            "type": "object",
+            "properties": {
+              "submission_id": {"$ref": "#/properties/history/items/properties/submission_id"},
+              "edition": {"type": "integer", "minimum": 2},
+              "claim_ids": {
+                "type": "array",
+                "items": {"type": "string", "pattern": "^C-[0-9a-f]{32}$"},
+                "uniqueItems": true,
+                "minItems": 1
+              }
+            },
+            "required": ["submission_id", "edition", "claim_ids"],
+            "additionalProperties": false
+          },
           "evidence_ids": {
             "type": "array",
             "items": {

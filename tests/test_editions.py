@@ -401,6 +401,8 @@ class EditionAdmissionTests(unittest.TestCase):
                     [new] = [c for c in records(after, 'claims') if c['id'] != old]
                     self.assertEqual('envelope' in new, not remove)
                     self.assertEqual(new['state'], 'active')
+                    self.assertEqual(kept['history'][-1]['support_moved'],
+                                     dict(submission_id=leaving['id'], edition=2, claim_ids=[new['id']]))
                     self.assertNotIn('replaced_by', kept)
 
                     def revise(sent):
@@ -423,6 +425,14 @@ class EditionAdmissionTests(unittest.TestCase):
         self.assertEqual(len(records(after, 'claims')), 2)
         self.assertEqual(len(joined['evidence_ids']), 2)
         self.assertEqual(set(awaiting_recheck(after)), {old['id'], joined['id']})
+
+    def test_history_cannot_name_an_unrelated_closed_run(self):
+        state = admit(admit({}, first()), following(first(), second))
+        other = enveloped(token='2' * 32)
+        admit(state, other)
+        claim(state, RUN, 'c1')['history'][0]['submission_id'] = other['id']
+        with self.assertRaisesRegex(Invalid, 'neither admits nor releases'):
+            validate_state(state, ROOT, True)
 
     def test_history_cannot_name_an_edition_still_waiting_for_admission(self):
         p = enveloped()

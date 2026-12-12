@@ -125,7 +125,7 @@ class Admission:
                 detach(self.claims[cid], evidence, sources)
 
         self.dispositions, self.targets = [], {}
-        departures = {}
+        departures, moved = {}, defaultdict(set)
         for raw in sent['claims']:
             local = raw['id']
             decision, prior_id = decisions[local], earlier.get(local)
@@ -134,6 +134,8 @@ class Admission:
             self.dispositions.append(dict(candidate_id=local, disposition=action, claim_id=cid, reason=decision['reason']))
             if prior_id and cid != prior_id:
                 departures.setdefault(prior_id, (reason, cid))
+                if cid:
+                    moved[prior_id].add(cid)
 
         self.released = {}
         supported = set(earlier.values())
@@ -151,14 +153,17 @@ class Admission:
         self.touched = held | self.released.keys()
         if sent['schema_version'] == '1.4':
             for cid in self.touched:
-                self.stamp(self.claims[cid], claims.get(cid) if cid in supported else None)
+                self.stamp(self.claims[cid], claims.get(cid) if cid in supported else None, moved.get(cid))
 
-    def stamp(self, claim: dict, old: dict | None) -> None:
+    def stamp(self, claim: dict, old: dict | None, moved: set | None) -> None:
         claim['edition'] = dict(submission_id=self.run, number=self.number)
         if old and claim['state'] != 'withdrawn' and any(old.get(k) != claim.get(k) for k in SUPPORT):
             stamp = old['edition']
-            claim.setdefault('history', []).append(dict(submission_id=stamp['submission_id'], edition=stamp['number'],
-                                                        **{k: old[k] for k in SUPPORT if k in old}))
+            entry = dict(submission_id=stamp['submission_id'], edition=stamp['number'],
+                         **{k: old[k] for k in SUPPORT if k in old})
+            if moved:
+                entry['support_moved'] = dict(submission_id=self.run, edition=self.number, claim_ids=sorted(moved))
+            claim.setdefault('history', []).append(entry)
 
     def resolve(self, candidate: dict, decision: dict, prior_id: str | None) -> tuple:
         local = candidate['id']
