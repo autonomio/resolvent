@@ -155,6 +155,22 @@ class EditionAdmissionTests(unittest.TestCase):
         self.assertEqual((release['claim_id'], release['withdrawn'], release['reason']), (kept['id'], False, 'missing'))
         self.assertEqual(s[CLOSURE]['counts']['released_claims'], 1)
 
+    def test_a_changed_statement_on_a_claim_another_run_supports_releases_it_without_a_replacement(self):
+        s = admit({}, first())
+        other = contribution(token='3' * 32)
+        other['claims'][0].update(statement='The synthetic value is 7.', **{'class': 'hypothesis'})
+        admit(s, other)
+        old = claim(s, RUN, 'c1')['id']
+        admit(s, following(s[f'input-artefacts/{RUN}.json'],
+                           lambda q: q['claims'][0].update(statement='The synthetic value is 7.5.')))
+        validate_state(s, ROOT, True)
+        kept = s[f'claims/{old}.yaml']
+        [new] = [c for path, c in s.items() if path.startswith('claims/') and c['statement'] == 'The synthetic value is 7.5.']
+        self.assertEqual((kept['state'], kept.get('replaced_by'), new.get('replaces')), ('active', None, None))
+        self.assertNotEqual(new['id'], old)
+        [release] = s[CLOSURE]['releases']
+        self.assertEqual((release['reason'], release['withdrawn'], release['replaced_by']), ('statement_changed', False, None))
+
     def test_an_unchanged_edition_updates_each_claim_without_history(self):
         s = admit({}, first())
         admit(s, following(s[f'input-artefacts/{RUN}.json'], lambda q: None))
@@ -394,6 +410,21 @@ class EditionAdmissionTests(unittest.TestCase):
         stray['report_passage_target']['submission_sha256'] = '0' * 64
         with self.assertRaisesRegex(Invalid, 'differs from every admitted edition of the parent'):
             validate_state(sent(copy.deepcopy(s), stray), ROOT)
+
+    def test_a_study_record_holds_one_record_of_each_run(self):
+        p = enveloped()
+        s = admit({}, p)
+        admit(s, following(p, lambda q: None))
+        validate_state(s, ROOT, True)
+        [record] = records(s, 'studies')
+        self.assertEqual([(r['submission_id'], r['edition']) for r in record['records']], [(p['id'], 2)])
+        for extra in ({}, {'withdrawn_in': 2}):
+            with self.subTest(extra=extra):
+                changed = copy.deepcopy(s)
+                [found] = records(changed, 'studies')
+                found['records'].insert(0, {**copy.deepcopy(found['records'][0]), 'edition': 1, **extra})
+                with self.assertRaisesRegex(Invalid, r'\.records'):
+                    validate_state(changed, ROOT, True)
 
     def test_a_study_a_later_edition_stops_sending_no_longer_counts(self):
         p = enveloped()

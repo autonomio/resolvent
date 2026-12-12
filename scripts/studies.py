@@ -215,8 +215,7 @@ def check_canonical(claims: dict[str, dict], studies: dict[str, dict], evidence:
     references resolve and its numbers hold."""
     owner: dict[str, str] = {}
     for record in studies.values():
-        model.no_duplicates([f"{kept['submission_id']}/{kept['edition']}" for kept in record['records']],
-                            f"{record['id']}.records")
+        model.no_duplicates([kept['submission_id'] for kept in record['records']], f"{record['id']}.records")
         model.fail([record['key'], *record['aliases']] == registry_order([kept['study'] for kept in record['records']]),
                    f"{record['id']}: its key and aliases are not its records' identifiers in registry order")
         for kept in record['records']:
