@@ -245,14 +245,16 @@ class ResearchReader:
     def run_provenance(self, rid):
         return {path: self.provenance(path) for path in self.row('run', rid)}
 
-    def provenance_for(self, grouped):
-        from scripts.research_state import add_run_lineage
+    def provenance_for(self, grouped: dict) -> dict:
+        """Include the current ancestry for a canonical neighbourhood."""
+        from scripts.research_state import with_lineage
+        return with_lineage(self.record_history(grouped), self)
+
+    def record_history(self, grouped: dict) -> dict:
+        """Read receipts for the selected records before expanding parent submissions."""
         paths = {path for ids in grouped.values() for identity in ids
                  for path in self.record(identity)['provenance']}
-        history = {path: self.provenance(path) for path in paths}
-        runs = {item['submission_id'] for path, item in history.items() if family(path) in CLOSURES}
-        add_run_lineage(history, runs, self)
-        return history
+        return {path: self.provenance(path) for path in paths}
 
     def input_sha256(self, path):
         return self.row('provenance', path)['sha256']

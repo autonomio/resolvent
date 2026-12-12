@@ -327,9 +327,14 @@ class Knowledge:
 
     def provenance_for(self, ids: dict) -> dict:
         """Preserved receipts/runs for an explicitly selected canonical neighbourhood."""
+        from scripts.research_state import with_lineage
+        return with_lineage(self.record_history(ids), self.research_scope())
+
+    def record_history(self, ids: dict) -> dict:
+        """Select records before following their submissions and parents."""
         paths = {f'{kind}/{item_id}.yaml' for kind, values in ids.items() for item_id in values}
         provenance = self.knowledge['provenance']
-        selected, runs = {}, set()
+        selected = {}
         relevant_ids=set().union(*ids.values())
         for path, item in provenance_items(provenance):
             kind = family(path)
@@ -337,18 +342,6 @@ class Knowledge:
                     (kind == 'maintenance' and (paths.intersection(item['touched_files']) or
                                                ids['claims'].intersection(item['claim_ids']))) or
                     any(relevant_ids.intersection(op['subject_ids']) for op in item.get('model_operations',[]))):
-                selected[path] = item
-                if kind in CLOSURES:
-                    runs.add(item['submission_id'])
-        submissions = {item['id']: item for path, item in provenance.items() if family(path) == 'submission'}
-        pending = list(runs)
-        while pending:
-            parent = submissions[pending.pop()]['parent_run_id']
-            if parent is not None and parent not in runs:
-                runs.add(parent)
-                pending.append(parent)
-        for path, item in provenance_items(provenance):
-            if item.get('submission_id') in runs or (family(path) in ('submission', 'edition') and item['id'] in runs):
                 selected[path] = item
         return selected
 

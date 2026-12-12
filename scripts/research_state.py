@@ -250,16 +250,29 @@ class FullResearchScope:
         return {name: hashes[name] for name in (path, *self.parts.get(path, ()))}
 
 
-def add_run_lineage(history, runs, scope):
-    pending = list(runs)
+def with_lineage(history: dict, scope: Any, direct_runs: dict | None = None,
+                 selected_receipts: set[str] | None = None) -> dict:
+    """Follow the parents of matching editions and the current parent of other contributing runs."""
+    direct = set(direct_runs or {})
+    pending = direct | {item['submission_id'] for path, item in history.items() if family(path) in CLOSURES}
+    visited = set()
     while pending:
         rid = pending.pop()
-        path = submission_path(rid)
+        visited.add(rid)
         linked = scope.run_provenance(rid)
         history.update(linked)
-        parent = linked[path]['parent_run_id']
-        if parent is not None and submission_path(parent) not in history:
-            pending.append(parent)
+        if selected_receipts is not None and rid in direct:
+            inputs = {admitted_input_path(item) for path, item in linked.items() if path in selected_receipts}
+        else:
+            inputs = {submission_path(rid)}
+        for path in inputs:
+            parent = linked[path]['parent_run_id']
+            if parent is not None and parent not in visited:
+                pending.add(parent)
+    if selected_receipts is None:
+        return history
+    return {path: item for path, item in history.items() if family(path) not in CLOSURES
+            or item['submission_id'] not in direct or path in selected_receipts}
 
 
 def _select_editions(knowledge, scope, matches, selected, source_repo):
@@ -324,6 +337,7 @@ def export_state(knowledge, reference, *, repository, reference_pointer=None, so
             raise Invalid('Invalid external question reference pointer') from error
         selection_kind = 'persisted_external_reference'
     matches = scope.matching_inputs(reference, reference_pointer, question_paths, source_repo)
+    selected_receipts = None
     edition_questions: dict[str, set[str]] = {}
     if reference_pointer is None:
         direct_runs = {rid: submission_path(rid) for rid in matches}
@@ -368,13 +382,7 @@ def export_state(knowledge, reference, *, repository, reference_pointer=None, so
     grouped = {kind: set() for kind in CANONICAL_ROOTS}
     for identity in selected:
         grouped[knowledge.by_id[identity][0]].add(identity)
-    history = knowledge.provenance_for(grouped)
-    # Zero-claim/rejected-only runs still contribute producer history to external questions.
-    add_run_lineage(history, direct_runs, scope)
-    if reference_pointer is not None:
-        history = {path: item for path, item in history.items() if family(path) not in CLOSURES
-                   or item['submission_id'] not in direct_runs
-                   or path in selected_receipts}
+    history = with_lineage(knowledge.record_history(grouped), scope, direct_runs, selected_receipts)
     contributing = {item['id']: item for path, item in history.items() if family(path) == 'submission'}
     contributing.update({rid: history[path] for rid, path in direct_runs.items()})
     question_texts = ([{'id': reference, 'text': knowledge.by_id[reference][1]['question'],

@@ -478,6 +478,40 @@ class PinnedPackageTests(unittest.TestCase):
 
     @mock.patch.object(build_knowledge, 'ROOT', PROTOCOL_1_4)
     @mock.patch('scripts.query_knowledge.ROOT', PROTOCOL_1_4)
+    def test_external_lineage_follows_only_the_matching_inputs_even_without_accepted_claims(self):
+        state = {}
+        a, b = ('RUN-' + token * 32 for token in '23')
+        for parent in (a, b):
+            p = first()
+            p['id'] = parent
+            p['claims'] = [dict(p['claims'][0], statement=f'Finding from {parent}.')]
+            admit_edition(state, p)
+        child = first()
+        editions = [('first', a), ('changed', a), ('removed', None), ('changed', b), ('latest', b)]
+        for i, (ref, parent) in enumerate(editions):
+            if i:
+                child = following(child, lambda q: None)
+            child['parent_run_id'] = parent
+            child['method_metadata']['external'] = {'question': ref}
+            state.update(state_for(child))
+            given = decisions(child, 'accept' if ref == 'first' else 'reject')
+            state.update(world_control.plan_admission(state, RUN, given, PROTOCOL_1_4))
+
+        packages = self.packages(state, scoped=True)
+        pin = hashlib.sha256((packages.pinned_dir / HEADER).read_bytes()).hexdigest()
+        scoped = ScopedResearch(packages.pinned_dir, packages.pin, pin)
+        for view in (packages.inline, packages.pinned, scoped):
+            for ref, parents in (('first', {a}), ('changed', {a, b}), ('removed', set()), ('latest', {b})):
+                with self.subTest(view=type(view).__name__, ref=ref):
+                    result = view.research_state(ref, repository='example/world', reference_pointer=POINTER,
+                                                 source_repo=packages.repo, complete=True)
+                    self.assertEqual({s['id'] for s in result['provenance']['submissions']}, parents | {RUN})
+                    coverage = result['review_coverage']['submissions']
+                    self.assertEqual({s['submission_id'] for s in coverage if s['status'] == 'lineage_only'}, parents)
+                    self.assertEqual(len(result['claims']), 3 if ref == 'first' else 0)
+
+    @mock.patch.object(build_knowledge, 'ROOT', PROTOCOL_1_4)
+    @mock.patch('scripts.query_knowledge.ROOT', PROTOCOL_1_4)
     def test_every_edition_of_a_run_is_pinned_by_its_input_hash(self):
         state = admit_edition({}, first())
         admit_edition(state, following(state[f'input-artefacts/{RUN}.json'], second))
