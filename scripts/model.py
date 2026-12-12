@@ -958,7 +958,7 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict], policy_root
         if path in current and family(path) == 'claims' and path in old:
             if old[path]['uncertainty'] != current[path]['uncertainty']:
                 fail(current[path]['id'] in new_assessments, 'Uncertainty changes require an explicit reassessment')
-    from scripts.model_operations import operation_records, current_assessments
+    from scripts.model_operations import check_reassessment_subjects, current_assessments, operation_records
     old_ops, proposed_ops = operation_records(old), operation_records(current)
     old_current = current_assessments(old_ops)
     new_refs = set(proposed_ops) - set(old_ops)
@@ -979,6 +979,7 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict], policy_root
                 record = old_records.get(identity, new_records.get(identity))
                 fail(record is not None and expected == digest(record), 'Stale model operation read: ' + identity)
         if operation['kind'] == 'reassessment':
+            check_reassessment_subjects(operation['subject_ids'], new_records)
             for subject, predecessor in operation['predecessors'].items():
                 fail(subject not in assessed, 'Only one new reassessment per claim in a delta')
                 assessed.add(subject)

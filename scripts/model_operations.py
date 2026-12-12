@@ -273,6 +273,15 @@ def check_merges(before, after):
                  'A merge cites each run whose uncertainty review covers a merged claim: ' + member)
 
 
+def check_reassessment_subjects(subjects: list[str], records: dict[str, dict]) -> None:
+    """Check a new assessment against the claims as they stand after admission."""
+    fail(bool(subjects), 'Unknown reassessment claim')
+    for subject in subjects:
+        state = records.get(subject, {}).get('state')
+        fail(state is not None, 'Unknown reassessment claim')
+        fail(state != 'withdrawn', f'{subject}: cannot reassess a withdrawn claim')
+
+
 def apply_operations(state, operations, *, read_state=None):
     """Apply supplied judgments to an in-memory proposal, preserving all original IDs."""
     fail(isinstance(operations, list) and len(operations) <= 200, 'At most 200 model operations per record')
@@ -309,7 +318,7 @@ def apply_operations(state, operations, *, read_state=None):
         if op['kind'] == 'reassessment':
             fail('previous_uncertainty' not in op, 'Previous uncertainty is supplied by the trusted writer')
             subjects = op.get('subject_ids', [])
-            fail(subjects and all(isinstance(v,str) and v in idx.get('claims', {}) for v in subjects), 'Unknown reassessment claim')
+            check_reassessment_subjects(subjects, idx.get('claims', {}))
             fail(op.get('predecessors') == {s: current.get(s) for s in subjects}, 'Stale reassessment predecessor')
             op['previous_uncertainty'] = {s: by_id[s][1]['uncertainty'] for s in subjects}
             for subject in subjects:

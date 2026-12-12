@@ -1179,6 +1179,48 @@ class EditionDeltaTests(unittest.TestCase):
         delta(sent_only, admitted)
         delta(self.base, admitted)
 
+    def test_withdrawal_cannot_reassess_a_claim_in_the_same_admission(self):
+        from test_model_operations import reassessment
+
+        cid = claim(self.base, RUN, 'c3')['id']
+        for action in ('omit', 'replace', 'reject', 'defer'):
+            with self.subTest(action=action):
+                proposal = copy.deepcopy(self.ed2)
+                if action != 'omit':
+                    prior = self.base[f'input-artefacts/{RUN}.json']['claims'][2]
+                    proposal['claims'].append(dict(prior, statement='A different result.'))
+                given = decisions(proposal)
+                if action in ('reject', 'defer'):
+                    given['claims']['c3']['action'] = action
+                    del given['connection_review']['c3']
+                pending = sent(dict(self.base), proposal)
+                given['connection_review']['c1']['considered_claim_ids'] = [cid]
+                given.update(expected_model_sha256=model_digest(pending),
+                             model_operations=[reassessment(pending, [cid], 'low')])
+                with self.assertRaisesRegex(Invalid, 'withdrawn claim'):
+                    plan_admission(pending, RUN, given, ROOT)
+
+    def test_withdrawal_keeps_earlier_assessments_but_allows_no_new_one(self):
+        from unittest.mock import patch
+        from test_model_operations import maintain, reassessment
+
+        cid = claim(self.base, RUN, 'c3')['id']
+        withdrawn = admit(dict(self.base), self.ed2)
+        with patch('test_model_operations.ROOT', ROOT):
+            reviewed, changes, _ = maintain(self.base, [reassessment(self.base, [cid])], seeds=[cid])
+            delta(self.base, reviewed)
+            delta(reviewed, admit(dict(reviewed), self.ed2))
+            for grade in ('high', 'medium', 'low'):
+                with self.subTest(grade=grade), self.assertRaisesRegex(Invalid, 'withdrawn claim'):
+                    maintain(withdrawn, [reassessment(withdrawn, [cid], grade)], seeds=[cid])
+
+        (path, receipt), = copy.deepcopy(changes).items()
+        receipt['model_operations'][0]['read_sha256'][cid] = digest(claim(withdrawn, RUN, 'c3'))
+        forged = withdrawn | {path: receipt}
+        validate_state(forged, ROOT, True)
+        with self.assertRaisesRegex(Invalid, 'withdrawn claim'):
+            delta(withdrawn, forged)
+
     def test_replay_checks_the_original_decisions_including_an_automatic_merge(self):
         other = first()
         other['id'] = 'RUN-' + '2' * 32
