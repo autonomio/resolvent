@@ -330,6 +330,33 @@ class EditionAdmissionTests(unittest.TestCase):
         self.assertEqual(joined['envelope']['provenance']['evidence_ids'], joined['evidence_ids'])
         self.assertNotIn(canonical_id(other['id'], 'evidence', 'e1'), joined['evidence_ids'])
 
+    def test_reusing_an_old_study_key_preserves_both_study_records(self):
+        first_run = enveloped()
+        base = admit({}, first_run)
+        [original] = records(base, 'studies')
+
+        def change_key(sent):
+            key = 'pmid:32000001'
+            sent['studies'][0].update(id=key, identifiers={'registrations': [], 'reports': [{'main': True, 'pmid': key}]})
+            envelope = sent['claims'][0]['envelope']
+            envelope['design']['study_ids'] = [key]
+            envelope['assessments'][0]['study_id'] = key
+
+        second_run = following(first_run, change_key)
+        admit(base, second_run)
+
+        def reintroduce(sent):
+            another = copy.deepcopy(first_run['studies'][0])
+            another['identifiers']['reports'] = another['identifiers']['reports'][:1]
+            sent['studies'].insert(0, another)
+
+        after = admit(copy.deepcopy(base), following(second_run, reintroduce))
+        delta(base, after)
+        kept = after[f"studies/{original['id']}.yaml"]
+        self.assertEqual(kept['key'], 'pmid:32000001')
+        new_id = canonical_id(RUN, 'studies', first_run['studies'][0]['id'] + '@3')
+        self.assertEqual(after[f'studies/{new_id}.yaml']['key'], original['key'])
+
     def test_a_study_can_still_match_through_an_identifier_only_the_prior_edition_reported(self):
         p, q = enveloped(), enveloped(token='2' * 32)
         q['studies'][0]['identifiers']['reports'] = [{'main': True, 'pmid': 'pmid:7777'}]

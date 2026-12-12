@@ -164,6 +164,8 @@ def planned_studies(existing: dict[str, dict], studies: list[dict], new_id: Call
         model.fail(len(found) <= 1, f"{study['id']}: shares identifiers with study records {', '.join(found)}; "
                                     'a person decides which study it is')
         rid = found[0] if found else new_id(study['id'])
+        if not found and (rid in existing or rid in written):
+            rid = new_id(f"{study['id']}@{edition}")
         model.fail(rid not in written, f"{study['id']}: resolves to study record {rid}, as another study this "
                                        'contribution sends does; a person decides whether they are one study')
         mapping[study['id']] = rid
