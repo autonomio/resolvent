@@ -9,7 +9,7 @@ from unittest import mock
 from pathlib import Path
 
 from test_claim_envelope import accepting_1_4
-from test_model import PROTOCOL_1_4 as ROOT, state_for, write_state
+from test_model import ROOT, state_for, write_state
 
 from scripts.model import Invalid, digest, edition_path, validate_delta, validate_state
 from scripts import verified_admission

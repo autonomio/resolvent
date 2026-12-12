@@ -9,7 +9,7 @@ from fractions import Fraction
 import jsonschema
 from test_claim_envelope import study
 from test_envelope_admission import admit, enveloped, records
-from test_model import PROTOCOL_1_4 as ROOT, admitted, state_for
+from test_model import ROOT, admitted, state_for
 from test_model_operations import QueryFixture
 
 from scripts import build_knowledge, query_knowledge

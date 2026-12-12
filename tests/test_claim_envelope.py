@@ -1,4 +1,4 @@
-"""Schema 1.4 definitions of claim envelopes, checked before the version is accepted."""
+"""Schema 1.4 definitions of claim envelopes."""
 from __future__ import annotations
 
 import copy
@@ -8,7 +8,7 @@ import unittest
 
 from jsonschema import Draft202012Validator
 
-from test_model import PROTOCOL_1_4 as ROOT, contribution, state_for
+from test_model import ROOT, contribution, state_for
 from scripts.model import Invalid, digest, validate_state
 
 SCHEMA = json.loads((ROOT / 'docs/schemas/submission.schema.json').read_bytes())
