@@ -310,10 +310,10 @@ def joined_record(record: dict, study: dict, submission_id: str, edition: int) -
     """The canonical record with one more run's record of the same study: the key is reassigned in registry order over
     every record, the other identifiers stay aliases, and the match is logged with the identifiers it rested on. A
     later edition of a run replaces that run's earlier record; it is logged as a match only when another run's record
-    is there to match."""
+    is there to match, resting on every identifier the record held, the run's earlier record's included."""
     result = copy.deepcopy(record)
     others = [r for r in result['records'] if r['submission_id'] != submission_id or r['edition'] == edition]
-    known = set(registry_order([r['study'] for r in others])) if others else set()
+    known = set(registry_order([r['study'] for r in result['records']]))
     result['records'] = [*others, {'submission_id': submission_id, 'edition': edition, 'study': copy.deepcopy(study)}]
     ordered = registry_order([r['study'] for r in result['records']])
     result['key'], result['aliases'] = ordered[0], ordered[1:]
