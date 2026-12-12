@@ -432,11 +432,11 @@
       "type": "integer",
       "minimum": 1
     },
-    "omitted_connectors": {
-      "description": "Relationships retired only because they were omitted, with the number of reviews already recorded for each.",
+    "retired_by_omission": {
+      "description": "Questions and relationships retired only because they were omitted, with the number of reviews already recorded for each.",
       "type": "object",
       "minProperties": 1,
-      "propertyNames": {"pattern": "^R-[0-9a-f]{32}$"},
+      "propertyNames": {"pattern": "^[QR]-[0-9a-f]{32}$"},
       "additionalProperties": {"type": "integer", "minimum": 0}
     },
     "answer_rechecks": {
@@ -629,7 +629,7 @@
                 "releases"
               ]
             },
-            {"required": ["omitted_connectors"]},
+            {"required": ["retired_by_omission"]},
             {"required": ["answer_rechecks"]}
           ]
         },

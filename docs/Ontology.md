@@ -512,10 +512,10 @@ Resending the same question preserves its reviewed answer space, focus and
 status. Omitting the question retires it. Sending it again reopens it only
 if the omission caused its retirement. The same rule applies to a relationship.
 If a reviewer has changed or retired it, resending the connector preserves that
-decision until a new review changes it. The closure lists relationships retired
-solely by omission in `omitted_connectors`. Each entry records how many reviews
-of that relationship were already complete. A later review takes precedence
-when the relationship returns.
+decision until a new review changes it. The closure lists questions and relationships
+retired solely by omission in `retired_by_omission`. Each entry records how
+many reviews of that record were already complete. A later review takes
+precedence when the record returns.
 
 Each edition's closure keeps the original decisions in `admission_decisions`.
 Their digest covers the decisions as submitted, before admission resolves local

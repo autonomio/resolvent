@@ -1569,11 +1569,11 @@ class EditionDeltaTests(unittest.TestCase):
             with self.assertRaisesRegex(Invalid, 'answer space'):
                 delta(prior, changed)
 
-    def maintenance_edit(self, base, path, **changes):
+    def maintenance_edit(self, base, path, token='a', **changes):
         state = copy.deepcopy(base)
         state[path].update(changes)
         cid = claim(state, RUN, 'c1')['id']
-        mid = 'M-' + 'a' * 32
+        mid = 'M-' + token * 32
         state[f'maintenance/{mid}.yaml'] = dict(id=mid, schema_version='1.0', status='completed',
             created_at='2026-06-01T00:00:00Z', base_commit='a' * 40, claim_ids=[cid], reviewed_claim_ids=[cid],
             touched_files=[path], findings=['Reviewed.'], deferred=[], no_change_reason=None)
@@ -1710,6 +1710,23 @@ class EditionDeltaTests(unittest.TestCase):
                 delta(state, after)
                 with self.assertRaisesRegex(Invalid, message):
                     admit(after.copy(), following(omitted, lambda q: q.update(studies=p['studies'])))
+
+    def test_a_later_question_review_supersedes_the_omission(self):
+        p = first()
+        p['questions'] = [dict(id='q1', question='Was a value reported?', claim_ids=['c1'])]
+        path = 'questions/' + canonical_id(RUN, 'questions', 'q1') + '.yaml'
+        omitted = following(p, lambda r: r.update(questions=[]))
+        absent = admit(admit({}, p), omitted)
+        for status in ('open', 'resolved'):
+            reviewed = self.maintenance_edit(absent, path, state=status)
+            delta(absent, reviewed)
+            retired = self.maintenance_edit(reviewed, path, token='b', state='retired')
+            delta(reviewed, retired)
+            for base in (reviewed, retired):
+                with self.subTest(status=status, final=base[path]['state']):
+                    returned = admit(base.copy(), following(omitted, lambda r: r.update(questions=p['questions'])))
+                    delta(base, returned)
+                    self.assertEqual(returned[path]['state'], base[path]['state'])
 
     def test_only_questions_retired_by_omission_reopen_on_return(self):
         p = first()

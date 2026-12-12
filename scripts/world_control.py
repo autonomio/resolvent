@@ -21,8 +21,8 @@ from pathlib import Path
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from scripts.model import (MAX_FILE_BYTES, Invalid, admission_closures, digest, edition_number, edition_path, fail,
-                           family, indexes, linkage_ids, load_state, read_data, validate_state)
+from scripts.model import (MAX_FILE_BYTES, REVIEWED_RECORDS, Invalid, admission_closures, digest, edition_number,
+                           edition_path, fail, family, indexes, linkage_ids, load_state, read_data, validate_state)
 from scripts.gap_finder import reviewed_editions
 from scripts.multipart import part_path
 from scripts.editions import Admission, canonical_id, dependents, local_ids, study_plan, transfers
@@ -51,14 +51,15 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
     return changes
 
 
-def _connector_reviews(idx: dict) -> Counter[str]:
+def _review_counts(idx: dict) -> Counter[str]:
     """Count each immutable review receipt once, including direct maintenance edits."""
+    folders = {folder for _, folder, _ in REVIEWED_RECORDS}
     reviews: Counter[str] = Counter()
     for receipt in admission_closures(idx):
         reviews.update(linkage_ids(receipt.get('model_operations', [])))
     for review in idx.get('maintenance', {}).values():
         if review['status'] == 'completed':
-            touched = {Path(path).stem for path in review['touched_files'] if family(path) == 'graph'}
+            touched = {Path(path).stem for path in review['touched_files'] if family(path) in folders}
             touched.update(linkage_ids(review.get('model_operations', [])))
             reviews.update(touched)
     return reviews
@@ -75,7 +76,7 @@ def _retired_by_omission(idx: dict, sent: dict, group: str, local: str, path: st
         receipt = idx['edition_closure'][f'{closure}/{number}']
         if path in receipt['updated'][path.split('/')[0]]:
             rid = Path(path).stem
-            return group == 'questions' or receipt.get('omitted_connectors', {}).get(rid) == reviews[rid]
+            return receipt.get('retired_by_omission', {}).get(rid) == reviews[rid]
     return False
 
 
@@ -87,12 +88,12 @@ def _claim_ids(values: list[str], claim_ref: Callable[[str], str]) -> list[str]:
 
 def _reviewed_records(state, idx, p, previous, maps, claim_ref, omitted):
     """A resend may change producer records, but never overrides an explicit review."""
-    reviews = _connector_reviews(idx)
-    for group, folder, initial in (('connectors', 'graph', 'active'), ('questions', 'questions', 'open')):
+    reviews = _review_counts(idx)
+    for group, folder, initial in REVIEWED_RECORDS:
         old = {item['id']: item for item in previous.get(group, [])}
         for local in old.keys() - maps[folder].keys():
             path = f"{folder}/{canonical_id(p['id'], folder, local)}.yaml"
-            if folder == 'graph' and state[path]['state'] != 'retired':
+            if state[path]['state'] != 'retired':
                 rid = state[path]['id']
                 omitted[rid] = reviews[rid]
             yield path, dict(state[path], state='retired')
@@ -283,7 +284,7 @@ def admission_changes(state: dict[str, dict], submission_id: str, decisions: dic
         for rid in linkage_ids(operations):
             omitted.pop(rid, None)
         if omitted:
-            closure['omitted_connectors'] = omitted
+            closure['retired_by_omission'] = omitted
         if admission.answer_rechecks:
             closure['answer_rechecks'] = sorted(admission.answer_rechecks)
             closure['follow_up_gaps'].extend(

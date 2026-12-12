@@ -20,6 +20,7 @@ from scripts.temporal import validate_temporal
 from scripts import envelopes, studies
 
 DATA_ROOTS = ('claims', 'evidence', 'sources', 'graph', 'questions', 'studies', 'input-artefacts', 'briefs', 'maintenance')
+REVIEWED_RECORDS = (('connectors', 'graph', 'active'), ('questions', 'questions', 'open'))
 CANONICAL_ROOTS = ('claims', 'evidence', 'sources', 'graph', 'questions', 'studies')
 PREFIXES = {'claims': 'C', 'evidence': 'E', 'sources': 'S', 'graph': 'R', 'questions': 'Q', 'studies': 'T'}
 MAX_FILE_BYTES = 10 * 1024 * 1024
@@ -730,15 +731,19 @@ def check_edition_closure(record: dict, sent: dict, previous: tuple[dict, dict] 
     if previous is not None:
         earlier = {d['candidate_id']: d['claim_id'] for d in previous[1]['claim_dispositions'] if d['claim_id']}
         sent_before = {c['id']: c for c in previous[0]['claims']}
-    if 'omitted_connectors' in record:
-        earlier_links = {c['id'] for c in previous[0]['connectors']} if previous else set()
-        missing = earlier_links - {c['id'] for c in sent['connectors']}
-        retired = {canonical_id(run, 'graph', local) for local in missing}
-        retired -= linkage_ids(record['model_operations'])
-        updated = set(record['updated']['graph'])
-        for rid in record['omitted_connectors']:
-            fail(rid in retired and f'graph/{rid}.yaml' in updated,
-                 f'{run}: {rid} was not retired by omission in edition {number}')
+    if 'retired_by_omission' in record:
+        omitted: set[str] = set()
+        for group, folder, _ in REVIEWED_RECORDS:
+            earlier_ids = {c['id'] for c in previous[0][group]} if previous else set()
+            missing = earlier_ids - {c['id'] for c in sent[group]}
+            updated = set(record['updated'][folder])
+            for local in missing:
+                rid = canonical_id(run, folder, local)
+                if f'{folder}/{rid}.yaml' in updated:
+                    omitted.add(rid)
+        omitted -= linkage_ids(record['model_operations'])
+        for rid in record['retired_by_omission']:
+            fail(rid in omitted, f'{run}: {rid} was not retired by omission in edition {number}')
     now = {c['id']: c for c in sent['claims']}
     for d in record['claim_dispositions']:
         if d['disposition'] == 'created':
