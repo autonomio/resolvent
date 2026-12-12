@@ -75,9 +75,14 @@
       "additionalProperties": false
     },
     "replaces": {
-      "description": "The claim this one replaces: a contribution's later edition changed its statement.",
-      "type": "string",
-      "pattern": "^C-[0-9a-f]{32}$"
+      "description": "The withdrawn claims this one replaces: a contribution's later edition changed their statement, class, uncertainty, envelope or time scope, and sent the changed candidate as this claim.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^C-[0-9a-f]{32}$"
+      }
     },
     "replaced_by": {
       "description": "The claim that replaces this withdrawn one.",

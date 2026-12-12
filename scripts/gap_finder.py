@@ -72,8 +72,9 @@ def instant(value: str) -> datetime | None:
 
 
 def awaiting_recheck(state: dict) -> dict[str, str]:
-    """Claims a later edition released while they keep other runs' evidence, and claims using a released claim as a
-    premise, with why, until a completed maintenance pass created after that edition reviews them."""
+    """Claims a later edition released while they keep other runs' evidence, existing claims that a changed candidate
+    joined as the replacement of a released claim, and claims using a released claim as a premise, with why, until a
+    completed maintenance pass created after that edition reviews them."""
     idx = indexes(state)
     maintenance = [m for m in idx.get('maintenance', {}).values() if m['status'] == 'completed']
     waiting = {}
@@ -82,6 +83,10 @@ def awaiting_recheck(state: dict) -> dict[str, str]:
             what = (f"run {closure['submission_id']} edition {closure['edition']} "
                     + ('withdrew' if release['withdrawn'] else 'no longer supports') + f" {release['claim_id']}")
             found = [] if release['withdrawn'] else [(release['claim_id'], f"{release['claim_id']}: {what}; its evidence and worth changed, so reassess its grade")]
+            joined = {d['claim_id'] for d in closure['claim_dispositions'] if d['disposition'] == 'merged'}
+            if release['replaced_by'] in joined:
+                found.append((release['replaced_by'], f"{release['replaced_by']}: replaces {release['claim_id']} and gained "
+                              f"run {closure['submission_id']} edition {closure['edition']}'s evidence; reassess its grade"))
             found += [(cid, f'{cid}: {what}, which it uses as a premise; recheck it') for cid in release['dependents']]
             for cid, why in found:
                 if not reviewed_after(maintenance, cid, closure):

@@ -288,7 +288,7 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
             e['claim_ids'] = sorted(set(e['claim_ids']) | {cid})
             set_record(f'evidence/{eid}.yaml', e)
     replacement = {earlier[d['candidate_id']]: d['claim_id'] for d in dispositions
-                   if d['candidate_id'] in earlier and d['disposition'] == 'created'
+                   if d['candidate_id'] in earlier and d['disposition'] in ('created', 'merged')
                    and released.get(earlier[d['candidate_id']]) not in (None, 'missing', 'not_admitted')}
     for target, reason in released.items():
         rec = current_claims[target]
@@ -300,7 +300,8 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
             rec['state'] = 'withdrawn'
             if target in replacement:
                 rec['replaced_by'] = replacement[target]
-                current_claims[replacement[target]]['replaces'] = target
+                successor = current_claims[replacement[target]]
+                successor['replaces'] = sorted({*successor.get('replaces', []), target})
     for target, rec in before.items():
         now_ = current_claims[target]
         held = ('evidence_ids', 'envelope', 'valid_time')
@@ -406,6 +407,7 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
         closure.update(schema_version='1.2', worth_reassessments=reassessments)
     if is_1_4:
         releases = []
+        created_ids = {d['claim_id'] for d in dispositions if d['disposition'] == 'created'}
         for target, reason in sorted(released.items()):
             dependents = sorted({claim['id'] for path, claim in after.items() if family(path) == 'claims' and claim['state'] == 'active'
                                  for eid in claim['evidence_ids']
@@ -420,6 +422,11 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
                 f"{target}: run {submission_id} edition {edition} " + ('withdrew it' if withdrawn else
                 'no longer supports it; it keeps other runs\' evidence') + f' ({reason.replace("_", " ")})'
                 + ''.join('; ' + item for item in work))]
+            successor = current_claims[target].get('replaced_by')
+            if successor is not None and successor not in created_ids:
+                closure['follow_up_gaps'] = [*closure['follow_up_gaps'], (
+                    f"{successor}: replaces {target} and gains run {submission_id} edition {edition}'s evidence; "
+                    'maintenance reassesses its grade')]
         closure.update(schema_version='1.3', edition=edition)
         closure['counts'].update(updated_claims=sum(d['disposition'] == 'updated' for d in dispositions),
                                  withdrawn_claims=sum(r['withdrawn'] for r in releases),

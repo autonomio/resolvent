@@ -122,7 +122,7 @@ class EditionAdmissionTests(unittest.TestCase):
         new = s[f"claims/{old['replaced_by']}.yaml"]
         self.assertEqual((old['state'], old['statement'], old['evidence_ids']),
                          ('withdrawn', before['c2']['statement'], before['c2']['evidence_ids']))
-        self.assertEqual((new['state'], new['statement'], new['replaces']), ('active', 'The synthetic value is 8.5.', old['id']))
+        self.assertEqual((new['state'], new['statement'], new['replaces']), ('active', 'The synthetic value is 8.5.', [old['id']]))
         self.assertNotEqual(new['id'], old['id'])
         gone = claim(s, RUN, 'c3')
         self.assertEqual(gone['state'], 'withdrawn')
@@ -170,6 +170,32 @@ class EditionAdmissionTests(unittest.TestCase):
         self.assertNotEqual(new['id'], old)
         [release] = s[CLOSURE]['releases']
         self.assertEqual((release['reason'], release['withdrawn'], release['replaced_by']), ('statement_changed', False, None))
+
+    def test_a_changed_candidate_joining_an_existing_claim_makes_it_the_replacement_and_queues_it(self):
+        s = admit({}, first())
+        other = contribution(token='3' * 32)
+        other['claims'][0].update(statement='The synthetic value is 7.5.', **{'class': 'hypothesis'})
+        admit(s, other)
+        theirs = claim(s, 'RUN-' + '3' * 32, 'c1')
+        olds = [claim(s, RUN, local)['id'] for local in ('c1', 'c2')]
+
+        def both(q):
+            for c in q['claims'][:2]:
+                c['statement'] = 'The synthetic value is 7.5.'
+        admit(s, following(s[f'input-artefacts/{RUN}.json'], both))
+        validate_state(s, ROOT, True)
+        joined = s[f"claims/{theirs['id']}.yaml"]
+        self.assertEqual((joined['statement'], joined['uncertainty'], joined['replaces']),
+                         (theirs['statement'], theirs['uncertainty'], sorted(olds)))
+        self.assertEqual(len(joined['evidence_ids']), 3)
+        for old in olds:
+            self.assertEqual((s[f'claims/{old}.yaml']['state'], s[f'claims/{old}.yaml']['replaced_by']), ('withdrawn', theirs['id']))
+        self.assertEqual([(d['candidate_id'], d['disposition'], d['claim_id']) for d in s[CLOSURE]['claim_dispositions'][:2]],
+                         [('c1', 'merged', theirs['id']), ('c2', 'merged', theirs['id'])])
+        self.assertEqual([r['replaced_by'] for r in s[CLOSURE]['releases'] if r['claim_id'] in olds], [theirs['id']] * 2)
+        self.assertIn(theirs['id'], awaiting_recheck(s))
+        self.assertIn('reassess its grade', awaiting_recheck(s)[theirs['id']])
+        self.assertTrue(any(gap.startswith(f"{theirs['id']}: replaces ") for gap in s[CLOSURE]['follow_up_gaps']))
 
     def test_an_unchanged_edition_updates_each_claim_without_history(self):
         s = admit({}, first())
@@ -253,7 +279,7 @@ class EditionAdmissionTests(unittest.TestCase):
         self.assertEqual([c['state'] for c in (one, two, three)], ['withdrawn', 'withdrawn', 'active'])
         self.assertEqual(three['statement'], 'The synthetic value is 8.7.')
         self.assertEqual((one['replaced_by'], two['replaces'], two['replaced_by'], three['replaces']),
-                         (two['id'], one['id'], three['id'], two['id']))
+                         (two['id'], [one['id']], three['id'], [two['id']]))
 
     def test_a_candidate_dropped_then_sent_again_gets_a_new_claim(self):
         s = admit({}, first())
@@ -528,8 +554,10 @@ class EditionStateTests(unittest.TestCase):
         for change, message in (
                 (lambda t: t[new_path].pop('replaces'), 'does not name it in replaces'),
                 (lambda t: t[f"claims/{old['id']}.yaml"].update(state='active'), 'only a withdrawn claim is replaced'),
-                (lambda t: t[f"claims/{claim(t, RUN, 'c1')['id']}.yaml"].update(replaces=old['replaced_by']),
-                 'which is not a withdrawn claim')):
+                (lambda t: t[f"claims/{claim(t, RUN, 'c1')['id']}.yaml"].update(replaces=[old['replaced_by']]),
+                 'which is not a withdrawn claim'),
+                (lambda t: t[new_path].update(replaces=[old['id'], claim(t, RUN, 'c3')['id']]),
+                 'which names another replacement')):
             with self.subTest(message=message):
                 broken = copy.deepcopy(s)
                 change(broken)

@@ -626,18 +626,19 @@ def edition_input(idx: dict[str, dict[str, dict]], submissions: dict[str, dict],
 
 
 def check_replacements(claims: dict[str, dict]) -> None:
-    """A withdrawn claim's `replaced_by` and the new claim's `replaces` name each other, and only a withdrawn claim is
-    replaced."""
+    """A withdrawn claim's `replaced_by` names a claim whose `replaces` lists it, each claim a `replaces` lists names it
+    in `replaced_by`, and only a withdrawn claim is replaced."""
     for claim in claims.values():
         if "replaced_by" in claim:
             other = claims.get(claim["replaced_by"])
             fail(claim["state"] == "withdrawn", f"{claim['id']}: only a withdrawn claim is replaced")
-            fail(other is not None and other.get("replaces") == claim["id"],
+            fail(other is not None and claim["id"] in other.get("replaces", []),
                  f"{claim['id']}: the claim replacing it does not name it in replaces")
-        if "replaces" in claim:
-            other = claims.get(claim["replaces"])
+        for replaced in claim.get("replaces", []):
+            other = claims.get(replaced)
             fail(other is not None and other["state"] == "withdrawn",
-                 f"{claim['id']}: replaces {claim['replaces']}, which is not a withdrawn claim")
+                 f"{claim['id']}: replaces {replaced}, which is not a withdrawn claim")
+            fail(other.get("replaced_by") == claim["id"], f"{claim['id']}: replaces {replaced}, which names another replacement")
 
 
 def check_editions(idx: dict[str, dict[str, dict]], submissions: dict[str, dict], closures: dict[str, dict]) -> None:
