@@ -9,7 +9,7 @@ import copy
 from collections.abc import Callable
 
 from scripts import envelopes, model
-from scripts.worth import LOW_FLOOR, Worth, matches_outcome, worth, worth_report
+from scripts.worth import LOW_FLOOR, Worth, matches_outcome, population_key, sharing_counts, time_point, worth, worth_report
 
 REPORT_KEYS = ('doi', 'openalex', 'pmid')
 
@@ -30,20 +30,30 @@ def identifier_keys(study: dict) -> list[str]:
     return registry_order([study])
 
 
-def check_study(study: dict) -> None:
+def check_study(study: dict, owners: dict[str, str]) -> None:
     """A study is named by one of its own identifiers, has at most one main report, gives its design groups distinct
     names, and shares no more of an outcome than either size."""
     groups = study.get('design', {}).get('groups')
     if isinstance(groups, list):
         model.no_duplicates([group['name'] for group in groups], f"{study['id']}: design group names")
-    model.fail(study['id'] in identifier_keys(study), f"{study['id']}: a study's id must be one of its identifiers")
+    keys = set(identifier_keys(study))
+    model.fail(study['id'] in keys, f"{study['id']}: a study's id must be one of its identifiers")
     reports = study['identifiers']['reports']
     model.fail(sum(1 for r in reports if r['main']) <= 1, f"{study['id']}: a study names one main report")
+    identity = owners[study['id']]
+    seen = set()
     for link in study.get('sharing', []):
+        target = owners.get(link['study_id'], link['study_id'])
+        model.fail(target != identity, f"{study['id']}: a study cannot share with itself")
         for entry in link['outcomes']:
-            shared = entry['shared']
-            for size in (entry['size'], entry['other_size']):
-                if isinstance(shared, int) and isinstance(size, int):
+            outcome = entry['outcome']
+            key = (target, model.digest(link['shares']), outcome['name'], time_point(outcome['time_point']),
+                   model.digest(outcome.get('measurement')), population_key(entry))
+            model.fail(key not in seen, f"{study['id']}: duplicate shared outcome for this population")
+            seen.add(key)
+            shared, *sizes = sharing_counts(entry)
+            for size in sizes:
+                if shared is not None and size is not None:
                     model.fail(shared <= size, f"{study['id']}: shared count {shared} with {link['study_id']} exceeds a study's size")
 
 
@@ -52,12 +62,13 @@ def check_studies(p: dict) -> None:
     sources = {s['id'] for s in p['sources']}
     owner: dict[str, str] = {}
     for study in p.get('studies', []):
-        check_study(study)
         for report in study['identifiers']['reports']:
             model.fail(set(report.get('source_ids', [])) <= sources, f"{study['id']}: a report names an unknown source")
         for key in identifier_keys(study):
             model.fail(key not in owner, f"{study['id']}: shares identifier {key} with {owner.get(key)}; list a study once")
             owner[key] = study['id']
+    for study in p.get('studies', []):
+        check_study(study, owner)
 
 
 def check_canonical(claims: dict[str, dict], studies: dict[str, dict], sources: dict[str, dict],
@@ -67,13 +78,14 @@ def check_canonical(claims: dict[str, dict], studies: dict[str, dict], sources: 
     that edition sent, matched on that study's identifiers; and every canonical envelope's references resolve and its
     numbers hold."""
     owner: dict[str, str] = {}
+    resolved = owners(studies)
     held = set()
     for record in studies.values():
         model.no_duplicates([kept['submission_id'] for kept in record['records']], f"{record['id']}.records")
         model.fail([record['key'], *record['aliases']] == registry_order([kept['study'] for kept in record['records']]),
                    f"{record['id']}: its key and aliases are not its records' identifiers in registry order")
         for kept in record['records']:
-            check_study(kept['study'])
+            check_study(kept['study'], resolved)
             if 'withdrawn_in' in kept:
                 model.fail(kept['withdrawn_in'] > kept['edition'],
                            f"{record['id']}: a record of edition {kept['edition']} is withdrawn in edition {kept['withdrawn_in']}")
@@ -85,14 +97,13 @@ def check_canonical(claims: dict[str, dict], studies: dict[str, dict], sources: 
                        f"{record['id']}: a record is withdrawn in an edition {entry['submission_id']} has not reached")
             by_key = {study['id']: study for study in edition.get('studies', [])}
             if 'study' in entry:
-                model.fail(by_key.get(entry['study']['id']) == entry['study'],
+                model.fail(model.digest(by_key.get(entry['study']['id'])) == model.digest(entry['study']),
                            f"{record['id']}: holds a study edition {entry['edition']} of {entry['submission_id']} did not send")
             else:
                 matched = by_key.get(entry['study_key'])
                 model.fail(matched is not None and set(entry['basis']) <= set(identifier_keys(matched)),
                            f"{record['id']}: a match names a study or identifiers edition {entry['edition']} of "
                            f"{entry['submission_id']} did not send")
-        identifiers = {record['key'], *record['aliases']}
         for kept in record['records']:
             run, latest = kept['submission_id'], admitted.get(kept['submission_id'], 0)
             if 'withdrawn_in' not in kept:
@@ -102,6 +113,7 @@ def check_canonical(claims: dict[str, dict], studies: dict[str, dict], sources: 
                 continue
             model.fail(kept['withdrawn_in'] == kept['edition'] + 1 and kept['withdrawn_in'] <= latest,
                        f"{record['id']}: a record of edition {kept['edition']} is withdrawn in edition {kept['withdrawn_in']}")
+            identifiers = set(identifier_keys(kept['study']))
             for number in range(kept['withdrawn_in'], latest + 1):
                 resent = [study['id'] for study in (sent(run, number) or {}).get('studies', [])
                           if identifiers & set(identifier_keys(study))]

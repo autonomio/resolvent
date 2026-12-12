@@ -18,7 +18,7 @@ def _correlation(shared: Any, size: Any, other_size: Any) -> tuple[Fraction, int
     """The upper bound of the correlation between two studies' results, as numerator and the integer under the root."""
     if not all(isinstance(v, int) and not isinstance(v, bool) for v in (shared, size, other_size)):
         return UNKNOWN
-    if size == 0 or other_size == 0:
+    if shared == 0 or size == 0 or other_size == 0:
         return NONE
     return Fraction(shared), size * other_size
 
@@ -43,14 +43,17 @@ class Worth:
 
     @property
     def studies(self) -> int:
+        """Count the distinct studies behind this claim."""
         return len(self.study_ids)
 
     @property
     def correlations(self) -> tuple:
+        """Return the pairwise correlations used to compute worth."""
         return tuple(pair['correlation'] for pair in self.pairs)
 
     @property
     def flagged(self) -> tuple:
+        """List the study pairs that need review."""
         return tuple(tuple(pair['study_ids']) for pair in self.pairs if pair['flagged'])
 
     def _sums(self, digits: int) -> tuple[Fraction, Fraction]:
@@ -99,11 +102,29 @@ def stated_time_point(value: Any) -> bool:
 
 
 def matches_outcome(entry: dict, outcome: dict) -> bool:
+    """Check whether the shared counts describe the claim’s outcome."""
     identity = entry['outcome']
     measurement = identity.get('measurement')
     return (identity['name'] == outcome.get('name')
             and time_point(identity['time_point']) == time_point(outcome.get('time_point'))
             and (not isinstance(measurement, str) or measurement == outcome.get('measurement')))
+
+
+def population_key(entry: dict) -> str:
+    """Identify the population independently of the explanation of an unstated value."""
+    value = entry.get('analysis_population', {'state': 'unreported'})
+    if isinstance(value, dict) and 'state' in value:
+        value = {'state': value['state']}
+    return json.dumps(value, sort_keys=True)
+
+
+def sharing_counts(entry: dict) -> tuple[int | None, int | None, int | None]:
+    """Interpret schema integers identically for the overlap check and the calculation."""
+    def count(value):
+        if isinstance(value, float) and value.is_integer():
+            return int(value)
+        return value if type(value) is int else None
+    return count(entry['shared']), count(entry['size']), count(entry['other_size'])
 
 
 def _population(reports: dict) -> str | None:
@@ -153,10 +174,9 @@ def worth(study_ids: list[str], outcome: Any, records: dict[str, list[dict]], re
                 observations = reports[pair]
                 for entry in link['outcomes']:
                     if stated and matches_outcome(entry, outcome):
-                        sizes = {study_id: entry['size'], other: entry['other_size']}
-                        counts = (entry['shared'], sizes[pair[0]], sizes[pair[1]])
-                        population = json.dumps(entry.get('analysis_population', {'state': 'unreported'}), sort_keys=True)
-                        observations[population].add((study_id, tuple(v if type(v) is int else None for v in counts)))
+                        shared, size, other_size = sharing_counts(entry)
+                        sizes = (size, other_size) if study_id == pair[0] else (other_size, size)
+                        observations[population_key(entry)].add((study_id, (shared, *sizes)))
     pairs = (tuple(sorted(pair)) for pair in combinations(ids, 2))
     return Worth(ids, tuple(_pair(pair, reports.get(pair), stated) for pair in pairs))
 

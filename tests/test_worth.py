@@ -17,6 +17,7 @@ from scripts.gap_finder import awaiting_reassessment
 from scripts.model import Invalid, digest, validate_state
 from scripts.model_operations import current_assessments, operation_records
 from scripts.studies import LOW_FLOOR, canonical_record, planned_studies, worth
+from scripts.worth import worth_report
 
 RESEARCH_STATE = json.loads((ROOT / 'docs/schemas/research-state.schema.json').read_text())
 OUTCOME = {'name': 'HbA1c', 'time_point': '12 weeks'}
@@ -105,6 +106,12 @@ class WorthTests(unittest.TestCase):
         disagreeing = worth_of({'a': record('b', entry(40, 446, 446)), 'b': record('a', entry(50, 446, 446))})
         [pair] = disagreeing.pairs
         self.assertEqual((pair['shared'], pair['flagged']), (50, True))
+
+    def test_zero_overlap_has_exact_worth_even_when_the_sizes_have_an_irrational_geometric_mean(self):
+        found = worth_of({'a': record('b', entry(0, 100, 200)), 'b': {}})
+        report = worth_report(found, {})
+        self.assertEqual(report['exact'], '2')
+        self.assertEqual(report['pairs'][0]['correlation']['exact'], '0')
 
     def test_a_size_of_zero_shares_nothing(self):
         self.assertEqual(worth_of({'a': record('b', entry(0, 0, 100)), 'b': {}}).approximate(), 2)
@@ -204,6 +211,23 @@ class UnstatedOutcomeTests(unittest.TestCase):
 
 
 class LowUncertaintyTests(unittest.TestCase):
+    def test_whole_numbers_with_a_decimal_point_keep_their_counts_and_positions(self):
+        p = two_studies(10.0)
+        p['edition'] = {'number': 1.0, 'replaces_sha256': None}
+        span = p['claims'][0]['envelope']['assertion']['value']['number']['span']
+        span.update(start=float(span['start']), end=float(span['end']))
+        state = admit({}, p)
+        validate_state(state, ROOT, True)
+        [claim] = records(state, 'claims')
+        self.assertEqual(claim['uncertainty'], 'low')
+        study = next(s for s in records(state, 'studies') if 'sharing' in s['records'][0]['study'])
+        study['records'][0]['study']['sharing'][0]['outcomes'][0]['shared'] = 10
+        with self.assertRaisesRegex(Invalid, 'did not send'):
+            validate_state(state, ROOT, True)
+        p = two_studies(101.0)
+        with self.assertRaisesRegex(Invalid, 'exceeds'):
+            admit({}, p)
+
     def test_two_studies_sharing_a_tenth_or_less_can_be_low_without_independent_evidence(self):
         p = two_studies(10)
         self.assertFalse(p['evidence'][0]['independent'])
@@ -316,6 +340,53 @@ class LowUncertaintyTests(unittest.TestCase):
         review['reviewed_editions'] = reviewed_editions(indexes(state), review)
         self.assertEqual(review['reviewed_editions'], [later['id'].replace('RUN-', 'BC-') + '/1'])
         self.assertNotIn(cid, awaiting_reassessment(state))
+
+    def test_an_alias_and_a_different_note_do_not_create_a_second_population(self):
+        p = two_studies(10)
+        a, b = p['studies']
+        b['identifiers']['reports'] = [{'main': True, 'doi': 'doi:10.1000/alias'}]
+        link = a['sharing'][0]
+        link['outcomes'][0]['analysis_population'] = {'state': 'unreported'}
+        other = copy.deepcopy(link)
+        other['study_id'] = 'doi:10.1000/alias'
+        other['outcomes'][0]['analysis_population']['note'] = 'Population not given.'
+        a['sharing'].append(other)
+        with self.assertRaisesRegex(Invalid, 'duplicate shared outcome'):
+            validate_state(state_for(p), ROOT)
+
+    def test_new_aliases_do_not_reinterpret_a_withdrawal(self):
+        from test_editions import delta, first, following
+
+        def reports(*names):
+            keys = ['doi:10.1000/' + name for name in names]
+            identifiers = [{'main': i == 0, 'doi': key} for i, key in enumerate(keys)]
+            return {'id': keys[0], 'identifiers': {'registrations': [], 'reports': identifiers}}
+
+        p = first()
+        p['studies'] = [reports('a')]
+        base = admit({}, p)
+        for keys in [('b', 'c'), ('c',)]:
+            p = following(p, lambda q: q.update(studies=[reports(*keys)]))
+            base = admit(base, p)
+        later = first()
+        later.update(id='RUN-' + '2' * 32, studies=[reports('a', 'b')])
+        after = admit(copy.deepcopy(base), later)
+        delta(base, after)
+        records_by_key = {r['key']: r for r in records(after, 'studies')}
+        a = records_by_key['doi:10.1000/a']
+        self.assertEqual(a['records'][0]['withdrawn_in'], 2)
+        self.assertEqual(a['aliases'], ['doi:10.1000/b'])
+        self.assertIn('doi:10.1000/c', records_by_key)
+
+    def test_a_typed_sharing_time_point_keeps_its_span(self):
+        p = two_studies(10)
+        p['claims'][0]['uncertainty'] = 'medium'
+        time = {'value': {'decimal': '12', 'span': {'start': 0, 'end': 2, 'text': '12'}},
+                'unit': 'week', 'from': 'randomization'}
+        p['studies'][0]['sharing'][0]['outcomes'][0]['outcome']['time_point'] = time
+        stored = records(admitted(p), 'studies')
+        study, = [s['records'][0]['study'] for s in stored if s['records'][0]['study'].get('sharing')]
+        self.assertEqual(study['sharing'][0]['outcomes'][0]['outcome']['time_point'], time)
 
     def test_a_later_run_revealing_sharing_holds_the_claim_at_medium_for_maintenance(self):
         s = admitted(two_studies(10))

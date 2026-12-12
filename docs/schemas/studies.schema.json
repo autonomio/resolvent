@@ -547,16 +547,7 @@
         "value": {
           "anyOf": [
             {
-              "type": "object",
-              "properties": {
-                "decimal": {
-                  "$ref": "#/$defs/decimal"
-                }
-              },
-              "required": [
-                "decimal"
-              ],
-              "additionalProperties": false
+              "$ref": "#/$defs/number"
             },
             {
               "$ref": "#/$defs/unstated"
@@ -612,6 +603,45 @@
         "from"
       ],
       "additionalProperties": false
+    },
+    "number": {
+      "type": "object",
+      "properties": {
+        "decimal": {
+          "$ref": "#/$defs/decimal"
+        },
+        "span": {
+          "$ref": "#/$defs/span"
+        }
+      },
+      "required": [
+        "decimal"
+      ],
+      "additionalProperties": false
+    },
+    "span": {
+      "type": "object",
+      "properties": {
+        "start": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "end": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "text"
+      ],
+      "additionalProperties": false,
+      "description": "The span of the statement that writes a number: its start and end, counted in code points, and its text. The text writes the decimal: the same sign, digits and decimal point, allowing thousands separators, a minus sign written as − and a leading +; or it writes the number with a power of ten (a mantissa, which may carry a sign, then ×, x or ·, then 10 with an exponent after ^ or in superscript, or the e form such as 5e9) whose value is exactly the decimal."
     }
   }
 }

@@ -287,6 +287,22 @@ class EnvelopeAdmissionTests(unittest.TestCase):
             claim, = records(state, 'claims')
             self.assertEqual(claim['envelope']['assessments'][1]['study_id'], records(state, 'studies')[0]['id'])
 
+    def test_a_study_cannot_share_with_its_own_key_or_alias(self):
+        for key in identifier_keys(study()):
+            p = enveloped()
+            p['studies'][0]['sharing'][0]['study_id'] = key
+            with self.subTest(key=key), self.assertRaisesRegex(Invalid, 'share with itself'):
+                validate_state(state_for(p), ROOT)
+
+    def test_an_outcome_can_repeat_for_another_population_but_not_another_count(self):
+        p = enveloped()
+        outcomes = p['studies'][0]['sharing'][0]['outcomes']
+        outcomes.append({**outcomes[0], 'shared': 41})
+        with self.assertRaisesRegex(Invalid, 'duplicate shared outcome'):
+            validate_state(state_for(p), ROOT)
+        outcomes[-1]['analysis_population'] = 'per_protocol'
+        validate_state(state_for(p), ROOT)
+
     def test_a_shared_count_cannot_exceed_even_one_known_size(self):
         for unknown in ('size', 'other_size'):
             p = enveloped()

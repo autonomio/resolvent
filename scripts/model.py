@@ -208,7 +208,8 @@ def edition_number(record: dict) -> int:
     """The edition a contribution or its closure is: the contribution's `edition.number`, or the closure's `edition`;
     1 when absent."""
     found = record.get("edition", 1)
-    return found.get("number", 1) if isinstance(found, dict) else found
+    number = found.get("number", 1) if isinstance(found, dict) else found
+    return int(number) if isinstance(number, float) and number.is_integer() else number
 
 
 def edition_path(kind: str, record_id: str, number: int) -> str:

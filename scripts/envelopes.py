@@ -62,7 +62,7 @@ def check_spans(claim: dict) -> None:
         span = number.get('span')
         if span is None:
             continue
-        model.fail(span['end'] <= len(statement) and statement[span['start']:span['end']] == span['text'],
+        model.fail(span['end'] <= len(statement) and statement[int(span['start']):int(span['end'])] == span['text'],
              f"{claim['id']}: span {span['start']}–{span['end']} does not hold {span['text']!r} in the statement")
         model.fail(states(span['text'], number['decimal']),
              f"{claim['id']}: span {span['text']!r} does not write {number['decimal']}")
@@ -125,6 +125,7 @@ def check_numbers(claim: dict) -> None:
 
 
 def check(claim: dict, studies: set, sources: set, *, canonical: bool = False) -> None:
+    """Check the claim’s number spans, study links and provenance."""
     if 'envelope' not in claim:
         return
     check_spans(claim)
@@ -161,7 +162,7 @@ def joined_envelope(envelope: dict, other: dict) -> dict:
     for name in ('evidence_ids', 'source_ids'):
         listed = [*envelope.get('provenance', {}).get(name, []), *other.get('provenance', {}).get(name, [])]
         if listed:
-            result.setdefault('provenance', {})[name] = list(dict.fromkeys(listed))
+            result.setdefault('provenance', {})[name] = sorted(set(listed))
     return result
 
 
