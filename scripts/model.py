@@ -854,12 +854,11 @@ def check_history(old: dict, current: dict, paths: set[str]) -> None:
         fail(now[:len(kept)] == kept and (len(added) <= 1 or all("moved_in" in entry for entry in added)),
              f"{cid}: its history changes other than by one new entry")
         for entry in added:
-            snapshot = was
-            if "edition" not in was and "moved_from" in entry and entry["moved_in"] == claim.get("edition"):
-                snapshot = claim
-            fail("edition" in snapshot and (entry["submission_id"], entry["edition"]) ==
-                 (snapshot["edition"]["submission_id"], snapshot["edition"]["number"])
-                 and all(entry.get(k) == snapshot.get(k) for k in SUPPORT),
+            stamp = was.get("edition")
+            if not stamp and "moved_from" in entry and entry["moved_in"] == claim.get("edition"):
+                stamp = entry["moved_in"]
+            fail(stamp and (entry["submission_id"], entry["edition"]) == (stamp["submission_id"], stamp["number"])
+                 and all(entry.get(k) == was.get(k) for k in SUPPORT),
                  f"{cid}: its new history entry is not the claim as it stood before this change")
 
 

@@ -462,8 +462,9 @@ first history entry records its opening evidence and names the shared claim in
 showing what it held before the transfer.
 
 Both entries name the run and edition that moved the support in `moved_in`.
-The snapshot retains its own submission ID and edition. The `statement_changed`
-flag records whether the run changed the wording, ignoring differences in
+The snapshot retains its own submission ID and edition. If the destination
+predates editions, the transfer dates the entry and the snapshot shows the
+evidence the destination held before the transfer. The `statement_changed` flag records whether the run changed the wording, ignoring differences in
 spacing. A change to the envelope alone leaves this flag false. Each destination
 has its own link. The closure still records the release.
 

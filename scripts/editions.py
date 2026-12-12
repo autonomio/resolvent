@@ -178,8 +178,8 @@ class Admission:
             return
         if not links and (not old or all(old.get(k) == claim.get(k) for k in SUPPORT)):
             return
-        snapshot = old if old and 'edition' in old else claim
-        stamp = snapshot['edition']
+        snapshot = old or claim
+        stamp = snapshot.get('edition', claim['edition'])
         entry = dict(submission_id=stamp['submission_id'], edition=stamp['number'],
                      **{k: snapshot[k] for k in SUPPORT if k in snapshot})
         history = claim.setdefault('history', [])

@@ -497,6 +497,25 @@ class EditionAdmissionTests(unittest.TestCase):
         self.assertEqual(joined['history'][-1]['moved_from'], old['id'])
         self.assertEqual(joined['history'][-1]['evidence_ids'], claim(base, r['id'], 'c1')['evidence_ids'])
 
+    def test_a_transfer_into_a_legacy_claim_keeps_its_prior_evidence(self):
+        legacy = contribution(token='4' * 32)
+        legacy['claims'][0]['statement'] = 'An earlier finding.'
+        p, q = first(), first()
+        q['id'] = 'RUN-' + '2' * 32
+        base = admit(admit(admit({}, legacy), p), q)
+        original = claim(base, legacy['id'], 'c1')
+        self.assertNotIn('edition', original)
+        revision = following(p, lambda r: r['claims'][0].update(statement=original['statement']))
+        state = admit(copy.deepcopy(base), revision)
+        delta(base, state)
+        updated = claim(state, legacy['id'], 'c1')
+        entry, = updated['history']
+        self.assertEqual(entry['moved_from'], claim(base, RUN, 'c1')['id'])
+        self.assertEqual(entry['evidence_ids'], original['evidence_ids'])
+        entry['evidence_ids'] = updated['evidence_ids']
+        with self.assertRaisesRegex(Invalid, 'as it stood before'):
+            delta(base, state)
+
     def test_history_cannot_name_an_unrelated_closed_run(self):
         state = admit(admit({}, first()), following(first(), second))
         other = enveloped(token='2' * 32)
