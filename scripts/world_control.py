@@ -42,6 +42,13 @@ def now() -> str:
 
 def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, policy_root: Path) -> dict[str, dict]:
     validate_state(state, policy_root)
+    changes = admission_changes(state, submission_id, decisions)
+    validate_state(state | changes, policy_root)
+    return changes
+
+
+def admission_changes(state: dict[str, dict], submission_id: str, decisions: dict) -> dict[str, dict]:
+    """The deterministic part of admission, shared with the PR check."""
     idx = indexes(state)
     fail(submission_id in idx.get('submission', {}), f'Unknown contribution: {submission_id}')
     p = idx['submission'][submission_id]
@@ -67,7 +74,7 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
         fail(decisions.get('expected_model_sha256') == model_digest(state), 'Stale model snapshot')
     expected = {c['id'] for c in p['claims']}
     fail(set(decisions['claims']) == expected, 'Decisions must cover every candidate exactly once')
-    after = copy.deepcopy(state)
+    after = dict(state)
     changes: dict[str, dict] = {}
     maps = {group: local_ids(p, group) for group in ('sources', 'evidence', 'graph', 'questions')}
     maps['studies'], planned = study_plan(idx.get('studies', {}), p)
@@ -197,10 +204,10 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
         'counts': {f'{n}_claims': sum(d['disposition'] == n for d in dispositions) for n in ('created', 'merged', 'rejected', 'deferred')}
     }
     closure['counts']['created_connectors'] = len(categorized['created']['graph'])
-    if extended or operations:
+    if extended or operations or is_1_4:
         closure.update(schema_version='1.1', model_operations=operations,
                        model_base_sha256=decisions.get('expected_model_sha256', model_digest(state)),
-                       model_decisions_sha256=digest(decisions))
+                       model_decisions_sha256=digest(decisions), admission_decisions=copy.deepcopy(decisions))
     if reassessments:
         closure.update(schema_version='1.2', worth_reassessments=reassessments)
     if is_1_4:
@@ -231,7 +238,6 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
             closure['releases'] = releases
         set_record(edition_path('edition_closure', closure['id'], edition), closure)
     set_record(closed_path, closure)
-    validate_state(after, policy_root)
     check_merges(state, after)
     return changes
 

@@ -23,7 +23,7 @@ def main() -> int:
         counts = validate_state(state, args.policy_root, args.require_closure)
         validate_briefs(state, load_briefs(args.root))
         if args.base:
-            validate_delta(args.root, args.base, state)
+            validate_delta(args.root, args.base, state, args.policy_root)
     except (Invalid, OSError, ValueError, TypeError, KeyError) as exc:
         print(f'FAIL: {exc}', file=sys.stderr)
         return 1

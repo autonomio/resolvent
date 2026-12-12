@@ -523,6 +523,8 @@ class EditionAdmissionTests(unittest.TestCase):
         def older(c):
             c.update(schema_version='1.0')
             c.pop('edition')
+            for field in ('admission_decisions', 'model_operations', 'model_decisions_sha256', 'model_base_sha256'):
+                c.pop(field)
             for name in ('updated_claims', 'withdrawn_claims', 'released_claims'):
                 c['counts'].pop(name)
         for change, message in (
@@ -823,13 +825,39 @@ class EditionDeltaTests(unittest.TestCase):
         delta(sent_only, admitted)
         delta(self.base, admitted)
 
+    def test_replay_checks_the_original_decisions_including_an_automatic_merge(self):
+        other = first()
+        other['id'] = 'RUN-' + '2' * 32
+        given = decisions(other)
+        given['connection_review']['c2']['considered_claim_ids'] = ['c1']
+        state = sent(copy.deepcopy(self.base), other)
+        state.update(plan_admission(state, other['id'], given, ROOT))
+        delta(self.base, state)
+        path = CLOSURE.replace('1' * 32, '2' * 32)
+        self.assertEqual(state[path]['claim_dispositions'][0]['disposition'], 'merged')
+        self.assertEqual(state[path]['model_decisions_sha256'], digest(given))
+        state[path]['model_decisions_sha256'] = '0' * 64
+        with self.assertRaisesRegex(Invalid, 'do not match their digest'):
+            delta(self.base, state)
+
+    def test_replay_refuses_changes_to_sources_evidence_and_generated_follow_up(self):
+        admitted = admit(copy.deepcopy(self.base), self.ed2)
+        for group, field in (('sources', 'title'), ('evidence', 'summary')):
+            changed = copy.deepcopy(self.base)
+            changed[next(path for path in changed if path.startswith(group + '/'))][field] += ' altered'
+            with self.subTest(group), self.assertRaisesRegex(Invalid, f'differs from admission at /{field}'):
+                delta({}, changed)
+        admitted[CLOSURE]['follow_up_gaps'].clear()
+        with self.assertRaisesRegex(Invalid, 'differs from admission at /follow_up_gaps'):
+            delta(self.base, admitted)
+
     def test_a_delta_cannot_discard_the_match_between_two_runs(self):
         base = admit({}, enveloped())
         joined = admit(copy.deepcopy(base), enveloped(token='2' * 32))
         delta(base, joined)
         [study] = records(joined, 'studies')
         study['matches'].clear()
-        with self.assertRaisesRegex(Invalid, 'does not preserve the study match'):
+        with self.assertRaisesRegex(Invalid, 'differs from admission at /matches'):
             delta(base, joined)
 
     def test_a_new_release_names_its_dependents_and_leaves_the_run_none_of_its_evidence(self):
@@ -849,8 +877,8 @@ class EditionDeltaTests(unittest.TestCase):
             t[edition_path('edition_closure', t[CLOSURE]['id'], 2)] = t[CLOSURE]
 
         for change, message in (
-                (lambda t: released(t, gone, lambda r: r.update(dependents=[])), 'naming dependents \\[\\]'),
-                (lambda t: t[f'claims/{kept}.yaml']['evidence_ids'].append(own), "still holds the run's evidence")):
+                (lambda t: released(t, gone, lambda r: r.update(dependents=[])), 'differs from admission at /releases/[0-9]+/dependents'),
+                (lambda t: t[f'claims/{kept}.yaml']['evidence_ids'].append(own), 'differs from admission at /evidence_ids')):
             with self.subTest(message):
                 changed = copy.deepcopy(s)
                 change(changed)
@@ -881,9 +909,9 @@ class EditionDeltaTests(unittest.TestCase):
                  'its new history entry is not the claim as it stood before this change'),
                 (lambda t: t[f'claims/{updated}.yaml'].update(history=t[f'claims/{updated}.yaml']['history'] * 2),
                  'its history changes other than by one new entry'),
-                (active, 'releases C-[0-9a-f]{32} as active, but it has no other runs'),
+                (active, 'differs from admission at /counts/released_claims'),
                 (lambda t: t[f'claims/{gone}.yaml'].update(evidence_ids=list(t[f'claims/{other}.yaml']['evidence_ids'])),
-                 'withdraws C-[0-9a-f]{32} but changes its evidence or envelope')):
+                 'differs from admission at /evidence_ids')):
             with self.subTest(message):
                 changed = copy.deepcopy(s)
                 change(changed)
@@ -891,7 +919,7 @@ class EditionDeltaTests(unittest.TestCase):
                     delta(base, changed)
 
     def test_an_admitted_or_released_claim_holds_the_envelope_and_valid_time_admission_derives(self):
-        message = 'leaves C-[0-9a-f]{{32}} with {} other than the one admission derives'
+        message = 'differs from admission at /{}'
         p = enveloped()
         base = admit({}, p)
         [held] = records(base, 'claims')
@@ -912,18 +940,18 @@ class EditionDeltaTests(unittest.TestCase):
         kept = claim(shared, RUN, 'c1')['id']
         for name, before, after, change, what in (
                 ('a sent envelope changed', base, resent,
-                 lambda t: t[f"claims/{held['id']}.yaml"]['envelope']['outcome'].update(metric='mean change'), 'an envelope'),
+                 lambda t: t[f"claims/{held['id']}.yaml"]['envelope']['outcome'].update(metric='mean change'), 'envelope'),
                 ('an owned envelope kept though not sent', base, bare,
-                 lambda t: t[f"claims/{held['id']}.yaml"].update(envelope=copy.deepcopy(held['envelope'])), 'an envelope'),
+                 lambda t: t[f"claims/{held['id']}.yaml"].update(envelope=copy.deepcopy(held['envelope'])), 'envelope'),
                 ('an owned valid time kept though not sent', timed_base, untimed,
                  lambda t: t[f'claims/{c1}.yaml'].update(valid_time=copy.deepcopy(timed_base[f'claims/{c1}.yaml']['valid_time'])),
-                 'a valid time'),
+                 'valid_time'),
                 ('a created valid time changed', {}, timed_base,
-                 lambda t: t[f'claims/{c1}.yaml']['valid_time'].update(notes=['Another window.']), 'a valid time'),
+                 lambda t: t[f'claims/{c1}.yaml']['valid_time'].update(notes=['Another window.']), 'valid_time'),
                 ('a released claim given an envelope', shared, released,
-                 lambda t: t[f'claims/{kept}.yaml'].update(envelope=copy.deepcopy(held['envelope'])), 'an envelope'),
+                 lambda t: t[f'claims/{kept}.yaml'].update(envelope=copy.deepcopy(held['envelope'])), 'envelope'),
                 ('a withdrawn claim given a valid time', timed_base, dropped,
-                 lambda t: t[f'claims/{c3}.yaml'].update(valid_time=valid()), 'a valid time')):
+                 lambda t: t[f'claims/{c3}.yaml'].update(valid_time=valid()), 'valid_time')):
             with self.subTest(name):
                 delta(before, after)
                 changed = copy.deepcopy(after)

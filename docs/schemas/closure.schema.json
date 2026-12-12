@@ -325,6 +325,19 @@
         "type": "object"
       }
     },
+    "admission_decisions": {
+      "description": "Decisions as supplied, before resolving local IDs or adding follow-up work.",
+      "type": "object",
+      "properties": {
+        "claims": {"type": "object", "additionalProperties": {"type": "object"}},
+        "connection_review": {"type": "object", "additionalProperties": {"type": "object"}},
+        "follow_up_gaps": {"type": "array", "items": {"type": "string"}},
+        "model_operations": {"type": "array", "items": {"type": "object"}},
+        "expected_model_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      },
+      "required": ["claims", "connection_review", "follow_up_gaps"],
+      "additionalProperties": false
+    },
     "model_base_sha256": {
       "type": "string",
       "pattern": "^[0-9a-f]{64}$"

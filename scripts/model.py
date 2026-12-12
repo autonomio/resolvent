@@ -587,6 +587,9 @@ def check_closure(c: dict, p: dict, claims: dict[str, dict], state: dict[str, di
     """A closure accounts for every candidate of the contribution `p` it closed, its connection review, counts,
     releases, worth reassessments and touched files."""
     sid = c["submission_id"]
+    if "admission_decisions" in c:
+        fail(digest(c["admission_decisions"]) == c.get("model_decisions_sha256"),
+             f"{sid}: the admission decisions do not match their digest")
     candidate_ids = [d["candidate_id"] for d in c["claim_dispositions"]]
     no_duplicates(candidate_ids, "closure dispositions")
     fail(set(candidate_ids) == {x["id"] for x in p["claims"]}, f"{sid}: every candidate needs a disposition")
@@ -799,18 +802,15 @@ def closes_next_edition(old: dict, new: dict | None, current: dict[str, dict]) -
             and edition_number(run) == edition_number(old) + 1)
 
 
-def check_new_admission(old: dict[str, dict], current: dict[str, dict], data_changes: set[str]) -> None:
-    """Check each admission against the records as they stood immediately before the change."""
-    from scripts.editions import SUPPORT, check_support
-    from scripts.studies import claim_worth_report
+def check_history(old: dict, current: dict, paths: set[str]) -> None:
+    """An existing history can only gain a snapshot of the claim it supersedes."""
+    from scripts.editions import SUPPORT
 
-    base, idx = indexes(old), indexes(current)
-    before, claims = base.get("claims", {}), idx.get("claims", {})
-    studies_ = idx.get("studies", {})
-    for cid, claim in claims.items():
-        was = before.get(cid)
-        if was is None:
+    for path in paths & old.keys():
+        if family(path) != "claims":
             continue
+        was, claim = old[path], current[path]
+        cid = claim["id"]
         kept, now = was.get("history", []), claim.get("history", [])
         fail(now[:len(kept)] == kept and len(now) - len(kept) in (0, 1),
              f"{cid}: its history changes other than by one new entry")
@@ -820,17 +820,9 @@ def check_new_admission(old: dict[str, dict], current: dict[str, dict], data_cha
                                                                                      was["edition"]["number"])
                  and all(entry.get(k) == was.get(k) for k in SUPPORT),
                  f"{cid}: its new history entry is not the claim as it stood before this change")
-    for path in sorted(data_changes):
-        if path not in current or family(path) not in ("closure", "edition_closure"):
-            continue
-        for item in current[path].get("worth_reassessments", []):
-            fail(item["worth"] == claim_worth_report(claims[item["claim_id"]], studies_.__getitem__),
-                 f"{item['claim_id']}: its worth reassessment differs from the worth its study records give")
-        if path not in old and family(path) == "edition_closure":
-            check_support(base, idx, current[path])
 
 
-def validate_delta(root: Path, base: Path, current: dict[str, dict]) -> None:
+def validate_delta(root: Path, base: Path, current: dict[str, dict], policy_root: Path | None = None) -> None:
     """Check the change from the trusted `base` checkout to `root`, whose records `current` holds.
 
     `current` is `load_state(root)`. The base reuses records whose files, including all multipart
@@ -889,7 +881,7 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict]) -> None:
             fail(previous is None or previous['state'] != 'withdrawn', f"{record['id']}: a withdrawn claim does not change")
             fail(record['state'] != 'withdrawn' or record['id'] in withdrawn_here,
                  f"{record['id']}: only a later edition's closure withdraws a claim")
-    check_new_admission(old, current, data_changes)
+    check_history(old, current, data_changes)
     fail(actual == covered, f"Materialized delta and integration records differ. Unrecorded: {sorted(actual-covered)}; not changed: {sorted(covered-actual)}")
     for path in data_changes:
         if path in current and family(path) == 'claims' and path in old:
@@ -927,7 +919,9 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict]) -> None:
     from scripts.model_operations import check_merges
     check_merges(old, current)
     from scripts.verified_admission import validate_verified_delta
-    validate_verified_delta(base, old, current, data_changes, new_parts)
+    if not validate_verified_delta(base, old, current, data_changes, new_parts, policy_root):
+        from scripts.admission_replay import check_admissions
+        check_admissions(old, current, data_changes)
     from scripts.recent_recovery import verify_replay
     for path in sorted((data_changes & current.keys()) - old.keys()):
         if family(path) == 'maintenance' and 'resume_pending' in current[path]:
