@@ -79,11 +79,11 @@ def awaiting_recheck(state: dict) -> dict[str, str]:
     maintenance = [m for m in idx.get('maintenance', {}).values() if m['status'] == 'completed']
     waiting = {}
     for closure in idx.get('edition_closure', {}).values():
+        joined = {d['claim_id'] for d in closure['claim_dispositions'] if d['disposition'] == 'merged'}
         for release in closure.get('releases', []):
             what = (f"run {closure['submission_id']} edition {closure['edition']} "
                     + ('withdrew' if release['withdrawn'] else 'no longer supports') + f" {release['claim_id']}")
             found = [] if release['withdrawn'] else [(release['claim_id'], f"{release['claim_id']}: {what}; its evidence and worth changed, so reassess its grade")]
-            joined = {d['claim_id'] for d in closure['claim_dispositions'] if d['disposition'] == 'merged'}
             if release['replaced_by'] in joined:
                 found.append((release['replaced_by'], f"{release['replaced_by']}: replaces {release['claim_id']} and gained "
                               f"run {closure['submission_id']} edition {closure['edition']}'s evidence; reassess its grade"))
