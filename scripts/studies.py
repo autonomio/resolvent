@@ -263,6 +263,8 @@ def check_low(claim: dict, records: dict[str, list[dict]], resolve: dict[str, st
         model.fail(False, f"{claim['id']}: low uncertainty needs its studies known, and design is {design['state']}")
     else:
         found = worth(design['study_ids'], claim['envelope'].get('outcome'), records, resolve)
-        model.fail(found.at_least(LOW_FLOOR),
-                   f"{claim['id']}: low uncertainty needs a worth of at least 1.8, and its studies are worth "
-                   f"{float(found.approximate()):.2f}")
+        if not found.at_least(LOW_FLOOR):
+            shown = f"{float(found.approximate()):.4f}"
+            if shown == '1.8000':
+                shown = 'just under 1.8'
+            raise model.Invalid(f"{claim['id']}: low uncertainty needs a worth of at least 1.8, and its studies are worth {shown}")

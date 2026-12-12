@@ -200,12 +200,20 @@ class LowUncertaintyTests(unittest.TestCase):
         self.assertEqual(validate_state(admitted(p), ROOT, True)['claims'], 1)
 
     def test_studies_worth_less_than_1_8_cannot_be_low(self):
-        with self.assertRaisesRegex(Invalid, 'worth of at least 1.8, and its studies are worth 1.79'):
+        with self.assertRaisesRegex(Invalid, 'worth of at least 1.8, and its studies are worth 1.7857'):
             validate_state(state_for(two_studies(12)), ROOT)
         p = enveloped()
         p['claims'][0]['uncertainty'] = 'low'
         with self.assertRaisesRegex(Invalid, 'worth of at least 1.8'):
             validate_state(state_for(p), ROOT)
+
+    def test_a_refusal_does_not_round_worth_up_to_the_threshold(self):
+        for shared, sizes, shown in ((16, (200, 100), '1.7967'), (11112, (100000, 100000), 'just under 1.8')):
+            p = two_studies(shared)
+            p['studies'][0]['sharing'][0]['outcomes'][0].update(size=sizes[0], other_size=sizes[1])
+            with self.subTest(shared=shared), self.assertRaises(Invalid) as error:
+                validate_state(state_for(p), ROOT)
+            self.assertTrue(str(error.exception).endswith(shown), str(error.exception))
 
     def test_unstated_studies_cannot_be_low_even_with_independent_evidence(self):
         p = two_studies(10)
