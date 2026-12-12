@@ -46,6 +46,25 @@ class SignalTests(unittest.TestCase):
                 for folder in ('claims','evidence','sources','graph','questions','input-artefacts','briefs')
                 for path in (self.root/folder).rglob('*') if path.is_file()}
 
+    def test_an_earlier_editions_gap_still_counts_when_planning_a_workset(self):
+        from test_editions import ROOT as policy, RUN, admit, claim, first, following
+        from test_model import decisions, state_for
+        from scripts.world_control import plan_admission
+
+        p = first()
+        state = state_for(p)
+        choices = dict(decisions(p), follow_up_gaps=['Check a second source.'])
+        state.update(plan_admission(state, RUN, choices, policy))
+        admit(state, following(p, lambda q: None))
+        write_state(self.root, state)
+        self.git('add', '.')
+        self.git('-c', 'user.name=Synthetic test', '-c', 'user.email=fixture@example.invalid',
+                 'commit', '-qm', 'Admit two editions')
+        cid = claim(state, RUN, 'c1')['id']
+        with patch('scripts.change_signals.ROOT', policy):
+            result = plan(self.root, dict(signal(), affected_ids=[cid]), now=NOW)
+        self.assertIn('recorded prior question/follow-up gap', result['workset']['findings'][1])
+
     def test_unavailable_external_reference_only_creates_a_pending_workset(self):
         original=self.snapshots()
         with patch('urllib.request.urlopen') as network:

@@ -219,6 +219,12 @@ def edition_path(kind: str, record_id: str, number: int) -> str:
 CLOSURES = ('closure', 'edition_closure')
 
 
+def admission_closures(idx):
+    """Each admission once, including earlier editions of the same run."""
+    yield from (c for c in idx.get('closure', {}).values() if 'edition' not in c)
+    yield from idx.get('edition_closure', {}).values()
+
+
 def provenance_items(provenance):
     """Read each closure once, at its permanent path."""
     for path, record in provenance.items():
@@ -595,7 +601,7 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
     from scripts.model_operations import validate_operations
     validate_operations(state, policy_root)
     historical_coverage = set()
-    for record in [*idx.get("closure", {}).values(), *idx.get("edition_closure", {}).values()]:
+    for record in admission_closures(idx):
         historical_coverage.update(record["touched_files"])
     for record in idx.get("maintenance", {}).values():
         if record["status"] == "completed":

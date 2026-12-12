@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 
-from scripts.model import CLOSURES, admitted_input_path, family, provenance_items
+from scripts.model import CLOSURES, admission_closures, admitted_input_path, family, provenance_items
 from scripts.temporal import temporal_scope
 
 FIELDS = {'uncertainty', 'uncertainty_review', 'freshness'}
@@ -234,8 +234,7 @@ def supplied_assessments(provenance, claims, read=lambda run: run):
 def reviewed_claims(idx):
     """Admitted claim IDs whose candidates carried an `uncertainty_review`, with those runs."""
     result = {}
-    legacy = (c for c in idx.get('closure', {}).values() if 'edition' not in c)
-    for closure in (*legacy, *idx.get('edition_closure', {}).values()):
+    for closure in admission_closures(idx):
         rid = closure['submission_id']
         run = idx['edition'][f"{rid}/{closure['edition']}"] if 'edition' in closure else idx['submission'][rid]
         entries = run['method_metadata'].get('claim_metadata')

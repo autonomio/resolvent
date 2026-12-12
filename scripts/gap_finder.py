@@ -11,7 +11,7 @@ from pathlib import Path
 import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from scripts.editions import transfers
-from scripts.model import DATA_ROOTS, Invalid, indexes, load_state, receipt_ref
+from scripts.model import DATA_ROOTS, Invalid, admission_closures, indexes, load_state, receipt_ref
 
 
 def recent_workset(root: Path, hours: int = 24, now: datetime | None = None) -> dict | None:
@@ -44,7 +44,7 @@ def awaiting_reassessment(state: dict) -> dict[str, str]:
     idx = indexes(state)
     maintenance = [m for m in idx.get('maintenance', {}).values() if m['status'] == 'completed']
     waiting = {}
-    for closure in [*idx.get('closure', {}).values(), *idx.get('edition_closure', {}).values()]:
+    for closure in admission_closures(idx):
         for item in closure.get('worth_reassessments', []):
             claim_id = item['claim_id']
             reviewed = reviewed_after(maintenance, claim_id, closure)
