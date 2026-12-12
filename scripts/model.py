@@ -8,7 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Set
 from pathlib import Path
 from typing import Any
 
@@ -301,7 +301,7 @@ def check_space(question: dict) -> None:
             raise Invalid(f"{question['id']}: {exc}") from exc
 
 
-def check_ancestry(source: dict, known_source_ids: set[str]) -> None:
+def check_ancestry(source: dict, known_source_ids: Set[str]) -> None:
     if 'ancestry' not in source:
         return
     ancestry = source['ancestry']
@@ -472,7 +472,7 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
     acyclic([(p['id'], p['parent_run_id']) for p in submissions.values() if p['parent_run_id']], 'contribution lineage')
     premise_edges = []
     for source in sources.values():
-        check_ancestry(source, set(sources))
+        check_ancestry(source, sources.keys())
     acyclic([(source['id'], parent) for source in sources.values()
              for parent in source.get('ancestry', {}).get('parent_source_ids', [])], 'source ancestry')
     admitted = {c['submission_id']: c['edition'] for c in idx.get('closure', {}).values() if 'edition' in c}
@@ -483,10 +483,10 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
     for c in claims.values():
         check_temporal(c)
         check_answers(c, idx.get("questions", {}))
-        fail(set(c["evidence_ids"]) <= set(evidence), f"{c['id']}: unresolved canonical evidence")
+        fail(set(c["evidence_ids"]) <= evidence.keys(), f"{c['id']}: unresolved canonical evidence")
         no_duplicates(c["evidence_ids"], c["id"] + ".evidence_ids")
         for entry in c.get('history', []):
-            fail(set(entry['evidence_ids']) <= set(evidence),
+            fail(set(entry['evidence_ids']) <= evidence.keys(),
                  f"{c['id']}: its history of edition {entry['edition']} names unresolved evidence")
             snapshot = {**entry, 'id': f"{c['id']} as of edition {entry['edition']} of {entry['submission_id']}"}
             check_temporal(snapshot)
@@ -502,9 +502,9 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
             studies.check_low(c, canonical_studies, study_owners,
                       any(evidence[e]['independent'] for e in c['evidence_ids']), 'low uncertainty lacks independent evidence')
     for e in evidence.values():
-        fail(set(e["source_ids"]) <= set(sources), f"{e['id']}: unresolved source")
-        fail(set(e["premise_claim_ids"]) <= set(claims), f"{e['id']}: unresolved derivation premise")
-        fail(set(e["claim_ids"]) <= set(claims), f"{e['id']}: unresolved claim backlink")
+        fail(set(e["source_ids"]) <= sources.keys(), f"{e['id']}: unresolved source")
+        fail(set(e["premise_claim_ids"]) <= claims.keys(), f"{e['id']}: unresolved derivation premise")
+        fail(set(e["claim_ids"]) <= claims.keys(), f"{e['id']}: unresolved claim backlink")
         for cid in e["claim_ids"]:
             fail(e["id"] in claims[cid]["evidence_ids"], f"Missing claim backlink {cid} -> {e['id']}")
         if e["independent"]:
@@ -514,11 +514,11 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
     for r in graph.values():
         fail(r["from"] in claims and r["to"] in claims, f"{r['id']}: unresolved endpoint")
         fail(r["from"] != r["to"], f"{r['id']}: self-connector")
-        fail(set(r["evidence_ids"]) <= set(evidence), f"{r['id']}: unresolved evidence")
+        fail(set(r["evidence_ids"]) <= evidence.keys(), f"{r['id']}: unresolved evidence")
     acyclic([(r["from"], r["to"]) for r in graph.values() if r["type"] == "dependency" and r["state"] == "active"], "dependency")
     for q in idx.get("questions", {}).values():
         check_space(q)
-        fail(set(q["claim_ids"]) <= set(claims), f"{q['id']}: unresolved question claim")
+        fail(set(q["claim_ids"]) <= claims.keys(), f"{q['id']}: unresolved question claim")
     closures = idx.get("closure", {})
     check_editions(idx, submissions, closures)
     check_replacements(idx.get('claims', {}))
@@ -604,8 +604,9 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
                      'Maintenance change-signal fingerprint is inconsistent')
             except ValueError as error:
                 raise Invalid(str(error)) from error
-        fail(set(m["claim_ids"]) <= set(claims), f"{m['id']}: unresolved maintenance claim")
-        fail(set(m.get('subject_ids',[])) <= set().union(*(set(idx.get(k,{})) for k in CANONICAL_ROOTS)),
+        fail(set(m["claim_ids"]) <= claims.keys(), f"{m['id']}: unresolved maintenance claim")
+        fail(all(any(subject in idx.get(kind, {}) for kind in CANONICAL_ROOTS)
+                 for subject in m.get('subject_ids', [])),
              'Unknown maintenance subject')
         if 'reviewed_editions' in m:
             fail(m['status'] == 'completed' and set(m['reviewed_editions']) <= receipts.keys(),
@@ -654,7 +655,7 @@ def check_closure(c: dict, p: dict, claims: dict[str, dict], state: dict[str, di
     no_duplicates(reviewed_ids, 'connection review')
     fail(set(reviewed_ids) == admitted_ids, f"{sid}: every admitted candidate needs a bounded connection assessment")
     for assessment in c['connection_review']:
-        fail(set(assessment['considered_claim_ids']) <= set(claims), 'Connection assessment references unknown claims')
+        fail(set(assessment['considered_claim_ids']) <= claims.keys(), 'Connection assessment references unknown claims')
         if assessment['outcome'] == 'deferred':
             fail(bool(c['follow_up_gaps']), 'Deferred connection work must be recorded for maintenance')
     expected_counts = {f"{n}_claims": sum(d['disposition'] == n for d in c['claim_dispositions']) for n in ('created', 'merged', 'rejected', 'deferred')}
@@ -677,7 +678,7 @@ def check_closure(c: dict, p: dict, claims: dict[str, dict], state: dict[str, di
                  f"{sid}: a release names a replacement its claim does not")
             fail(release['replaced_by'] is None or release['reason'] not in ('missing', 'not_admitted'),
                  f"{sid}: a claim released as {release['reason'].replace('_', ' ')} has no replacement")
-            fail(set(release['dependents']) <= set(claims), f"{sid}: a release names an unknown dependent claim")
+            fail(set(release['dependents']) <= claims.keys(), f"{sid}: a release names an unknown dependent claim")
     no_duplicates([r['claim_id'] for r in c.get('worth_reassessments', [])], f"{sid}.worth_reassessments")
     proposed = {x['id']: x['uncertainty'] for x in p['claims']}
     created = {d['claim_id']: proposed[d['candidate_id']] for d in c['claim_dispositions'] if d['disposition'] == 'created'}

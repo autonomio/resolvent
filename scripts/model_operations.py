@@ -82,7 +82,7 @@ def validate_operations(state, policy_root=None):
         fail(isinstance(op['reason'], str) and bool(op['reason'].strip()), 'Operation needs a reason')
         reads = op['read_sha256']
         fail(isinstance(reads, dict) and set(subjects + basis) <= set(reads) and
-             all(key in known | set(ops) and isinstance(value,str) and re.fullmatch('[0-9a-f]{64}',value)
+             all((key in known or key in ops) and isinstance(value, str) and re.fullmatch('[0-9a-f]{64}', value)
                  for key,value in reads.items()), 'Operation needs digests of its subjects and supplied basis')
         fail(ref.split('#')[0].split('/')[0] not in reads and ref not in reads,
              'An operation cannot cite its own receipt as its basis')
@@ -141,7 +141,7 @@ def validate_operations(state, policy_root=None):
                 from scripts.model import read_data
                 schema = read_data(policy_root / 'docs/schemas/graph.schema.json')
                 fail(not list(Draft202012Validator(schema).iter_errors(record)), 'Invalid historical relationship record')
-            fail(set(record['evidence_ids']) <= set(idx.get('evidence', {})), 'Unknown linkage evidence')
+            fail(set(record['evidence_ids']) <= idx.get('evidence', {}).keys(), 'Unknown linkage evidence')
             fail(set(record['evidence_ids']) <= set(reads), 'Linkage evidence needs read digests')
             fail(set(subjects) == {record.get('from'), record.get('to')}, 'Linkage subjects differ from endpoints')
             fail(op['previous_sha256'] is None or
