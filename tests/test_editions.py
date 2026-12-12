@@ -282,7 +282,7 @@ class EditionAdmissionTests(unittest.TestCase):
                     validate_state(changed, ROOT, True)
         changed = copy.deepcopy(s)
         changed[f"claims/{updated['id']}.yaml"]['history'][0]['envelope']['assertion']['value']['number']['span']['text'] = '-0.51'
-        with self.assertRaisesRegex(Invalid, "as of edition 1 of RUN-[0-9a-f]{32}: span .* does not hold '-0.51'"):
+        with self.assertRaisesRegex(Invalid, 'as of edition 1 of RUN-[0-9a-f]{32}: span .* does not hold \'-0.51\''):
             validate_state(changed, ROOT, True)
         changed = copy.deepcopy(s)
         changed[f"claims/{updated['id']}.yaml"]['history'][0]['valid_time'] = {**valid(), 'status': 'unknown'}
@@ -643,7 +643,7 @@ class EditionAdmissionTests(unittest.TestCase):
         validate_state(s, ROOT, True)
         [release] = s[CLOSURE]['releases']
         self.assertEqual((release['claim_id'], release['reason'], release['withdrawn']), (before, 'uncertainty_changed', True))
-        self.assertEqual(s[f'claims/{release["replaced_by"]}.yaml']['uncertainty'], 'medium')
+        self.assertEqual(s[f"claims/{release['replaced_by']}.yaml"]['uncertainty'], 'medium')
 
         s = admit({}, enveloped())
         other = enveloped(token='2' * 32)
@@ -758,7 +758,7 @@ class EditionAdmissionTests(unittest.TestCase):
         def other_stamp(t):
             t[f'claims/{new}.yaml']['edition']['number'] = 1
 
-        for change, message in ((other_id, "creates .* for candidate c2, which is not the run's ID for it"),
+        for change, message in ((other_id, 'creates .* for candidate c2, which is not the run\'s ID for it'),
                                 (other_reason, 'releases C-[0-9a-f]{32} as class changed; candidate c2 gives statement changed'),
                                 (other_replacement, 'naming C-[0-9a-f]{32} as its replacement'),
                                 (other_stamp, 'names edition 1 of RUN-[0-9a-f]{32}, whose closure neither admits nor releases it')):

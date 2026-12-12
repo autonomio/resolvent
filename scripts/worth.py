@@ -120,7 +120,7 @@ def population_key(entry: dict) -> str:
 
 def sharing_counts(entry: dict) -> tuple[int | None, int | None, int | None]:
     """Interpret schema integers identically for the overlap check and the calculation."""
-    def count(value):
+    def count(value: Any) -> int | None:
         if isinstance(value, float) and value.is_integer():
             return int(value)
         return value if type(value) is int else None
@@ -163,7 +163,7 @@ def worth(study_ids: list[str], outcome: Any, records: dict[str, list[dict]], re
     ids = tuple(i for i in dict.fromkeys(study_ids) if records.get(i))
     outcome = outcome if isinstance(outcome, dict) else {}
     stated = isinstance(outcome.get('name'), str) and stated_time_point(outcome.get('time_point'))
-    reports = defaultdict(lambda: defaultdict(set))
+    reports: dict[tuple[str, ...], dict[str, set]] = defaultdict(lambda: defaultdict(set))
     for study_id in ids:
         for study in records[study_id]:
             for link in study.get('sharing', []):
@@ -206,7 +206,7 @@ def worth_report(found: Worth, keys: dict[str, str]) -> dict:
     if found.studies == 0:
         value = Fraction(0)
     elif all(e is not None for e in exact):
-        value = Fraction(found.studies ** 2) / (found.studies + 2 * sum((Fraction(e) for e in exact), Fraction(0)))
+        value = Fraction(found.studies ** 2) / (found.studies + 2 * sum((Fraction(e) for e in exact if e is not None), Fraction(0)))
     return {
         'exact': None if value is None else str(value),
         'decimal': _decimal(value if value is not None else found.approximate()),
@@ -214,6 +214,6 @@ def worth_report(found: Worth, keys: dict[str, str]) -> dict:
         'studies': [{'id': i, 'key': keys.get(i)} for i in found.study_ids],
         'pairs': [{**{k: v for k, v in pair.items() if k != 'correlation'},
                    'correlation': {'exact': _written(pair['correlation']),
-                                   'decimal': _decimal(sum(_bounds(pair['correlation'], 12)) / 2)}}
+                                   'decimal': _decimal(sum(_bounds(pair['correlation'], 12), Fraction(0)) / 2)}}
                   for pair in found.pairs],
     }

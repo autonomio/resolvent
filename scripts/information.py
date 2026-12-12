@@ -28,7 +28,7 @@ import yaml
 if __package__ in (None, ''):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from scripts.answers import admitted_set, capacity, grid
-from scripts.model import MAX_FILE_BYTES, Invalid, StrictLoader, edition_path, read_data, receipt_ref
+from scripts.model import MAX_FILE_BYTES, Invalid, StrictLoader, edition_number, edition_path, read_data, receipt_ref
 
 LEDGER_VERSION = '1.2'
 GROUPS = ('claims', 'evidence', 'sources', 'graph', 'questions', 'studies')
@@ -1142,8 +1142,9 @@ def ci_report(history: 'History', before: str, after: str, out: Path | None, wit
 def check_location(path: str, record: dict) -> None:
     """Check that an archived record is filed under its own ID and edition."""
     if path.startswith('briefs/closed/editions/'):
-        expected = edition_path('edition_closure', record.get('id'), record.get('edition'))
-        if path != expected:
+        identity = record.get('id')
+        if not isinstance(identity, str) or 'edition' not in record or path != edition_path(
+                'edition_closure', identity, edition_number(record)):
             raise Invalid('Edition closure does not match its file name')
     elif record.get('id') != Path(path).stem:
         raise Invalid('Record ID does not match its file name')
@@ -1153,9 +1154,9 @@ def working_tree(root: Path) -> dict:
     """Records in a checkout, through the compiler's own reader."""
     def load(folder: str) -> list[dict]:
         found = []
-        paths = (Path(root) / folder).glob('*.yaml')
+        paths = list((Path(root) / folder).glob('*.yaml'))
         if folder == 'briefs/closed':
-            paths = [*paths, *(Path(root) / folder).glob('editions/*/*.yaml')]
+            paths.extend((Path(root) / folder).glob('editions/*/*.yaml'))
         for path in sorted(paths):
             record = read_data(path)
             check_location(path.relative_to(root).as_posix(), record)

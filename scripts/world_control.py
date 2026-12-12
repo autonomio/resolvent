@@ -42,6 +42,7 @@ def now() -> str:
 
 
 def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, policy_root: Path) -> dict[str, dict]:
+    """Validate the proposed contribution and the state produced by its admission."""
     validate_state(state, policy_root)
     changes = admission_changes(state, submission_id, decisions, now())
     validate_state(state | changes, policy_root)
@@ -266,7 +267,7 @@ def admission_changes(state: dict[str, dict], submission_id: str, decisions: dic
                 work.append('maintenance rechecks the claims using it as a premise: ' + ', '.join(linked))
             closure['follow_up_gaps'].append(
                 f"{target}: run {submission_id} edition {edition} " + ('withdrew it' if withdrawn else
-                'no longer supports it; it keeps other runs\' evidence') + f' ({reason.replace("_", " ")})'
+                'no longer supports it; it keeps other runs\' evidence') + f" ({reason.replace('_', ' ')})"
                 + ''.join('; ' + item for item in work))
         for target in sorted(moved):
             for successor in sorted(moved[target]):

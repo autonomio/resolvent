@@ -224,7 +224,9 @@ class FullResearchScope:
             if 'submission_id' in item:
                 self.by_run.setdefault(item['submission_id'], {})[path] = item
 
-    def matching_inputs(self, reference, reference_pointer, question_paths, source_repo):
+    def matching_inputs(self, reference: str, reference_pointer: str | None, question_paths: set[str],
+                        source_repo: Path | None) -> set[str]:
+        """Return the runs for a canonical question or the editions matching an external reference."""
         if reference_pointer is None:
             return {item['submission_id'] for item in self.receipts
                     if question_paths.intersection(item['touched_files'])}

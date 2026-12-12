@@ -124,7 +124,7 @@ def rechecks(idx: dict) -> Iterator[tuple[dict, str, str]]:
                 yield closure, cid, why
         for cid in sorted({cid for destinations in moved.values() for cid in destinations}):
             yield closure, cid, (f"{cid}: gained run {closure['submission_id']} edition {closure['edition']}'s "
-                                 "evidence; reassess its grade")
+                                 'evidence; reassess its grade')
 
 
 def workset(root: Path, limit: int = 40) -> dict | None:

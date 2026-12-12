@@ -79,7 +79,9 @@ class WorthTests(unittest.TestCase):
                 self.assertEqual(worth_of(given, outcome).approximate(), 1)
 
     def test_a_typed_time_point_matches_by_value_unit_and_start(self):
-        week = lambda decimal, unit='week', start='randomization': {'value': {'decimal': decimal}, 'unit': unit, 'from': start}
+        def week(decimal, unit='week', start='randomization'):
+            return {'value': {'decimal': decimal}, 'unit': unit, 'from': start}
+
         spanned = {'value': {'decimal': '6.0', 'span': {'start': 0, 'end': 3, 'text': '6.0'}}, 'unit': 'week', 'from': 'randomization'}
         given = {'a': record('b', entry(10, 100, 100, time_point=week('6'))), 'b': {}}
         self.assertEqual(rounded(worth_of(given, {'name': 'HbA1c', 'time_point': spanned})), 1.82)

@@ -47,7 +47,7 @@ def check_admissions(old: dict, current: dict, changed: set[str]) -> None:
     """Replay new closures in order and check the final value of every write."""
     closures = [current[path] for path in changed if family(path) == 'closure' and current[path] != old.get(path)]
     state = dict(old)
-    written = set()
+    written: set[str] = set()
     try:
         closures.sort(key=lambda c: (metadata_instant(c['completed_at']), c['id']))
     except ValueError as error:
@@ -67,12 +67,12 @@ def check_admissions(old: dict, current: dict, changed: set[str]) -> None:
     for path in sorted(written):
         expected, actual = state[path], current.get(path)
         if digest(expected, stream=True) != digest(actual, stream=True):
-            raise Invalid(f'{path} differs from admission at {difference(expected, actual) or "/"}')
+            raise Invalid(f"{path} differs from admission at {difference(expected, actual) or '/'}")
 
 
 def check_maintenance_writes(old: dict, current: dict, outside: set[str]) -> None:
     """Protect edition records even when a change has no new admission to replay."""
-    def fixed(record):
+    def fixed(record: dict) -> dict:
         return {k: v for k, v in record.items() if k not in ('uncertainty', 'answers')}
 
     support = {path for path in outside if family(path) in ('sources', 'evidence')}

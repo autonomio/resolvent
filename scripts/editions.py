@@ -6,7 +6,7 @@ import uuid
 from collections import defaultdict
 from graphlib import TopologicalSorter
 
-from scripts.model import PREFIXES, digest, edition_number, fail
+from scripts.model import PREFIXES, Invalid, digest, edition_number, fail
 from scripts.envelopes import canonical_envelope, comparable, joined_envelope, spans_fit
 from scripts.studies import planned_studies
 from scripts.temporal import merge_temporal, temporal_scope
@@ -32,7 +32,8 @@ def support_ids(sent: dict, claims: dict) -> dict:
         return {group: local_ids(sent, group) for group in ('sources', 'evidence')}
     sources = {s['id']: s for s in sent['sources']}
     parents = {sid: s.get('ancestry', {}).get('parent_source_ids', []) for sid, s in sources.items()}
-    source_ids, evidence_ids = {}, {}
+    source_ids: dict[str, str] = {}
+    evidence_ids: dict[str, str] = {}
     for sid in TopologicalSorter(parents).static_order():
         if sid in sources:
             refs = [source_ids.get(parent, parent) for parent in parents[sid]]
@@ -184,13 +185,14 @@ class Admission:
         """Match statements and scope before resolving any evidence that cites a local premise."""
         self.profiles = dict(self.claims)
         self.dispositions, self.targets = [], {}
-        departures = {}
+        departures: dict[str, tuple[str | None, str | None]] = {}
         for raw in sent['claims']:
             local = raw['id']
             decision, prior_id = decisions[local], earlier.get(local)
             profile = dict(raw)
-            if 'envelope' in raw:
-                profile['envelope'] = canonical_envelope(comparable(raw['envelope']), studies, {}, {}, local)
+            envelope = comparable(raw.get('envelope'))
+            if envelope is not None:
+                profile['envelope'] = canonical_envelope(envelope, studies, {}, {}, local)
             cid, action, reason = self.resolve(profile, decision, prior_id)
             if cid:
                 target = self.profiles.get(cid)
@@ -233,7 +235,7 @@ class Admission:
                     target['replaces'] = sorted({*target.get('replaces', []), cid})
 
         self.touched = held | self.released.keys()
-        self.answer_rechecks = set()
+        self.answer_rechecks: set[str] = set()
         if sent['schema_version'] == '1.4':
             withdrawn = {cid for cid in self.released if self.claims[cid]['state'] == 'withdrawn'}
             links = history_links(previous, sent, self.dispositions, withdrawn) if previous else {}
@@ -298,7 +300,8 @@ class Admission:
         if action == 'merge':
             cid = decision.get('target')
             target = self.profiles.get(cid)
-            fail(target and target['state'] == 'active', 'Merge target must be an active canonical claim')
+            if target is None or target['state'] != 'active':
+                raise Invalid('Merge target must be an active canonical claim')
             fail(target['class'] == candidate['class'] and target['uncertainty'] == candidate['uncertainty']
                  and temporal_scope(target.get('valid_time')) == temporal_scope(candidate.get('valid_time')),
                  'Class, uncertainty or temporal scope differs; preserve a separate claim and compare it')

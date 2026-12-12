@@ -184,7 +184,7 @@ def report(run: dict, claims: dict, targets: dict | None = None) -> dict:
             verdict = clip(text(checks[0], 'assessment')) or None
         found = {'status': 'assessed' if recommended else 'not_assessed', 'recommended_uncertainty': recommended,
                  'reason_preview': clip(text(raw, 'reason')),
-                 'evidence_ids': strings([mapped[e] for e in basis], notes) if recommended else [],
+                 'evidence_ids': strings([mapped[e] for e in basis], notes) if recommended and basis else [],
                  'original_evidence_ids': strings(raw.get('original_evidence_ids'), notes),
                  'producer_audit': audit, 'audit_verdict': verdict, 'prior': None}
         identity = text(raw, 'prior_claim_id')

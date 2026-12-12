@@ -226,11 +226,13 @@ class ResearchReader:
     def research_scope(self):
         return self
 
-    def matching_inputs(self, reference, reference_pointer, question_paths, source_repo):
+    def matching_inputs(self, reference: str, reference_pointer: str | None, question_paths: set[str],
+                        source_repo: Path | None) -> set[str]:
+        """Return the runs for a canonical question or the editions matching an external reference."""
         if reference_pointer is not None:
             if reference_pointer not in self.header['pointers']:
                 raise Invalid('Question reference pointer was not indexed by the build')
-            return self.row('reference', reference_pointer, reference) or ()
+            return set(self.row('reference', reference_pointer, reference) or ())
         paths = {path for question in question_paths
                  for path in self.record(Path(question).stem)['provenance']}
         receipts = (self.provenance(path) for path in paths if family(path) in CLOSURES)

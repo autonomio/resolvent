@@ -231,7 +231,8 @@ def claim_worth_report(claim: dict, study: Callable[[str], dict]) -> dict | None
     if ids is None:
         return None
     named = {i: study(i) for i in ids}
-    return worth_report(canonical_worth(claim, named), {i: record['key'] for i, record in named.items()})
+    found = canonical_worth(claim, named)
+    return worth_report(found, {i: record['key'] for i, record in named.items()}) if found is not None else None
 
 
 def admission_uncertainty(item: dict) -> dict:
@@ -246,7 +247,7 @@ def revealed_sharing(claim: dict, sent: list[dict], mapping: dict[str, str], stu
     named = set(claim['envelope']['design']['study_ids'])
     outcome = claim['envelope'].get('outcome') if isinstance(claim['envelope'].get('outcome'), dict) else {}
     resolve = owners(studies)
-    found = []
+    found: list[dict] = []
     for study in sent:
         if mapping.get(study['id']) not in named:
             continue
