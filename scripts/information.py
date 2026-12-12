@@ -32,10 +32,13 @@ from scripts.model import MAX_FILE_BYTES, Invalid, StrictLoader, read_data, rece
 
 LEDGER_VERSION = '1.2'
 GROUPS = ('claims', 'evidence', 'sources', 'graph', 'questions')
+# Study records are read and checked as the compiler reads them; no measure uses them.
+READ_GROUPS = (*GROUPS, 'studies')
 # Closures and completed maintenance carry the repository's recorded model judgments.
 JUDGMENT_ROOTS = ('briefs/closed', 'maintenance')
 # A record's fixed location: one YAML file directly inside its folder.
-RECORD_PATH = re.compile(rb'(?:claims|evidence|sources|graph|questions|maintenance|briefs/closed)/[^/]+\.yaml')
+RECORD_PATH = re.compile(rb'(?:(?:claims|evidence|sources|graph|questions|studies|maintenance|briefs/closed)/[^/]+'
+                         rb'|briefs/closed/editions/[^/]+/[1-9][0-9]*)\.yaml')
 # A source kind fixes what sort of thing stands at the origin. It is never a quality rating.
 STRATA = {'publication': 'observational', 'web': 'observational',
           'conversation': 'testimonial', 'interview': 'testimonial',
@@ -954,7 +957,7 @@ class History:
         a checkout, so the compiler never sees it and neither does this.
         """
         entries = []
-        listing = self.git('ls-tree', '-r', '-z', '--full-tree', self.commit(revision), '--', *GROUPS, *JUDGMENT_ROOTS)
+        listing = self.git('ls-tree', '-r', '-z', '--full-tree', self.commit(revision), '--', *READ_GROUPS, *JUDGMENT_ROOTS)
         for entry in listing.split(b'\0'):
             if not entry:
                 continue
@@ -988,12 +991,11 @@ class History:
                     raise Invalid('A record must be an object with an ID')
                 self.cache[oid] = record
                 offset = end + 1 + size + 1
-        records = {group: {} for group in GROUPS}
+        records = {group: {} for group in READ_GROUPS}
         judgments = []
         for path, oid in entries:
             record = self.cache[oid]
-            if record['id'] != path.rsplit('/', 1)[1][:-len('.yaml')]:
-                raise Invalid('Record ID does not match its file name')
+            check_name(record, path)
             if path.startswith(JUDGMENT_ROOTS):
                 judgments.append(record)
             else:
@@ -1139,18 +1141,30 @@ def ci_report(history: 'History', before: str, after: str, out: Path | None, wit
     write(summary_history(replayed, reason))
 
 
+def check_name(record: dict, path: str) -> None:
+    """A record's ID matches its file name; a kept edition closure's ID matches its folder, and its edition the file
+    name."""
+    parts = path.split('/')
+    if parts[:3] == ['briefs', 'closed', 'editions']:
+        named = record.get('id') == parts[3] and str(record.get('edition')) == parts[4][:-len('.yaml')]
+    else:
+        named = record.get('id') == parts[-1][:-len('.yaml')]
+    if not named:
+        raise Invalid('Record ID does not match its file name')
+
+
 def working_tree(root: Path) -> dict:
     """Records in a checkout, through the compiler's own reader."""
-    def load(folder: str) -> list[dict]:
+    def load(pattern: str) -> list[dict]:
         found = []
-        for path in sorted((Path(root) / folder).glob('*.yaml')):
+        for path in sorted(Path(root).glob(pattern)):
             record = read_data(path)
-            if record.get('id') != path.stem:
-                raise Invalid('Record ID does not match its file name')
+            check_name(record, path.relative_to(root).as_posix())
             found.append(record)
         return found
-    records = {group: {record['id']: record for record in load(group)} for group in GROUPS}
-    judgments = [record for folder in JUDGMENT_ROOTS for record in load(folder)]
+    records = {group: {record['id']: record for record in load(f'{group}/*.yaml')} for group in READ_GROUPS}
+    judgments = [record for pattern in (*(f'{folder}/*.yaml' for folder in JUDGMENT_ROOTS),
+                                        'briefs/closed/editions/*/*.yaml') for record in load(pattern)]
     records['operations'] = collect_operations(judgments)
     records['reviews'] = collect_reviews(judgments)
     return records

@@ -258,7 +258,7 @@ class ModelTests(unittest.TestCase):
     try:validate_delta(root,old,current);peak=tracemalloc.get_traced_memory()[1]
     finally:tracemalloc.stop()
    # Of the base, only the claim the delta changed is parsed again.
-   self.assertEqual([Path(c.args[0]).relative_to(old).as_posix() for c in read.call_args_list],[claim])
+   self.assertEqual([Path(c.args[0]).relative_to(old).as_posix() for c in read.call_args_list if Path(c.args[0]).is_relative_to(old)],[claim])
    self.assertEqual(model.tracked_files(old)[claim],hashlib.sha256((old/claim).read_bytes()).digest())
    # Holding either tree's bytes, or the base parsed, would take more than the tree itself.
    self.assertLess(peak,size/4)

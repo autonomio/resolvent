@@ -225,6 +225,22 @@ def receipt_ref(record: dict) -> str:
     return record["id"]
 
 
+def admission_receipts(records: dict[str, dict]) -> dict[str, dict]:
+    """Every admission receipt among `records`, by path, once: each kept edition closure of a contribution sent in
+    editions, whose latest repeats its closure, and the closure of any other contribution."""
+    kept = {record["id"] for path, record in records.items() if family(path) == "edition_closure"}
+    return {path: record for path, record in records.items()
+            if family(path) == "edition_closure" or (family(path) == "closure" and record["id"] not in kept)}
+
+
+def admitted_input(records: dict[str, dict], receipt: dict) -> dict | None:
+    """The contribution as the edition a receipt closed sent it, when `records` hold it."""
+    run = receipt["submission_id"]
+    if "edition" in receipt:
+        return records.get(edition_path("edition", run, receipt["edition"]))
+    return records.get(f"input-artefacts/{run}.json")
+
+
 def indexes(state: dict[str, dict]) -> dict[str, dict[str, dict]]:
     """Every record by family and ID; editions and their closures by ID and edition number, as `ID/N`."""
     result: dict[str, dict[str, dict]] = {}
@@ -441,7 +457,7 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
              for parent in source.get('ancestry', {}).get('parent_source_ids', [])], 'source ancestry')
     studies.check_canonical(claims, idx.get("studies", {}), evidence, sources,
                             lambda run, number: edition_input(idx, submissions, run, number),
-                            lambda run: admitted_edition(idx.get("closure", {}), run))
+                            lambda run: admitted_edition(idx.get("closure", {}), run), list(submissions))
     canonical_studies = {i: studies.counted(record) for i, record in idx.get("studies", {}).items()}
     for c in claims.values():
         check_temporal(c)
@@ -515,12 +531,14 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
                               (idx["edition"][f"{run}/{number - 1}"], idx["edition_closure"][f"{record['id']}/{number - 1}"])
                               if number > 1 else None)
     for c in claims.values():
-        if "edition" in c:
-            stamp = idx.get("edition_closure", {}).get(f"{c['edition']['submission_id'].replace('RUN-', 'BC-')}/{c['edition']['number']}")
+        for run_id, number, what in [*([(c["edition"]["submission_id"], c["edition"]["number"], "names")]
+                                       if "edition" in c else []),
+                                     *((entry["submission_id"], entry["edition"], "keeps a history of")
+                                       for entry in c.get("history", []))]:
+            stamp = idx.get("edition_closure", {}).get(f"{run_id.replace('RUN-', 'BC-')}/{number}")
             fail(stamp is not None and c["id"] in {d["claim_id"] for d in stamp["claim_dispositions"]}
                  | {r["claim_id"] for r in stamp.get("releases", [])},
-                 f"{c['id']}: names edition {c['edition']['number']} of {c['edition']['submission_id']}, whose closure "
-                 "neither admits nor releases it")
+                 f"{c['id']}: {what} edition {number} of {run_id}, whose closure neither admits nor releases it")
     for p in submissions.values():
         if "report_passage_target" in p:
             parent = p["parent_run_id"].replace("RUN-", "BC-")
@@ -600,7 +618,7 @@ def check_closure(c: dict, p: dict, claims: dict[str, dict], state: dict[str, di
             claim = claims.get(release["claim_id"])
             fail(claim is not None and (claim["state"] == "withdrawn" or not release["withdrawn"]),
                  f"{sid}: a claim the closure withdraws is not withdrawn")
-            fail(release["replaced_by"] == claim.get("replaced_by"),
+            fail(release["replaced_by"] == (claim.get("replaced_by") if release["withdrawn"] else None),
                  f"{sid}: a release names a replacement its claim does not")
             fail(release["replaced_by"] is None or release["reason"] not in ("missing", "not_admitted"),
                  f"{sid}: a claim released as {release['reason'].replace('_', ' ')} has no replacement")
@@ -790,112 +808,83 @@ def closes_next_edition(old: dict, new: dict | None, current: dict[str, dict]) -
             and edition_number(run) == edition_number(old) + 1)
 
 
-def check_new_admission(old: dict[str, dict], current: dict[str, dict], data_changes: set[str]) -> None:
-    """What an admission in this delta derives matches what it derives from: each claim's history only gains, as its
-    new entry, the claim as it stood before; each worth reassessment holds the claim's recomputed worth; and for each
-    edition closure the delta adds, each release names exactly the active claims using the claim as a premise, is
-    withdrawn exactly when the claim had no other run's evidence, a withdrawn claim keeps the evidence and envelope it
-    had and a released one keeps none of the run's, and each admitted claim holds the envelope its candidates sent.
-    These hold as admission leaves them, before later admissions move evidence."""
-    from scripts.studies import canonical_envelope, claim_worth_report, comparable
-    from scripts.temporal import merge_temporal
-    from scripts.world_control import canonical_id
-
-    idx, before = indexes(current), indexes(old).get("claims", {})
-    claims, evidence, studies_ = idx.get("claims", {}), idx.get("evidence", {}), idx.get("studies", {})
-    held = ("evidence_ids", "envelope", "valid_time")
-    for cid, claim in claims.items():
-        was = before.get(cid)
-        if was is None:
-            continue
-        kept, now = was.get("history", []), claim.get("history", [])
-        fail(now[:len(kept)] == kept and len(now) - len(kept) in (0, 1),
-             f"{cid}: its history changes other than by one new entry")
-        if len(now) > len(kept):
-            entry = now[-1]
-            fail("edition" in was and (entry["submission_id"], entry["edition"]) == (was["edition"]["submission_id"],
-                                                                                     was["edition"]["number"])
-                 and all(entry.get(k) == was.get(k) for k in held),
-                 f"{cid}: its new history entry is not the claim as it stood before this change")
-    for path in sorted(data_changes):
-        if path not in current or family(path) not in ("closure", "edition_closure"):
-            continue
-        for item in current[path].get("worth_reassessments", []):
-            fail(item["worth"] == claim_worth_report(claims[item["claim_id"]], studies_.__getitem__),
-                 f"{item['claim_id']}: its worth reassessment differs from the worth its study records give")
-    for path in sorted(data_changes - old.keys()):
-        if path not in current or family(path) != "edition_closure":
-            continue
-        record = current[path]
-        run, number = record["submission_id"], record["edition"]
-        sent = {n: idx.get("edition", {}).get(f"{run}/{n}", {}) for n in (number - 1, number)}
-        prior = {canonical_id(run, "evidence", e["id"]) for e in sent[number - 1].get("evidence", [])}
-        own = prior | {canonical_id(run, "evidence", e["id"]) for e in sent[number].get("evidence", [])}
-        for release in record.get("releases", []):
-            target = release["claim_id"]
-            dependents = sorted({cid for cid, claim in claims.items() if claim["state"] == "active"
-                                 for eid in claim["evidence_ids"] if target in evidence[eid]["premise_claim_ids"]})
-            fail(release["dependents"] == dependents,
-                 f"{run}: edition {number} releases {target} naming dependents {release['dependents']}; "
-                 f"the claims using it as a premise are {dependents}")
-            was, claim = before[target], claims[target]
-            fail(release["withdrawn"] == (not set(was["evidence_ids"]) - prior),
-                 f"{run}: edition {number} releases {target} as " + ("withdrawn" if release["withdrawn"] else "active")
-                 + ", but it " + ("keeps" if release["withdrawn"] else "has no") + " other runs' evidence")
-            if release["withdrawn"]:
-                fail(all(claim.get(k) == was.get(k) for k in ("evidence_ids", "envelope")),
-                     f"{run}: edition {number} withdraws {target} but changes its evidence or envelope")
-            else:
-                fail(not own & set(claim["evidence_ids"]),
-                     f"{run}: edition {number} releases {target} while it still holds the run's evidence")
-        mapping = {kept["study"]["id"]: rec["id"] for rec in studies_.values() for kept in rec["records"]
-                   if (kept["submission_id"], kept["edition"]) == (run, number)}
-        candidates = {c["id"]: c for c in sent[number].get("claims", [])}
-        bc = run.replace("RUN-", "BC-")
-        owned = {d["claim_id"] for n in range(1, number) for d in idx["edition_closure"][f"{bc}/{n}"]["claim_dispositions"]
-                 if d["disposition"] == "created"}
-
-        def envelope_sent(candidate: dict) -> dict:
-            provenance = candidate["envelope"].get("provenance") or {}
-            same = {v: v for name in ("evidence_ids", "source_ids") for v in provenance.get(name, [])}
-            return canonical_envelope(candidate["envelope"], mapping, same, same, candidate["id"])
-
-        def time_sent(candidate: dict) -> dict:
-            value = copy.deepcopy(candidate["valid_time"])
-            for interval in value["intervals"]:
-                interval["evidence_ids"] = [canonical_id(run, "evidence", e) for e in interval["evidence_ids"]]
-            return value
-
-        derived: dict[str, dict] = {}
-        for d in record["claim_dispositions"]:
-            cid, candidate = d["claim_id"], candidates[d["candidate_id"]]
-            if cid is None:
-                continue
-            if d["disposition"] == "created" or (d["disposition"] == "updated" and cid in owned):
-                derived[cid] = {k: v for k, v in (("envelope", envelope_sent(candidate) if "envelope" in candidate else None),
-                                                  ("valid_time", time_sent(candidate) if "valid_time" in candidate else None))
-                                if v is not None}
-            elif cid not in derived:
-                derived[cid] = {k: copy.deepcopy(before[cid][k]) for k in ("envelope", "valid_time") if k in before[cid]}
-        for d in record["claim_dispositions"]:
-            cid, candidate = d["claim_id"], candidates[d["candidate_id"]]
-            if cid is None:
-                continue
-            if "valid_time" in candidate:
-                derived[cid]["valid_time"] = merge_temporal(derived[cid].get("valid_time"), time_sent(candidate))
-            if "envelope" in candidate and "envelope" not in derived[cid]:
-                derived[cid]["envelope"] = envelope_sent(candidate)
-        for release in record.get("releases", []):
-            derived[release["claim_id"]] = {k: before[release["claim_id"]][k] for k in ("envelope", "valid_time")
-                                            if k in before[release["claim_id"]]}
-        for cid, fields in derived.items():
-            fail(comparable(claims[cid].get("envelope")) == comparable(fields.get("envelope")),
-                 f"{run}: edition {number} leaves {cid} with an envelope other than the one admission derives")
-            fail(claims[cid].get("valid_time") == fields.get("valid_time"),
-                 f"{run}: edition {number} leaves {cid} with a valid time other than the one admission derives")
+GIVEN_GAPS = "The follow-up gaps given with the admission decisions."
+ACTIONS = {"created": "accept", "updated": "accept", "merged": "merge", "rejected": "reject", "deferred": "defer"}
 
 
-def validate_delta(root: Path, base: Path, current: dict[str, dict]) -> None:
+def recorded_decisions(closure: dict, operations: list[dict] | None = None) -> dict:
+    """The admission decisions a closure records: each candidate's action and reason, a merge's target and each
+    connection assessment, with one stand-in follow-up gap for those it was given; with `operations`, the model
+    operations it was given, without what the writer adds to them, on the model it names."""
+    claims = {d["candidate_id"]: {"action": ACTIONS[d["disposition"]], "reason": d["reason"],
+                                  **({"target": d["claim_id"]} if d["disposition"] == "merged" else {})}
+              for d in closure["claim_dispositions"]}
+    review = {r["candidate_id"]: {k: v for k, v in r.items() if k != "candidate_id"} for r in closure["connection_review"]}
+    decisions = {"claims": claims, "connection_review": review, "follow_up_gaps": [GIVEN_GAPS]}
+    if operations is not None:
+        given = [{k: v for k, v in op.items() if k not in ("read_sha256", "previous_uncertainty")} for op in operations]
+        decisions.update(model_operations=given, expected_model_sha256=closure["model_base_sha256"])
+    return decisions
+
+
+def first_difference(made: Any, kept: Any, where: str = "") -> str:
+    """Where two records first differ, as a JSON pointer."""
+    if isinstance(made, dict) and isinstance(kept, dict):
+        for key in sorted(made.keys() | kept.keys()):
+            if made.get(key) != kept.get(key):
+                return first_difference(made.get(key), kept.get(key), f"{where}/{key}")
+    if isinstance(made, list) and isinstance(kept, list) and len(made) == len(kept):
+        for i, (x, y) in enumerate(zip(made, kept)):
+            if x != y:
+                return first_difference(x, y, f"{where}/{i}")
+    return where or "/"
+
+
+def check_admissions(old: dict[str, dict], current: dict[str, dict], data_changes: set[str],
+                     policy_root: Path | None) -> None:
+    """Each admission in the delta is what the writer makes of its closure's recorded decisions on the base, in the
+    order the admissions completed. The closure's own text stands as written: when it completed, and the decisions'
+    digest; the follow-up gaps admission adds close its list. Whether the states are valid is validate_state's to
+    say, so the writer does not check them here."""
+    from scripts.verified_admission import POLICY_ROOT
+    from scripts.world_control import plan_admission
+
+    policy_root = policy_root or POLICY_ROOT
+    closures = sorted((path for path in data_changes
+                       if path in current and family(path) == "closure" and old.get(path) != current[path]),
+                      key=lambda path: (str(current[path].get("completed_at")), path))
+    state = dict(old)
+    for kept_path in closures:
+        closure = current[kept_path]
+        run = "RUN-" + Path(kept_path).stem.removeprefix("BC-")
+        for path in data_changes:
+            if path in current and family(path) in ("submission", "edition") and current[path]["id"] == run:
+                state[path] = current[path]
+        try:
+            made = plan_admission(state, run, recorded_decisions(closure), policy_root, check_states=False)
+            generated = made[kept_path].get("model_operations", [])
+            supplied = closure.get("model_operations", [])[len(generated):]
+            if supplied or ("model_base_sha256" in closure and "model_base_sha256" not in made[kept_path]):
+                made = plan_admission(state, run, recorded_decisions(closure, supplied), policy_root,
+                                      check_states=False)
+        except (Invalid, KeyError, TypeError, AttributeError) as error:
+            raise Invalid(f"{run}: its closure's recorded decisions do not admit it on the base: {error!s}") from error
+        stored = closure["follow_up_gaps"]
+        added = made[kept_path]["follow_up_gaps"][1:]
+        fail(stored[len(stored) - len(added):] == added,
+             f"{run}: its closure's follow-up gaps leave out those admission adds: {added}")
+        for path in [kept_path, *(p for p in made if family(p) == "edition_closure")]:
+            made[path] = {**made[path], "completed_at": closure["completed_at"], "follow_up_gaps": stored,
+                          **({"model_decisions_sha256": closure.get("model_decisions_sha256")}
+                             if "model_decisions_sha256" in made[path] else {})}
+        for path, record in sorted(made.items()):
+            fail(current.get(path) == record,
+                 f"{run}: {path} differs at {first_difference(record, current.get(path))} from what admission makes "
+                 "of its closure's recorded decisions")
+        state.update(made)
+
+
+def validate_delta(root: Path, base: Path, current: dict[str, dict], policy_root: Path | None = None) -> None:
     """Check the change from the trusted `base` checkout to `root`, whose records `current` holds.
 
     `current` is `load_state(root)`. The base reuses records whose files, including all multipart
@@ -953,7 +942,6 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict]) -> None:
             fail(previous is None or previous['state'] != 'withdrawn', f"{record['id']}: a withdrawn claim does not change")
             fail(record['state'] != 'withdrawn' or record['id'] in withdrawn_here,
                  f"{record['id']}: only a later edition's closure withdraws a claim")
-    check_new_admission(old, current, data_changes)
     fail(actual == covered, f"Materialized delta and integration records differ. Unrecorded: {sorted(actual-covered)}; not changed: {sorted(covered-actual)}")
     for path in data_changes:
         if path in current and family(path) == 'claims' and path in old:
@@ -991,7 +979,8 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict]) -> None:
     from scripts.model_operations import check_merges
     check_merges(old, current)
     from scripts.verified_admission import validate_verified_delta
-    validate_verified_delta(base, old, current, data_changes, new_parts)
+    validate_verified_delta(base, old, current, data_changes, new_parts, policy_root)
+    check_admissions(old, current, data_changes, policy_root)
     from scripts.recent_recovery import verify_replay
     for path in sorted((data_changes & current.keys()) - old.keys()):
         if family(path) == 'maintenance' and 'resume_pending' in current[path]:

@@ -228,7 +228,7 @@ class LowUncertaintyTests(unittest.TestCase):
         delta(base, s)
         path = 'briefs/closed/BC-' + '2' * 32 + '.yaml'
         s[path]['worth_reassessments'][0]['worth']['decimal'] = '1.7'
-        with self.assertRaisesRegex(Invalid, 'its worth reassessment differs from the worth its study records give'):
+        with self.assertRaisesRegex(Invalid, 'BC-[0-9a-f]{32}.yaml differs at /worth_reassessments/0/worth'):
             delta(base, s)
 
     def test_a_closure_reassesses_a_claim_once(self):

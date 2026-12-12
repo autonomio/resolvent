@@ -14,7 +14,7 @@ import yaml
 
 from scripts.answers import admitted_set
 from scripts.information import (GROUPS, Commitment, History, Invalid, Measure, bits, commitment_delta, delta, ledger,
-                                 origin_key, period_end, poisson_quantile, wilson)
+                                 origin_key, period_end, poisson_quantile, wilson, working_tree)
 
 
 def source(sid: str, uri: str | None, *, kind='publication', title='T', **extra) -> dict:
@@ -510,6 +510,37 @@ class Hardening(unittest.TestCase):
             repo_git(root, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'symlink')
             with self.assertRaisesRegex(Invalid, 'regular files'):
                 History(root).records('HEAD')
+
+    def test_study_records_and_every_editions_closure_are_read(self):
+        compared = {'id': 'compare', 'kind': 'comparison', 'subject_ids': ['C-a', 'C-b'], 'outcome': 'overlap'}
+        graded = {'id': 'grade', 'kind': 'reassessment', 'subject_ids': ['C-c']}
+        bc = 'BC-' + 'a' * 32
+        first = {'id': bc, 'edition': 1, 'model_operations': [compared, graded]}
+        latest = {'id': bc, 'edition': 2, 'model_operations': []}
+        study = {'id': 'T-' + 'b' * 32, 'key': 'nct:NCT01234567', 'records': []}
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.repo(temporary)
+            for path, record in ((f'briefs/closed/{bc}.yaml', latest), (f'briefs/closed/editions/{bc}/1.yaml', first),
+                                 (f'briefs/closed/editions/{bc}/2.yaml', latest), (f"studies/{study['id']}.yaml", study)):
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_text(yaml.safe_dump(record), encoding='utf-8')
+            self.commit(root)
+            for found in (History(root).records('HEAD'), working_tree(root)):
+                self.assertEqual(found['operations'], {f'{bc}/1#compare': compared, f'{bc}/1#grade': graded})
+                self.assertEqual(found['reviews'], {f'{bc}/1': ['C-c']})
+                self.assertEqual(list(found['studies']), [study['id']])
+            for path, record in ((f'briefs/closed/editions/{bc}/3.yaml', latest),
+                                 (f'briefs/closed/editions/BC-{"c" * 32}/2.yaml', latest),
+                                 (f"studies/T-{'d' * 32}.yaml", study)):
+                with self.subTest(path=path):
+                    (root / path).parent.mkdir(parents=True, exist_ok=True)
+                    (root / path).write_text(yaml.safe_dump(record), encoding='utf-8')
+                    self.commit(root)
+                    for read in (lambda: History(root).records('HEAD'), lambda: working_tree(root)):
+                        with self.assertRaisesRegex(Invalid, 'does not match its file name'):
+                            read()
+                    (root / path).unlink()
+                    self.commit(root)
 
     def test_record_id_must_match_its_file_name_and_revisions_cannot_be_options(self):
         with tempfile.TemporaryDirectory() as temporary:

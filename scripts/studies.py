@@ -219,9 +219,10 @@ def check_envelopes(p: dict) -> None:
 
 def check_canonical(claims: dict[str, dict], studies: dict[str, dict], evidence: dict[str, dict],
                     sources: dict[str, dict], sent: Callable[[str, int], dict | None],
-                    admitted: Callable[[str], int]) -> None:
+                    admitted: Callable[[str], int], runs: list[str]) -> None:
     """Every identifier resolves to one study record; each record holds studies its runs' editions sent, each run's
-    from its latest admitted edition or withdrawn by the next edition and not sent since; each match names a study
+    from its latest admitted edition or withdrawn by the next edition and not sent since; every study a run's latest
+    admitted edition sent is held; each match names a study
     that edition sent, matched on that study's identifiers; and every canonical envelope's references resolve and its
     numbers hold."""
     owner: dict[str, str] = {}
@@ -266,6 +267,13 @@ def check_canonical(claims: dict[str, dict], studies: dict[str, dict], evidence:
         for key in [record['key'], *record['aliases']]:
             model.fail(key not in owner, f"{record['id']}: identifier {key} also resolves to {owner.get(key)}")
             owner[key] = record['id']
+    active = {(kept['submission_id'], kept['study']['id']) for record in studies.values() for kept in record['records']
+              if 'withdrawn_in' not in kept}
+    for run in sorted(runs):
+        latest = admitted(run)
+        for study in (sent(run, latest) or {}).get('studies', []) if latest else []:
+            model.fail((run, study['id']) in active,
+                       f"{run}: edition {latest} sends study {study['id']}, which no study record holds")
     held = [(claim['id'], claim, claim) for claim in claims.values()]
     held += [(f"{claim['id']} as of edition {entry['edition']} of {entry['submission_id']}", claim, entry)
              for claim in claims.values() for entry in claim.get('history', [])]
@@ -330,7 +338,8 @@ def planned_studies(existing: dict[str, dict], studies: list[dict], new_id: Any,
                     edition: int) -> tuple[dict[str, str], dict[str, dict]]:
     """Where each sent study goes: the canonical record it shares identifiers with, or a new one. A study sharing
     identifiers with more than one record, or two sent studies resolving to one record, are never matched
-    automatically. A record holding this run's study from an earlier edition that this edition no longer sends is
+    automatically. A new record whose ID an existing record already has takes an ID naming this edition. A record
+    holding this run's study from an earlier edition that this edition no longer sends is
     marked withdrawn in this edition."""
     resolved = owners(existing)
     mapping: dict[str, str] = {}
@@ -347,8 +356,11 @@ def planned_studies(existing: dict[str, dict], studies: list[dict], new_id: Any,
             written[found[0]] = joined_record(record, study, submission_id, edition)
             mapping[study['id']] = found[0]
         else:
-            mapping[study['id']] = new_id(study['id'])
-            written[mapping[study['id']]] = canonical_record(mapping[study['id']], study, submission_id, edition)
+            record_id = new_id(study['id'])
+            if record_id in existing or record_id in written:
+                record_id = new_id(f"{study['id']}@{edition}")
+            mapping[study['id']] = record_id
+            written[record_id] = canonical_record(record_id, study, submission_id, edition)
     for record_id, record in existing.items():
         if record_id in written:
             continue

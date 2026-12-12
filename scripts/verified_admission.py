@@ -105,7 +105,7 @@ def plan_verified(state: dict[str, dict], submission_id: str, policy_root: Path)
 
 
 def validate_verified_delta(base: Path, old: dict[str, dict], current: dict[str, dict],
-                            data_changes: set[str], multipart: dict[str, set[str]]) -> None:
+                            data_changes: set[str], multipart: dict[str, set[str]], policy_root: Path | None = None) -> None:
     """PR gate where the base opts in: a verified contribution's whole data delta is its mechanical admission."""
     new_multipart = multipart.keys() - old.keys()
     if not enabled(base):
@@ -123,7 +123,7 @@ def validate_verified_delta(base: Path, old: dict[str, dict], current: dict[str,
     proposed = dict(old)
     for sent in {path} | editions:
         proposed[sent] = current[sent]
-    expected = plan_verified(proposed, sid, POLICY_ROOT)
+    expected = plan_verified(proposed, sid, policy_root or POLICY_ROOT)
     for written in expected:
         if family(written) in ('closure', 'edition_closure'):
             expected[written] = {**expected[written], 'completed_at': closure['completed_at']}
