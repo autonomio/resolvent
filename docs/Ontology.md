@@ -470,14 +470,16 @@ admits or releases it. When the closure is admitted, each release names exactly
 the active claims that use the claim as a premise; a claim is withdrawn exactly
 when it had no other run's evidence, and then keeps the evidence and envelope it
 had; a claim released without being withdrawn holds none of the run's evidence;
-each admitted claim holds the envelope its candidates sent; a claim's history
+each claim the edition admits or releases holds the envelope and valid time
+admission derives from what the run sent and owns; a claim's history
 gains only the claim as it stood before; and each worth reassessment holds the
 worth the study records give.
 A later edition's record of a study replaces the run's earlier record
 in the canonical study record. When a later edition no longer sends a study, the
 run's earlier record stays, marked with that edition in `withdrawn_in`, and no
 longer counts toward worth; it stays withdrawn only while no later edition of the
-run sends the study again. A claim the run sends again after dropping or changing
+run sends the study again. A study every run has withdrawn counts for nothing: it
+adds no study to worth and is not listed in the worth report. A claim the run sends again after dropping or changing
 it gets a new ID, so a withdrawn claim never comes back.
 
 Candidates that join one claim in an admission, from the same edition or across
