@@ -1728,16 +1728,14 @@ class EditionDeltaTests(unittest.TestCase):
                     delta(base, returned)
                     self.assertEqual(returned[path]['state'], base[path]['state'])
 
-    def test_only_questions_retired_by_omission_reopen_on_return(self):
+    def test_a_returning_question_recovers_its_state_before_omission(self):
         p = first()
         p['questions'] = [dict(id='q1', question='Was a value reported?', claim_ids=['c1'])]
-        for reviewed in (False, True):
-            with self.subTest(reviewed=reviewed):
+        for status in ('open', 'resolved', 'retired'):
+            with self.subTest(status=status):
                 state = admit({}, p)
                 question, = records(state, 'questions')
-                question.update(space={'kind': 'categorical', 'values': ['yes', 'no']}, focus=True)
-                if reviewed:
-                    question['state'] = 'retired'
+                question.update(state=status, space={'kind': 'categorical', 'values': ['yes', 'no']}, focus=True)
                 omitted = following(p, lambda q: q['questions'].clear())
                 admit(state, omitted)
                 self.assertEqual(records(state, 'questions')[0]['state'], 'retired')

@@ -732,7 +732,7 @@ def check_edition_closure(record: dict, sent: dict, previous: tuple[dict, dict] 
         earlier = {d['candidate_id']: d['claim_id'] for d in previous[1]['claim_dispositions'] if d['claim_id']}
         sent_before = {c['id']: c for c in previous[0]['claims']}
     if 'retired_by_omission' in record:
-        omitted: set[str] = set()
+        omitted: dict[str, str] = {}
         for group, folder, _ in REVIEWED_RECORDS:
             earlier_ids = {c['id'] for c in previous[0][group]} if previous else set()
             missing = earlier_ids - {c['id'] for c in sent[group]}
@@ -740,10 +740,13 @@ def check_edition_closure(record: dict, sent: dict, previous: tuple[dict, dict] 
             for local in missing:
                 rid = canonical_id(run, folder, local)
                 if f'{folder}/{rid}.yaml' in updated:
-                    omitted.add(rid)
-        omitted -= linkage_ids(record['model_operations'])
-        for rid in record['retired_by_omission']:
+                    omitted[rid] = folder
+        for rid in linkage_ids(record['model_operations']):
+            omitted.pop(rid, None)
+        for rid, saved in record['retired_by_omission'].items():
             fail(rid in omitted, f'{run}: {rid} was not retired by omission in edition {number}')
+            allowed = ('active',) if omitted[rid] == 'graph' else ('open', 'resolved')
+            fail(saved['state'] in allowed, f'{run}: {rid} has an invalid state before omission')
     now = {c['id']: c for c in sent['claims']}
     for d in record['claim_dispositions']:
         if d['disposition'] == 'created':

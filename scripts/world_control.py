@@ -65,19 +65,20 @@ def _review_counts(idx: dict) -> Counter[str]:
     return reviews
 
 
-def _retired_by_omission(idx: dict, sent: dict, group: str, local: str, path: str, reviews: Counter[str]) -> bool:
-    """Check whether an earlier omission retired it."""
+def _state_before_omission(idx: dict, sent: dict, group: str, local: str, path: str, reviews: Counter[str]) -> str | None:
+    """Restore the last state only when no review superseded the omission."""
     run = sent['id']
     closure = run.replace('RUN-', 'BC-')
     for number in range(edition_number(sent) - 1, 0, -1):
         previous = idx['edition'][f'{run}/{number}']
         if any(item['id'] == local for item in previous[group]):
-            return False
+            return None
         receipt = idx['edition_closure'][f'{closure}/{number}']
         if path in receipt['updated'][path.split('/')[0]]:
             rid = Path(path).stem
-            return receipt.get('retired_by_omission', {}).get(rid) == reviews[rid]
-    return False
+            saved = receipt.get('retired_by_omission', {}).get(rid)
+            return saved['state'] if saved and saved['reviews'] == reviews[rid] else None
+    return None
 
 
 def _claim_ids(values: list[str], claim_ref: Callable[[str], str]) -> list[str]:
@@ -95,7 +96,7 @@ def _reviewed_records(state, idx, p, previous, maps, claim_ref, omitted):
             path = f"{folder}/{canonical_id(p['id'], folder, local)}.yaml"
             if state[path]['state'] != 'retired':
                 rid = state[path]['id']
-                omitted[rid] = reviews[rid]
+                omitted[rid] = {'state': state[path]['state'], 'reviews': reviews[rid]}
             yield path, dict(state[path], state='retired')
         for item in p[group]:
             local = item['id']
@@ -103,7 +104,7 @@ def _reviewed_records(state, idx, p, previous, maps, claim_ref, omitted):
             path = f'{folder}/{rid}.yaml'
             prior = state.get(path)
             retired = prior and prior['state'] == 'retired'
-            reopen = retired and _retired_by_omission(idx, p, group, local, path, reviews)
+            restore = _state_before_omission(idx, p, group, local, path, reviews) if retired else None
             rec = dict(item, id=rid, state=initial)
             if folder == 'questions':
                 rec['claim_ids'] = _claim_ids(item['claim_ids'], claim_ref)
@@ -113,10 +114,10 @@ def _reviewed_records(state, idx, p, previous, maps, claim_ref, omitted):
                 rec['from'], rec['to'] = claim_ref(item['from']), claim_ref(item['to'])
                 rec['evidence_ids'] = [maps['evidence'][v] for v in item['evidence_ids']]
                 fail(rec['from'] != rec['to'], 'Duplicate resolution collapses a connector onto itself; revise the handoff')
-                if prior and (rid in reviews or (retired and not reopen)):
+                if prior and (rid in reviews or (retired and not restore)):
                     rec = dict(prior)
-            if reopen:
-                rec['state'] = initial
+            if restore:
+                rec['state'] = restore
             yield path, rec
 
 
@@ -196,7 +197,7 @@ def admission_changes(state: dict[str, dict], submission_id: str, decisions: dic
     for eid, linked in backlinks.items():
         path = f'evidence/{eid}.yaml'
         set_record(path, {**after[path], 'claim_ids': sorted(linked)})
-    omitted: dict[str, int] = {}
+    omitted: dict[str, dict] = {}
     for path, record in _reviewed_records(state, idx, p, previous[0] if previous else {}, maps, claim_ref, omitted):
         set_record(path, record)
     if p['input_method'] == 'research':

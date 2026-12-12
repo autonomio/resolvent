@@ -433,11 +433,19 @@
       "minimum": 1
     },
     "retired_by_omission": {
-      "description": "Questions and relationships retired only because they were omitted, with the number of reviews already recorded for each.",
+      "description": "Questions and relationships retired only because they were omitted, with their previous state and review count.",
       "type": "object",
       "minProperties": 1,
       "propertyNames": {"pattern": "^[QR]-[0-9a-f]{32}$"},
-      "additionalProperties": {"type": "integer", "minimum": 0}
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "state": {"enum": ["open", "resolved", "active"]},
+          "reviews": {"type": "integer", "minimum": 0}
+        },
+        "required": ["state", "reviews"],
+        "additionalProperties": false
+      }
     },
     "answer_rechecks": {
       "description": "Claims with answers that lost cited evidence in this edition.",

@@ -509,13 +509,14 @@ lists the claim in `answer_rechecks` so maintenance can review the answer.
 A question ID keeps its wording across editions, even when an edition omits it.
 Give a reworded question a new ID so earlier answers retain their meaning.
 Resending the same question preserves its reviewed answer space, focus and
-status. Omitting the question retires it. Sending it again reopens it only
-if the omission caused its retirement. The same rule applies to a relationship.
-If a reviewer has changed or retired it, resending the connector preserves that
-decision until a new review changes it. The closure lists questions and relationships
-retired solely by omission in `retired_by_omission`. Each entry records how
-many reviews of that record were already complete. A later review takes
-precedence when the record returns.
+status. Omitting a question or relationship retires it. If the omission alone
+caused its retirement, sending it again restores its previous state. A resolved
+question stays resolved. A later review takes precedence, including an explicit
+decision to retire the record.
+
+The closure lists records retired solely by omission in `retired_by_omission`.
+Each entry keeps the previous state and the number of completed reviews so
+admission can tell whether anyone reviewed the record while it was absent.
 
 Each edition's closure keeps the original decisions in `admission_decisions`.
 Their digest covers the decisions as submitted, before admission resolves local
