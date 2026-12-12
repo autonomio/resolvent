@@ -483,6 +483,11 @@ that use it as an evidence premise. A released claim that stays active has lost
 evidence, and its worth may have changed, so maintenance reassesses its grade;
 maintenance also rechecks each of those dependents. Both stay in the maintenance
 workset until a completed maintenance pass created after the edition reviews them.
+The pass records the claims it reviewed in `reviewed_claim_ids` and the editions
+that prompted the work in `reviewed_editions` (for example, `BC-…/2`). Only
+editions already admitted on the base qualify. This also applies to changes in
+worth. An earlier review of the same claim cannot clear a later edition's work
+by date alone.
 
 Each edition's closure keeps the original decisions in `admission_decisions`.
 Their digest covers the decisions as submitted, before admission resolves local

@@ -15,7 +15,8 @@ from test_temporal import valid
 from scripts.gap_finder import awaiting_recheck
 from scripts.studies import canonical_worth
 from scripts.model import Invalid, digest, edition_number, edition_path, validate_delta, validate_state
-from scripts.world_control import canonical_id, plan_admission
+from scripts.model_operations import model_digest
+from scripts.world_control import canonical_id, plan_admission, plan_maintenance
 
 RUN = 'RUN-' + '1' * 32
 CLOSURE = 'briefs/closed/BC-' + '1' * 32 + '.yaml'
@@ -268,6 +269,7 @@ class EditionAdmissionTests(unittest.TestCase):
         self.assertIn('uses as a premise', waiting[dependent])
         later = '2999-01-01T00:00:00Z'
         s['maintenance/M-' + 'a' * 32 + '.yaml'] = {'id': 'M-' + 'a' * 32, 'status': 'completed', 'created_at': later,
+                                                   'reviewed_editions': [s[CLOSURE]['id'] + '/2'],
                                                    'claim_ids': [kept], 'reviewed_claim_ids': [kept]}
         self.assertEqual(set(awaiting_recheck(s)), {dependent})
 
@@ -788,6 +790,40 @@ class EditionAdmissionTests(unittest.TestCase):
         validate_state(s, ROOT, True)
         self.assertEqual(claim(s, 'RUN-' + '6' * 32, 'c1')['uncertainty'], 'low')
 
+    def test_backdating_an_edition_cannot_turn_an_earlier_review_into_a_recheck(self):
+        def review(base, token, created):
+            mid = 'M-' + token * 32
+            path = f'maintenance/{mid}.yaml'
+            state = dict(base)
+            state[path] = dict(id=mid, schema_version='1.2', status='pending', created_at=created,
+                               base_commit='a' * 40, claim_ids=[cid], reviewed_claim_ids=[], touched_files=[],
+                               findings=[], deferred=[], no_change_reason=None)
+            decision = dict(expected_model_sha256=model_digest(state), model_operations=[],
+                            reviewed_claim_ids=[cid], no_change_reason='No change to the grade.')
+            state.update(plan_maintenance(state, mid, decision, ROOT))
+            return state
+
+        p = enveloped()
+        base = admit(admit({}, p), enveloped('2' * 32))
+        cid = claim(base, RUN, 'c1')['id']
+        base = review(base, 'a', '2020-06-01T00:00:00Z')
+        changed = following(p, lambda q: q['claims'][0]['envelope']['outcome'].update(metric='mean'))
+        after = admit(copy.deepcopy(base), changed)
+        self.assertIn(cid, awaiting_recheck(after))
+        archive = edition_path('edition_closure', after[CLOSURE]['id'], 2)
+        for path in (CLOSURE, archive):
+            after[path]['completed_at'] = '2019-01-01T00:00:00Z'
+        validate_state(after, ROOT, True)
+        delta(base, after)
+        self.assertIn(cid, awaiting_recheck(after))
+        checked = review(after, 'b', '2021-06-01T00:00:00Z')
+        record = checked['maintenance/M-' + 'b' * 32 + '.yaml']
+        self.assertEqual(record['reviewed_editions'], [after[CLOSURE]['id'] + '/2'])
+        delta(after, checked)
+        self.assertNotIn(cid, awaiting_recheck(checked))
+        with self.assertRaisesRegex(Invalid, 'before maintenance'):
+            delta(base, checked)
+
     def test_a_recheck_clears_only_for_a_pass_created_after_the_edition_as_an_instant(self):
         s = admit({}, first())
         other = contribution(token='3' * 32)
@@ -807,6 +843,7 @@ class EditionAdmissionTests(unittest.TestCase):
                 state = dict(s)
                 state['maintenance/M-' + 'a' * 32 + '.yaml'] = {'id': 'M-' + 'a' * 32, 'status': 'completed',
                                                                'created_at': created, 'claim_ids': [kept],
+                                                               'reviewed_editions': [s[CLOSURE]['id'] + '/2'],
                                                                'reviewed_claim_ids': [kept]}
                 self.assertEqual(kept not in awaiting_recheck(state), cleared)
 

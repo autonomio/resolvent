@@ -303,6 +303,20 @@ class LowUncertaintyTests(unittest.TestCase):
         with self.assertRaisesRegex(Invalid, 'initial uncertainty differs'):
             validate_state(state, ROOT, True)
 
+    def test_a_review_must_cover_the_edition_that_lowered_worth(self):
+        from scripts.gap_finder import reviewed_editions
+        from scripts.model import indexes
+
+        _, later, _, state = combined_records()
+        cid, = awaiting_reassessment(state)
+        review = dict(id='M-' + '3' * 32, status='completed', created_at='2999-01-01T00:00:00Z',
+                      reviewed_claim_ids=[cid])
+        state[f"maintenance/{review['id']}.yaml"] = review
+        self.assertIn(cid, awaiting_reassessment(state))
+        review['reviewed_editions'] = reviewed_editions(indexes(state), review)
+        self.assertEqual(review['reviewed_editions'], [later['id'].replace('RUN-', 'BC-') + '/1'])
+        self.assertNotIn(cid, awaiting_reassessment(state))
+
     def test_a_later_run_revealing_sharing_holds_the_claim_at_medium_for_maintenance(self):
         s = admitted(two_studies(10))
         [claim] = records(s, 'claims')

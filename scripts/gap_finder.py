@@ -58,10 +58,15 @@ def awaiting_reassessment(state: dict) -> dict[str, str]:
 
 
 def reviewed_after(maintenance: list[dict], claim_id: str, closure: dict) -> bool:
-    """Whether a completed maintenance pass created after the closure, compared as instants, reviewed the claim."""
+    """A pass can clear work only for an edition it saw and a claim it reviewed."""
+    ref = receipt_ref(closure)
+    return any(ref in m.get('reviewed_editions', ()) and claim_id in m['reviewed_claim_ids']
+               and created_after(m, closure) for m in maintenance)
+
+
+def created_after(record: dict, closure: dict) -> bool:
     closed = instant(closure['completed_at'])
-    return closed is not None and any(claim_id in m['reviewed_claim_ids'] and (instant(m['created_at']) or closed) > closed
-                                      for m in maintenance)
+    return closed is not None and (instant(record['created_at']) or closed) > closed
 
 
 def instant(value: str) -> datetime | None:
@@ -81,6 +86,23 @@ def awaiting_recheck(state: dict) -> dict[str, str]:
     idx = indexes(state)
     maintenance = [m for m in idx.get('maintenance', {}).values() if m['status'] == 'completed']
     waiting = {}
+    for closure, cid, why in rechecks(idx):
+        if not reviewed_after(maintenance, cid, closure):
+            waiting.setdefault(cid, why)
+    return waiting
+
+
+def reviewed_editions(idx: dict, record: dict) -> list[str]:
+    """Identify the editions whose follow-up work this pass reviews."""
+    reviewed = set(record['reviewed_claim_ids'])
+    refs = {receipt_ref(c) for c, cid, _ in rechecks(idx) if cid in reviewed and created_after(record, c)}
+    for ref, closure in idx.get('edition_closure', {}).items():
+        if any(item['claim_id'] in reviewed for item in closure.get('worth_reassessments', [])) and created_after(record, closure):
+            refs.add(ref)
+    return sorted(refs)
+
+
+def rechecks(idx: dict):
     for closure in idx.get('edition_closure', {}).values():
         previous = idx['edition_closure'].get(f"{closure['id']}/{closure['edition'] - 1}", {})
         moved = transfers(previous, closure['claim_dispositions'])
@@ -93,9 +115,7 @@ def awaiting_recheck(state: dict) -> dict[str, str]:
                               "evidence; reassess its grade"))
             found += [(cid, f'{cid}: {what}, which it uses as a premise; recheck it') for cid in release['dependents']]
             for cid, why in found:
-                if not reviewed_after(maintenance, cid, closure):
-                    waiting.setdefault(cid, why)
-    return waiting
+                yield closure, cid, why
 
 
 def workset(root: Path, limit: int = 40) -> dict | None:

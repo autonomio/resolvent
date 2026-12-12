@@ -599,6 +599,9 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
         fail(set(m["claim_ids"]) <= set(claims), f"{m['id']}: unresolved maintenance claim")
         fail(set(m.get('subject_ids',[])) <= set().union(*(set(idx.get(k,{})) for k in CANONICAL_ROOTS)),
              'Unknown maintenance subject')
+        if "reviewed_editions" in m:
+            fail(m["status"] == "completed" and set(m["reviewed_editions"]) <= receipts.keys(),
+                 f"{m['id']}: only completed maintenance can review admitted editions")
         fail(set(m["reviewed_claim_ids"]) <= set(m["claim_ids"]), f"{m['id']}: reviewed claims outside workset")
         fail(all(safe_relative(p) and p in state and p.split('/')[0] in CANONICAL_ROOTS for p in m["touched_files"]), "Invalid maintenance touched file")
         if m["status"] == "completed":
@@ -952,7 +955,13 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict], policy_root
     old_ops, proposed_ops = operation_records(old), operation_records(current)
     old_current = current_assessments(old_ops)
     new_refs = set(proposed_ops) - set(old_ops)
-    old_claims = indexes(old).get('claims', {})
+    base_index = indexes(old)
+    for path in data_changes:
+        if family(path) == 'maintenance' and path in current and current[path]['status'] == 'completed':
+            from scripts.gap_finder import reviewed_editions
+            fail(current[path].get('reviewed_editions', []) == reviewed_editions(base_index, current[path]),
+                 'The reviewed editions must match follow-up work admitted before maintenance')
+    old_claims = base_index.get('claims', {})
     old_records = by_id(old) | old_ops
     new_records = by_id(current) | proposed_ops
     assessed, linked = set(), set()

@@ -21,6 +21,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from scripts.model import (MAX_FILE_BYTES, Invalid, digest, edition_number, edition_path, fail, family, indexes, load_state,
                            read_data, validate_state)
+from scripts.gap_finder import reviewed_editions
 from scripts.multipart import part_path
 from scripts.editions import Admission, canonical_id, dependents, local_ids, study_plan, transfers
 from scripts.model_operations import (GroupedCycle, apply_operations, check_merges, current_assessments, equivalence_groups,
@@ -295,6 +296,8 @@ def plan_maintenance(state, maintenance_id, decisions, policy_root):
                       touched_files=sorted(changes),
                       findings=decisions.get('findings', list(dict.fromkeys(op['reason'] for op in operations))),
                       deferred=decisions.get('deferred', []), no_change_reason=decisions.get('no_change_reason'))
+        if editions := reviewed_editions(idx, result):
+            result['reviewed_editions'] = editions
         if pending:
             result['pending_operations'] = sorted(pending, key=lambda block: block['operations'][0]['id'])
         if 'resume_pending' in decisions:
