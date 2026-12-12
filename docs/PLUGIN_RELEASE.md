@@ -1,6 +1,6 @@
 # Resolvent plugin releases
 
-Resolvent 1.6.0 is the generic Autonomio plugin. The developer and website are
+Resolvent 1.7.0 is the generic Autonomio plugin. The developer and website are
 Autonomio and https://autonom.io. Its description identifies the supported task:
 update a Resolvent world model in a GitHub repository the user can access from
 the chat where the plugin is invoked.
@@ -51,7 +51,7 @@ repository operations remain in the invoking host or local session.
 - `.claude-plugin/marketplace.json`: local Claude catalog.
 - `assets/resolvent.svg` and `assets/resolvent.png`: original icon and directory PNG.
 - `docs/PLUGIN_README.md`: standalone README included in each plugin package.
-- `dist/chatgpt/resolvent-1.6.0.zip` and `dist/claude/resolvent-1.6.0.zip`: identical
+- `dist/chatgpt/resolvent-1.7.0.zip` and `dist/claude/resolvent-1.7.0.zip`: identical
   self-contained plugin distributions, with both host manifests.
 - `dist/plugin/resolvent/`: standalone local catalog source, generated from the same files.
 - `dist/resolvent.zip`: optional standalone Claude skill compatibility artifact.
@@ -476,3 +476,17 @@ world protocols and the admission writer are unchanged, so 1.0 through 1.3
 submissions validate exactly as before. Plugin 1.6.0 bundles the updated schema
 and the versioning rule in `SUBMISSION.md`, and rebuilds both host packages. The
 fixed client protocol and live workflow remain at 1.0 and 1.0.3.
+
+## Envelope admission and editions (core 1.17.0)
+
+Core 1.17.0 admits what core 1.16.0 defined. Admission carries claim envelopes into
+canonical claims, stores each study once as a study record, and computes worth
+across runs; a low-uncertainty claim whose envelope names its studies needs a worth
+of at least 1.8. A contribution's later editions are admitted: every edition and
+its closure are kept, claims a later edition drops or changes are withdrawn or
+replaced, and maintenance reassesses what they leave behind. Version 1.4 is still
+not accepted: the contract registry's submission protocol versions, the ingestion
+contract and the public workflow MCP's world protocols list 1.0 through 1.3, and
+the submission schema accepts only those versions. Plugin 1.7.0 bundles the
+updated submission schema and rebuilds both host packages. The fixed client
+protocol and live workflow remain at 1.0 and 1.0.3.

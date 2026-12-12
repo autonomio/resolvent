@@ -17,12 +17,13 @@ from scripts.model import MAX_FILE_BYTES, Invalid
 from scripts.query_knowledge import Knowledge
 from scripts.research_index import ARTIFACT, HEADER, ResearchReader, ScopedResearch
 from test_knowledge import linked_state
-from test_model import ROOT, admitted, decisions, state_for, write_state
+from test_model import PROTOCOL_1_4, ROOT, admitted, decisions, state_for, write_state
 from test_model_operations import comparison, fixture, ids, maintain
 from test_research_state import proposal, research
 from test_multipart_admission import invoke, json_payload, write_multipart
 from test_uncertainty_review import handoff
 from test_verified_admission import bundle
+from test_editions import RUN, admit as admit_edition, first, following, second
 
 POINTER = '/method_metadata/external/question'
 
@@ -352,6 +353,20 @@ class PinnedPackageTests(unittest.TestCase):
         packages = self.packages(None, world=world)
         self.assertIn(relative, packages.pinned.input_hashes)
         self.assertEqual(packages.pinned.provenance_record(relative), packages.inline.knowledge['provenance'][relative])
+        self.assert_same_reads(packages)
+
+    @mock.patch.object(build_knowledge, 'ROOT', PROTOCOL_1_4)
+    @mock.patch('scripts.query_knowledge.ROOT', PROTOCOL_1_4)
+    def test_every_edition_of_a_run_is_pinned_by_its_input_hash(self):
+        state = admit_edition({}, first())
+        admit_edition(state, following(state[f'input-artefacts/{RUN}.json'], second))
+        packages = self.packages(state)
+        knowledge = json.loads((packages.pinned_dir / 'knowledge.json').read_bytes())
+        manifest = json.loads((packages.pinned_dir / 'manifest.json').read_bytes())
+        for number in (1, 2):
+            path = f'input-artefacts/editions/{RUN}/{number}.json'
+            self.assertEqual(knowledge['provenance'][path][PINNED]['sha256'], manifest['input_files'][path])
+            self.assertEqual(packages.pinned.provenance_record(path), packages.inline.knowledge['provenance'][path])
         self.assert_same_reads(packages)
 
     def test_changes_compare_pinned_packages_by_their_pins(self):
