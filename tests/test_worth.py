@@ -180,6 +180,19 @@ class LowUncertaintyTests(unittest.TestCase):
         p['claims'][0]['envelope'].pop('design')
         validate_state(state_for(p), ROOT)
 
+    def test_an_admitted_worth_reassessment_holds_the_worth_its_study_records_give(self):
+        from test_editions import delta
+        base = admitted(two_studies(10))
+        s = copy.deepcopy(base)
+        later = two_studies(30, '2' * 32)
+        later['claims'][0]['uncertainty'] = 'high'
+        admit(s, later)
+        delta(base, s)
+        path = 'briefs/closed/BC-' + '2' * 32 + '.yaml'
+        s[path]['worth_reassessments'][0]['worth']['decimal'] = '1.7'
+        with self.assertRaisesRegex(Invalid, 'its worth reassessment differs from the worth its study records give'):
+            delta(base, s)
+
     def test_a_closure_reassesses_a_claim_once(self):
         s = admitted(two_studies(10))
         later = two_studies(30, '2' * 32)

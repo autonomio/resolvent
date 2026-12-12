@@ -452,6 +452,43 @@ class EditionAdmissionTests(unittest.TestCase):
             with self.subTest(message), self.assertRaisesRegex(Invalid, message):
                 validate_state(closures(change), ROOT, True)
 
+    def test_an_editions_closure_creates_under_run_ids_and_releases_for_the_reason_and_replacement_its_candidates_give(self):
+        s = admit({}, first())
+        admit(s, following(s[f'input-artefacts/{RUN}.json'], second))
+        validate_state(s, ROOT, True)
+        old, kept = claim(s, RUN, 'c2'), claim(s, RUN, 'c1')
+        new = old['replaced_by']
+
+        def relabelled(t):
+            t[CLOSURE] = copy.deepcopy(t[CLOSURE])
+            t[edition_path('edition_closure', t[CLOSURE]['id'], 2)] = t[CLOSURE]
+            return t[CLOSURE]
+
+        def other_id(t):
+            next(d for d in relabelled(t)['claim_dispositions'] if d['disposition'] == 'created')['claim_id'] = kept['id']
+
+        def other_reason(t):
+            next(r for r in relabelled(t)['releases'] if r['claim_id'] == old['id'])['reason'] = 'class_changed'
+
+        def other_replacement(t):
+            next(r for r in relabelled(t)['releases'] if r['claim_id'] == old['id'])['replaced_by'] = kept['id']
+            t[f"claims/{old['id']}.yaml"]['replaced_by'] = kept['id']
+            t[f"claims/{kept['id']}.yaml"]['replaces'] = [old['id']]
+            t[f'claims/{new}.yaml'].pop('replaces')
+
+        def other_stamp(t):
+            t[f'claims/{new}.yaml']['edition']['number'] = 1
+
+        for change, message in ((other_id, "creates .* for candidate c2, which is not the run's ID for it"),
+                                (other_reason, 'releases C-[0-9a-f]{32} as class changed; candidate c2 gives statement changed'),
+                                (other_replacement, 'naming C-[0-9a-f]{32} as its replacement'),
+                                (other_stamp, 'names edition 1 of RUN-[0-9a-f]{32}, whose closure neither admits nor releases it')):
+            with self.subTest(message):
+                changed = copy.deepcopy(s)
+                change(changed)
+                with self.assertRaisesRegex(Invalid, message):
+                    validate_state(changed, ROOT, True)
+
     def test_a_correction_to_an_earlier_edition_survives_later_editions(self):
         s = admit({}, first())
         parent = s[f'input-artefacts/{RUN}.json']
@@ -696,6 +733,60 @@ class EditionDeltaTests(unittest.TestCase):
                 change(changed)
                 with self.assertRaisesRegex(Invalid, message):
                     delta(base, changed)
+
+    def test_an_admission_keeps_history_withdrawals_and_envelopes_as_derived(self):
+        base = copy.deepcopy(self.base)
+        s = admit(copy.deepcopy(base), self.ed2)
+        delta(base, s)
+        updated, gone = claim(s, RUN, 'c1')['id'], claim(s, RUN, 'c3')['id']
+        other = claim(s, RUN, 'c2')['id']
+
+        def closure(t):
+            t[CLOSURE] = copy.deepcopy(t[CLOSURE])
+            t[edition_path('edition_closure', t[CLOSURE]['id'], 2)] = t[CLOSURE]
+            return t[CLOSURE]
+
+        def active(t):
+            c = closure(t)
+            next(r for r in c['releases'] if r['claim_id'] == gone)['withdrawn'] = False
+            c['counts']['withdrawn_claims'] -= 1
+            c['counts']['released_claims'] += 1
+            t[f'claims/{gone}.yaml']['state'] = 'active'
+
+        for change, message in (
+                (lambda t: t[f'claims/{updated}.yaml']['history'][-1].update(evidence_ids=[canonical_id(RUN, 'evidence', 'e4')]),
+                 'its new history entry is not the claim as it stood before this change'),
+                (lambda t: t[f'claims/{updated}.yaml'].update(history=t[f'claims/{updated}.yaml']['history'] * 2),
+                 'its history changes other than by one new entry'),
+                (active, 'releases C-[0-9a-f]{32} as active, but it has no other runs'),
+                (lambda t: t[f'claims/{gone}.yaml'].update(evidence_ids=list(t[f'claims/{other}.yaml']['evidence_ids'])),
+                 'withdraws C-[0-9a-f]{32} but changes its evidence or envelope')):
+            with self.subTest(message):
+                changed = copy.deepcopy(s)
+                change(changed)
+                with self.assertRaisesRegex(Invalid, message):
+                    delta(base, changed)
+
+    def test_an_admitted_claim_holds_the_envelope_its_candidates_sent(self):
+        p = enveloped()
+        base = admit({}, p)
+        s = admit(copy.deepcopy(base), following(p, lambda q: None))
+        delta(base, s)
+        [found] = records(s, 'claims')
+        for change, message in (
+                (lambda t, c: c['envelope']['outcome'].update(metric='mean change'), 'whose envelope differs from the one it sent'),):
+            with self.subTest(message):
+                changed = copy.deepcopy(s)
+                change(changed, changed[f"claims/{found['id']}.yaml"])
+                with self.assertRaisesRegex(Invalid, message):
+                    delta(base, changed)
+        plain = admit({}, first())
+        withdrawn = copy.deepcopy(plain)
+        t = admit(withdrawn, following(plain[f'input-artefacts/{RUN}.json'], second))
+        created = claim(t, RUN, 'c2')['replaced_by']
+        t[f'claims/{created}.yaml']['envelope'] = copy.deepcopy(found['envelope'])
+        with self.assertRaisesRegex(Invalid, 'creates C-[0-9a-f]{32} with an envelope none of its candidates sent'):
+            delta(plain, t)
 
     def test_earlier_editions_and_their_closures_never_change(self):
         admitted = admit(sent(copy.deepcopy(self.base), self.ed2), self.ed2)
