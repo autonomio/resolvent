@@ -239,6 +239,12 @@ class ModelTests(unittest.TestCase):
    s[path]['uncertainty']='medium';write_state(root,{path:s[path]})
    with self.assertRaisesRegex(Invalid,'Unrecorded'):validate_delta(root,base,s)
  def test_a_delta_holds_digests_and_parses_only_the_base_files_it_changes(self):
+  self.check_delta_memory(ROOT)
+
+ def test_edition_replay_hashes_the_model_without_holding_its_serialization(self):
+  self.check_delta_memory(PROTOCOL_1_4)
+
+ def check_delta_memory(self, policy):
   # 24 admitted runs with 128 KiB excerpts. The delta admits a run restating the first claim, so it adds files
   # and updates that one base claim.
   base={}
@@ -246,7 +252,10 @@ class ModelTests(unittest.TestCase):
    p=contribution(token=f'{i:032x}');p['claims'][0]['statement']=f'The synthetic fixture value {i} is 7.'
    p['sources'][0]['excerpt']='Synthetic excerpt text.'+' Synthetic excerpt text.'*5500;base.update(admitted(p))
   p=contribution(token='f'*32);p['claims'][0]['statement']='The synthetic fixture value 0 is 7.'
-  head=copy.deepcopy(base);head.update(state_for(p));head.update(plan_admission(head,p['id'],decisions(p),ROOT))
+  if policy==PROTOCOL_1_4:
+   p['schema_version']='1.4'
+   self.assertEqual(model.digest(base,stream=True),model.digest(base))
+  head=copy.deepcopy(base);head.update(state_for(p));head.update(plan_admission(head,p['id'],decisions(p),policy))
   claim='claims/'+canonical_id('RUN-'+'0'*32,'claims','c1')+'.yaml'
   self.assertNotEqual(base[claim],head[claim])
   with tempfile.TemporaryDirectory() as a,tempfile.TemporaryDirectory() as b:

@@ -120,9 +120,13 @@ def parse_data(raw: str, path: Path) -> dict:
     return value
 
 
-def digest(value: Any) -> str:
-    raw = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
-    return hashlib.sha256(raw.encode()).hexdigest()
+def digest(value: Any, *, stream: bool = False) -> str:
+    encoder = json.JSONEncoder(sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    parts = encoder.iterencode(value) if stream else (encoder.encode(value),)
+    result = hashlib.sha256()
+    for part in parts:
+        result.update(part.encode())
+    return result.hexdigest()
 
 
 def safe_relative(path: str) -> bool:

@@ -806,10 +806,10 @@
       "sha256": "63e2725bff137438a1c14b64937a55caa30e562504700274e0a5022f3602a281"
     },
     "scripts/model.py": {
-      "bytes": 55866,
-      "git_blob": "8d9f4f9d4f5d1d676c6a3541f30b06417c2bba8d",
+      "bytes": 56040,
+      "git_blob": "f9082a66fe6c9ba5f06d917f0092b4291e675667",
       "mode": "100644",
-      "sha256": "fdeebdbee5afca865955ccd06ab1f4f0f1361885ef39daffa238b011e26e532b"
+      "sha256": "0ddf9fab0eccb79a2e56c63f8466d8fb492e17fd78aae76d8ebefd393e3611e3"
     },
     "scripts/model_context.py": {
       "bytes": 10737,
@@ -818,10 +818,10 @@
       "sha256": "1e20f645a3d3e22a395e3dd8d6ea669d772819a93d735c7e7ecf1043a6f8e7aa"
     },
     "scripts/model_operations.py": {
-      "bytes": 19890,
-      "git_blob": "7d1a7cab8ee81cf09f4163eda7119f0327f36fd6",
+      "bytes": 19903,
+      "git_blob": "d2c53a867ba8f369da36a78c29350640632b7085",
       "mode": "100644",
-      "sha256": "ee8d5ef609ff41d3fae44ec533583add455e93aab5bb795ad86c848de085a146"
+      "sha256": "99874c7e5e8f2ecd52161554c8dbc5c08640aaf119f38c865754258cab5ea076"
     },
     "scripts/multipart.py": {
       "bytes": 3468,
@@ -1040,10 +1040,10 @@
       "sha256": "ef340c8aa91ce285966f59115578704d4d9c69227f4c4e4e8c5a0f2384bbb116"
     },
     "scripts/world_control.py": {
-      "bytes": 24544,
-      "git_blob": "89e236015aa23fd68903632410c7d6e1012935eb",
+      "bytes": 24549,
+      "git_blob": "4b013a09f965cbf9927c2407a8330acf5a7d9997",
       "mode": "100644",
-      "sha256": "3114a89e8fedfab0787cf6647e1112ac3bf6d1b3ed0b8e07f36eaab972df214c"
+      "sha256": "19abb2ef572ae2e3c8900e471acce5e37711ec9da0cc307703aaaf84c4eec148"
     },
     "scripts/worth.py": {
       "bytes": 8802,
@@ -1292,10 +1292,10 @@
       "sha256": "91a14f4c6db410ce828f69bfcb39d8a78b8e0f286046e40e6bad7a90c8223a14"
     },
     "tests/test_model.py": {
-      "bytes": 21781,
-      "git_blob": "68e3c5b5b6f1a5029a77fccc6bb3f6dcdfe3c925",
+      "bytes": 22106,
+      "git_blob": "5a0e73b9364267d85fa459635a6e16d8bc1bba47",
       "mode": "100644",
-      "sha256": "13d81f140ad7c2d98bf384075d559f0db410910091d7d3a13d1eb4f4fde6ce39"
+      "sha256": "e62d01cdaaea62fe95727e611c653f563a9bac50a0917778d48f280d05258f6f"
     },
     "tests/test_model_operations.py": {
       "bytes": 27025,

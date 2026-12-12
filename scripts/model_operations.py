@@ -34,7 +34,7 @@ def evidence_premise_edges(evidence):
 
 def model_digest(state):
     return digest({'records': {p: r for p, r in state.items() if family(p) in CANONICAL_ROOTS},
-                   'operations': operation_records(state)})
+                   'operations': operation_records(state)}, stream=True)
 
 
 def operation_records(state):

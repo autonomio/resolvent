@@ -70,8 +70,9 @@ def admission_changes(state: dict[str, dict], submission_id: str, decisions: dic
     fail(required <= set(decisions) <= required | {'model_operations', 'expected_model_sha256'},
          'Decisions need claims, connection_review, follow_up_gaps and supported model operations only')
     extended = 'model_operations' in decisions
+    base_digest = decisions.get('expected_model_sha256')
     if extended or 'expected_model_sha256' in decisions:
-        fail(decisions.get('expected_model_sha256') == model_digest(state), 'Stale model snapshot')
+        fail(base_digest == model_digest(state), 'Stale model snapshot')
     expected = {c['id'] for c in p['claims']}
     fail(set(decisions['claims']) == expected, 'Decisions must cover every candidate exactly once')
     after = dict(state)
@@ -206,7 +207,7 @@ def admission_changes(state: dict[str, dict], submission_id: str, decisions: dic
     closure['counts']['created_connectors'] = len(categorized['created']['graph'])
     if extended or operations or is_1_4:
         closure.update(schema_version='1.1', model_operations=operations,
-                       model_base_sha256=decisions.get('expected_model_sha256', model_digest(state)),
+                       model_base_sha256=base_digest or model_digest(state),
                        model_decisions_sha256=digest(decisions), admission_decisions=copy.deepcopy(decisions))
     if reassessments:
         closure.update(schema_version='1.2', worth_reassessments=reassessments)
