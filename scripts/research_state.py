@@ -14,7 +14,7 @@ from pathlib import Path
 from scripts.build_knowledge import git, json_bytes, sha256
 from scripts.model import (CANONICAL_ROOTS, CLOSURES, MAX_FILE_BYTES, Invalid, admitted_input_path,
                            digest, family, parse_data, provenance_items, unique_pairs)
-from scripts.studies import claim_worth_report
+from scripts.studies import claim_worth_report, named_studies
 from scripts.model_context import context_record_ids, text_page
 from scripts.multipart import multipart_parts, read_multipart
 
@@ -314,9 +314,7 @@ def export_state(knowledge, reference, *, repository, reference_pointer=None, so
             linked.update(record['claim_ids'])
         elif kind == 'claims':
             linked.update(record['evidence_ids'])
-            design = record.get('envelope', {}).get('design')
-            if isinstance(design, dict) and 'study_ids' in design:
-                linked.update(design['study_ids'])
+            linked.update(named_studies(record) or ())
         elif kind == 'evidence':
             linked.update(record['premise_claim_ids'])
             linked.update(knowledge.source_ancestors(record['source_ids']))

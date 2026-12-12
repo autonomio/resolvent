@@ -21,7 +21,7 @@ from scripts.model import (
     safe_relative, unique_pairs, validate_state,
 )
 from scripts.model_operations import current_assessments, equivalence_groups, model_digest, operation_records
-from scripts.studies import claim_worth_report
+from scripts.studies import claim_worth_report, named_studies
 from scripts.multipart import multipart_parts, read_multipart
 from scripts.temporal import applicability, point
 from scripts.uncertainty_review import reviewed_claims, supplied_assessments
@@ -315,6 +315,7 @@ class Knowledge:
             ids['claims'].update(evidence['claim_ids'])
         ids['sources'] = self.source_ancestors(ids['sources'])
         for cid in ids['claims']:
+            ids['studies'].update(named_studies(self.records['claims'][cid]) or ())
             ids['questions'].update(self.knowledge['reverse_links']['claims'][cid]['question_ids'])
         return ids, self.provenance_for(ids)
 

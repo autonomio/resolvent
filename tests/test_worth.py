@@ -418,6 +418,7 @@ class WorthOutputTests(unittest.TestCase):
         [cid] = fixture.query.records['claims']
         state = fixture.query.research_state(qid, repository='example/world', complete=True)
         self.assertIn(cid, json.dumps(state))
+        self.assertEqual(fixture.query.lookup(cid, level=1)['related']['studies']['total'], 0)
 
     def test_two_sent_studies_resolving_to_one_record_are_refused(self):
         a = {'id': 'nct:NCT00000001', 'identifiers': {'registrations': ['nct:NCT00000001'], 'reports': []}}
@@ -438,6 +439,10 @@ class WorthOutputTests(unittest.TestCase):
         [claim_id] = query.records['claims']
         [question_id] = query.records['questions']
         studies = query.records['studies']
+        for level in (1, 2):
+            related = query.lookup(claim_id, level=level)['related']['studies']
+            self.assertEqual(related['total'], 2)
+            self.assertEqual({item['id'] for item in related['items']}, set(studies))
         report = query.view(claim_id, 0, 100, 0)['worth']
         self.assertEqual((report['exact'], report['decimal'], report['at_least_1_8']), ('9/5', '1.8000', True))
         self.assertEqual([s['key'] for s in report['studies']], ['euctr:2015-001234-56', 'nct:NCT07654321'])
