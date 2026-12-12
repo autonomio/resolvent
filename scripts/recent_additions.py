@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 
 from scripts.build_knowledge import git
-from scripts.model import CANONICAL_ROOTS, Invalid, digest, fail, family, indexes
+from scripts.model import CANONICAL_ROOTS, Invalid, admission_receipts, digest, fail, family, indexes, receipt_ref
 from scripts.model_operations import equivalence_groups
 from scripts.temporal import point, temporal_scope
 from scripts.uncertainty_review import reviewed_claims
@@ -247,13 +247,12 @@ def recent(knowledge, repo=Path('.'), *, hours=24, at=None, to=None, overlap_lim
                 by_claim.setdefault(subject, []).append(item)
     reviewed = knowledge.reviewed_claims()  # Each claim's reviewing runs, as check_merges reads them.
     admissions = {}
-    for path, item in sorted(provenance.items()):
-        if family(path) == 'closure':
-            for disposition in item['claim_dispositions']:
-                if disposition['claim_id'] is not None:
-                    admissions.setdefault(disposition['claim_id'], []).append({
-                        'closure_id': item['id'], 'submission_id': item['submission_id'],
-                        'candidate_id': disposition['candidate_id'], 'disposition': disposition['disposition']})
+    for path, item in sorted(admission_receipts(provenance).items()):
+        for disposition in item['claim_dispositions']:
+            if disposition['claim_id'] is not None:
+                admissions.setdefault(disposition['claim_id'], []).append({
+                    'closure_id': receipt_ref(item), 'submission_id': item['submission_id'],
+                    'candidate_id': disposition['candidate_id'], 'disposition': disposition['disposition']})
 
     def direct_sources(cid):
         return sorted({sid for eid in claims[cid]['evidence_ids'] for sid in evidence[eid]['source_ids']})

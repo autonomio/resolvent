@@ -320,12 +320,12 @@ class Knowledge:
         relevant_ids=set().union(*ids.values())
         for path, item in provenance.items():
             kind = family(path)
-            if ((kind == 'closure' and paths.intersection(item['touched_files'])) or
+            if ((kind in ('closure', 'edition_closure') and paths.intersection(item['touched_files'])) or
                     (kind == 'maintenance' and (paths.intersection(item['touched_files']) or
                                                ids['claims'].intersection(item['claim_ids']))) or
                     any(relevant_ids.intersection(op['subject_ids']) for op in item.get('model_operations',[]))):
                 selected[path] = item
-                if kind == 'closure':
+                if kind in ('closure', 'edition_closure'):
                     runs.add(item['submission_id'])
         submissions = {item['id']: item for path, item in provenance.items() if family(path) == 'submission'}
         pending = list(runs)

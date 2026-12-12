@@ -171,6 +171,48 @@ class EditionAdmissionTests(unittest.TestCase):
         [release] = s[CLOSURE]['releases']
         self.assertEqual((release['reason'], release['withdrawn'], release['replaced_by']), ('statement_changed', False, None))
 
+    def test_an_earlier_release_stays_valid_after_another_run_withdraws_and_replaces_the_claim(self):
+        s = admit({}, first())
+        other = first()
+        other['id'] = 'RUN-' + '3' * 32
+        other['claims'] = other['claims'][:1]
+        admit(s, other)
+        old = claim(s, RUN, 'c1')['id']
+        self.assertEqual([d['claim_id'] for d in s['briefs/closed/BC-' + '3' * 32 + '.yaml']['claim_dispositions']], [old])
+        admit(s, following(s[f'input-artefacts/{RUN}.json'], lambda q: q['claims'].pop(0)))
+        self.assertEqual([(r['claim_id'], r['withdrawn'], r['replaced_by']) for r in s[CLOSURE]['releases']],
+                         [(old, False, None)])
+        admit(s, following(other, lambda q: q['claims'][0].update(statement='The synthetic value is 7.5.')))
+        validate_state(s, ROOT, True)
+        withdrawn = s[f'claims/{old}.yaml']
+        self.assertEqual(withdrawn['state'], 'withdrawn')
+        self.assertIsNotNone(withdrawn['replaced_by'])
+        changed = copy.deepcopy(s)
+        changed[CLOSURE] = {**changed[CLOSURE], 'releases': [{**changed[CLOSURE]['releases'][0],
+                                                              'replaced_by': withdrawn['replaced_by']}]}
+        changed[edition_path('edition_closure', 'BC-' + '1' * 32, 2)] = changed[CLOSURE]
+        with self.assertRaisesRegex(Invalid, 'a release names a replacement its claim does not'):
+            validate_state(changed, ROOT, True)
+
+    def test_a_claims_history_names_only_editions_whose_closure_held_it(self):
+        s = admit({}, first())
+        admit(s, following(first(), second))
+        updated = claim(s, RUN, 'c1')
+        self.assertEqual([(h['submission_id'], h['edition']) for h in updated['history']], [(RUN, 1)])
+        validate_state(s, ROOT, True)
+        sent(s, following(s[f'input-artefacts/{RUN}.json'], lambda q: None))
+        other = contribution(token='2' * 32)
+        admit(s, other)
+        path = f"claims/{updated['id']}.yaml"
+        for run, number in ((RUN, 3), (other['id'], 1)):
+            with self.subTest(run=run, number=number):
+                changed = copy.deepcopy(s)
+                changed[path] = {**changed[path], 'history': [{**changed[path]['history'][0], 'submission_id': run,
+                                                               'edition': number}]}
+                with self.assertRaisesRegex(Invalid, f'keeps a history of edition {number} of {run}, whose closure '
+                                                     'neither admits nor releases it'):
+                    validate_state(changed, ROOT, False)
+
     def test_a_changed_candidate_joining_an_existing_claim_makes_it_the_replacement_and_queues_it(self):
         s = admit({}, first())
         other = contribution(token='3' * 32)
@@ -695,7 +737,7 @@ def delta(old, new):
     with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
         write_state(Path(a), old)
         write_state(Path(b), new)
-        validate_delta(Path(b), Path(a), new)
+        validate_delta(Path(b), Path(a), new, ROOT)
 
 class EditionDeltaTests(unittest.TestCase):
     def setUp(self):
@@ -726,8 +768,8 @@ class EditionDeltaTests(unittest.TestCase):
             t[edition_path('edition_closure', t[CLOSURE]['id'], 2)] = t[CLOSURE]
 
         for change, message in (
-                (lambda t: released(t, gone, lambda r: r.update(dependents=[])), 'naming dependents \\[\\]'),
-                (lambda t: t[f'claims/{kept}.yaml']['evidence_ids'].append(own), "still holds the run's evidence")):
+                (lambda t: released(t, gone, lambda r: r.update(dependents=[])), 'BC-[0-9a-f]{32}.yaml differs at /releases/[0-9]+/dependents'),
+                (lambda t: t[f'claims/{kept}.yaml']['evidence_ids'].append(own), 'C-[0-9a-f]{32}.yaml differs at /evidence_ids')):
             with self.subTest(message):
                 changed = copy.deepcopy(s)
                 change(changed)
@@ -755,12 +797,12 @@ class EditionDeltaTests(unittest.TestCase):
 
         for change, message in (
                 (lambda t: t[f'claims/{updated}.yaml']['history'][-1].update(evidence_ids=[canonical_id(RUN, 'evidence', 'e4')]),
-                 'its new history entry is not the claim as it stood before this change'),
+                 'C-[0-9a-f]{32}.yaml differs at /history/0/evidence_ids'),
                 (lambda t: t[f'claims/{updated}.yaml'].update(history=t[f'claims/{updated}.yaml']['history'] * 2),
-                 'its history changes other than by one new entry'),
-                (active, 'releases C-[0-9a-f]{32} as active, but it has no other runs'),
+                 'C-[0-9a-f]{32}.yaml differs at /history'),
+                (active, 'BC-[0-9a-f]{32}.yaml differs at /counts/released_claims'),
                 (lambda t: t[f'claims/{gone}.yaml'].update(evidence_ids=list(t[f'claims/{other}.yaml']['evidence_ids'])),
-                 'withdraws C-[0-9a-f]{32} but changes its evidence or envelope')):
+                 'C-[0-9a-f]{32}.yaml differs at /evidence_ids')):
             with self.subTest(message):
                 changed = copy.deepcopy(s)
                 change(changed)
@@ -768,7 +810,7 @@ class EditionDeltaTests(unittest.TestCase):
                     delta(base, changed)
 
     def test_an_admitted_or_released_claim_holds_the_envelope_and_valid_time_admission_derives(self):
-        message = 'leaves C-[0-9a-f]{{32}} with {} other than the one admission derives'
+        message = 'C-[0-9a-f]{{32}}.yaml differs at /{}'
         p = enveloped()
         base = admit({}, p)
         [held] = records(base, 'claims')
@@ -789,18 +831,18 @@ class EditionDeltaTests(unittest.TestCase):
         kept = claim(shared, RUN, 'c1')['id']
         for name, before, after, change, what in (
                 ('a sent envelope changed', base, resent,
-                 lambda t: t[f"claims/{held['id']}.yaml"]['envelope']['outcome'].update(metric='mean change'), 'an envelope'),
+                 lambda t: t[f"claims/{held['id']}.yaml"]['envelope']['outcome'].update(metric='mean change'), 'envelope'),
                 ('an owned envelope kept though not sent', base, bare,
-                 lambda t: t[f"claims/{held['id']}.yaml"].update(envelope=copy.deepcopy(held['envelope'])), 'an envelope'),
+                 lambda t: t[f"claims/{held['id']}.yaml"].update(envelope=copy.deepcopy(held['envelope'])), 'envelope'),
                 ('an owned valid time kept though not sent', timed_base, untimed,
                  lambda t: t[f'claims/{c1}.yaml'].update(valid_time=copy.deepcopy(timed_base[f'claims/{c1}.yaml']['valid_time'])),
-                 'a valid time'),
+                 'valid_time'),
                 ('a created valid time changed', {}, timed_base,
-                 lambda t: t[f'claims/{c1}.yaml']['valid_time'].update(notes=['Another window.']), 'a valid time'),
+                 lambda t: t[f'claims/{c1}.yaml']['valid_time'].update(notes=['Another window.']), 'valid_time'),
                 ('a released claim given an envelope', shared, released,
-                 lambda t: t[f'claims/{kept}.yaml'].update(envelope=copy.deepcopy(held['envelope'])), 'an envelope'),
+                 lambda t: t[f'claims/{kept}.yaml'].update(envelope=copy.deepcopy(held['envelope'])), 'envelope'),
                 ('a withdrawn claim given a valid time', timed_base, dropped,
-                 lambda t: t[f'claims/{c3}.yaml'].update(valid_time=valid()), 'a valid time')):
+                 lambda t: t[f'claims/{c3}.yaml'].update(valid_time=valid()), 'valid_time')):
             with self.subTest(name):
                 delta(before, after)
                 changed = copy.deepcopy(after)
@@ -854,3 +896,193 @@ class EditionDeltaTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def run14(token, **fields):
+    p = submission(**fields)
+    p['id'] = 'RUN-' + token * 32
+    p['edition'] = {'number': 1, 'replaces_sha256': None}
+    return p
+
+
+def enveloped14(token):
+    p = enveloped(token * 32)
+    p['edition'] = {'number': 1, 'replaces_sha256': None}
+    return p
+
+
+def with_study(p, key, registrations):
+    p['studies'] = [{'id': key, 'identifiers': {'registrations': registrations, 'reports': []}}]
+    p['claims'][0]['envelope']['design'] = {'study_ids': [key]}
+    p['claims'][0]['envelope'].pop('assessments', None)
+    return p
+
+
+class SharedClaimTests(unittest.TestCase):
+    def test_a_later_edition_releases_or_updates_a_claim_another_run_shares_with_a_valid_time(self):
+        a, b = run14('1', valid_time=valid()), run14('2', valid_time=valid())
+        s = admit(admit({}, a), b)
+        shared = claim(s, a['id'], 'c1')['id']
+        theirs = canonical_id(b['id'], 'evidence', 'e1')
+
+        def second_evidence(q):
+            q['evidence'].append({**q['evidence'][0], 'id': 'e2', 'summary': 'Synthetic statement read again.'})
+            q['claims'][0]['evidence_ids'] = ['e2']
+            q['claims'][0]['valid_time']['intervals'][0]['evidence_ids'] = ['e2']
+        for name, run, edition, choose, held in (
+                ('rejected', a, following(a, lambda q: None), 'reject', [theirs]),
+                ('restated', a, following(a, lambda q: q['claims'][0].update(statement='The synthetic value is 9.')),
+                 'accept', [theirs]),
+                ('read again', b, following(b, second_evidence), 'accept',
+                 sorted([canonical_id(a['id'], 'evidence', 'e1'), canonical_id(b['id'], 'evidence', 'e2')]))):
+            with self.subTest(name):
+                before = copy.deepcopy(s)
+                after = sent(copy.deepcopy(s), edition)
+                after.update(plan_admission(after, edition['id'], decisions(edition, choose), ROOT))
+                validate_state(after, ROOT, True)
+                delta(before, after)
+                kept = after[f'claims/{shared}.yaml']
+                self.assertEqual((kept['state'], kept['evidence_ids']), ('active', held))
+                self.assertEqual(kept['valid_time']['intervals'][0]['evidence_ids'], held)
+
+    def test_a_run_changes_a_claims_envelope_only_while_it_alone_supports_it(self):
+        changed = lambda q: q['claims'][0]['envelope']['outcome'].update(metric='mean change')
+        a = enveloped14('1')
+        alone = admit({}, a)
+        held = claim(alone, a['id'], 'c1')
+        admit(alone, following(a, changed))
+        updated = alone[f"claims/{held['id']}.yaml"]
+        self.assertEqual([d['disposition'] for d in alone[CLOSURE]['claim_dispositions']], ['updated'])
+        self.assertEqual(updated['envelope']['outcome']['metric'], 'mean change')
+        self.assertEqual(updated['history'][0]['envelope'], held['envelope'])
+
+        s = admit(admit({}, enveloped14('1')), enveloped14('2'))
+        shared = claim(s, a['id'], 'c1')
+        self.assertEqual(len(shared['evidence_ids']), 2)
+        before = copy.deepcopy(s)
+        admit(s, following(a, changed))
+        validate_state(s, ROOT, True)
+        delta(before, s)
+        kept = s[f"claims/{shared['id']}.yaml"]
+        theirs = canonical_id('RUN-' + '2' * 32, 'evidence', 'e1')
+        self.assertEqual((kept['state'], kept['evidence_ids'], kept['envelope']['provenance']['evidence_ids']),
+                         ('active', [theirs], [theirs]))
+        self.assertEqual({k: v for k, v in kept['envelope'].items() if k != 'provenance'},
+                         {k: v for k, v in shared['envelope'].items() if k != 'provenance'})
+        [disposition] = s[CLOSURE]['claim_dispositions']
+        own = s[f"claims/{disposition['claim_id']}.yaml"]
+        self.assertEqual((disposition['disposition'], own['envelope']['outcome']['metric']), ('created', 'mean change'))
+        [release] = s[CLOSURE]['releases']
+        self.assertEqual((release['claim_id'], release['reason'], release['withdrawn'], release['replaced_by']),
+                         (shared['id'], 'envelope_differs', False, None))
+        self.assertTrue(any(gap.startswith(f"{shared['id']}: ") and 'maintenance reassesses its grade' in gap
+                            for gap in s[CLOSURE]['follow_up_gaps']))
+
+    def test_a_new_study_record_never_takes_an_existing_records_id(self):
+        x, y = 'nct:NCT01234567', 'nct:NCT00000002'
+        a, b = with_study(enveloped14('1'), x, [x, y]), with_study(enveloped14('2'), y, [y])
+        s = admit(admit({}, a), b)
+        first_record = canonical_id(a['id'], 'studies', x)
+        a2 = following(a, lambda q: with_study(q, y, [y]))
+        admit(admit(s, a2), following(a2, lambda q: with_study(q, x, [x])))
+        validate_state(s, ROOT, True)
+        kept = s[f'studies/{first_record}.yaml']
+        self.assertEqual([(r['submission_id'], r['edition'], r.get('withdrawn_in')) for r in kept['records']],
+                         [(b['id'], 1, None), (a['id'], 2, 3)])
+        [held] = [d['claim_id'] for d in s[f"briefs/closed/BC-{'2' * 32}.yaml"]['claim_dispositions']]
+        self.assertEqual(s[f'claims/{held}.yaml']['envelope']['design']['study_ids'], [first_record])
+        [new] = [r for path, r in s.items() if path.startswith('studies/') and r['id'] != first_record]
+        self.assertEqual((new['id'], new['key']), (canonical_id(a['id'], 'studies', f'{x}@3'), x))
+
+    def test_every_study_a_runs_latest_edition_sent_is_held_by_a_record(self):
+        x, y = 'nct:NCT01234567', 'nct:NCT00000002'
+        a, b = with_study(enveloped14('1'), x, [x, y]), with_study(enveloped14('2'), y, [y])
+        s = admit(admit({}, a), b)
+        path = f"studies/{canonical_id(a['id'], 'studies', x)}.yaml"
+        s[path] = {**s[path], 'records': [r for r in s[path]['records'] if r['submission_id'] != b['id']]}
+        with self.assertRaisesRegex(Invalid, f"{b['id']}: edition 1 sends study {y}, which no study record holds"):
+            validate_state(s, ROOT, True)
+
+
+class AdmissionRerunTests(unittest.TestCase):
+    def admitted_pair(self):
+        a, b = with_study(enveloped14('1'), 'nct:NCT01234567', ['nct:NCT01234567']), enveloped14('2')
+        s = admit({}, a)
+        before = copy.deepcopy(s)
+        return before, admit(s, b), b
+
+    def test_an_admission_is_what_its_closures_recorded_decisions_make_of_the_base(self):
+        before, after, b = self.admitted_pair()
+        delta(before, after)
+        closure = f"briefs/closed/BC-{'2' * 32}.yaml"
+        evidence = f"evidence/{canonical_id(b['id'], 'evidence', 'e1')}.yaml"
+        source = f"sources/{canonical_id(b['id'], 'sources', 's1')}.yaml"
+        [cid] = [d['claim_id'] for d in after[closure]['claim_dispositions']]
+        for name, change, where in (
+                ('statement', lambda t: t[f'claims/{cid}.yaml'].update(statement='The synthetic value is 70.'), '/statement'),
+                ('evidence summary', lambda t: t[evidence].update(summary='Another summary.'), '/summary'),
+                ('source title', lambda t: t[source].update(title='Another title'), '/title'),
+                ('provenance', lambda t: t[f'claims/{cid}.yaml']['envelope'].pop('provenance'), '/envelope/provenance'),
+                ('disposition', lambda t: t[closure]['claim_dispositions'][0].update(disposition='merged'),
+                 '/claim_dispositions/0/disposition|do not admit it')):
+            with self.subTest(name):
+                changed = copy.deepcopy(after)
+                change(changed)
+                with self.assertRaisesRegex(Invalid, f'differs at ({where})|{where}'):
+                    delta(before, changed)
+
+    def test_only_a_closures_own_text_is_free(self):
+        before, after, b = self.admitted_pair()
+        closure = f"briefs/closed/BC-{'2' * 32}.yaml"
+        free = {('completed_at',), ('claim_dispositions', 0, 'reason'), ('connection_review', 0, 'reason')}
+        found = set()
+
+        def leaves(value, path=()):
+            if isinstance(value, dict):
+                for key, item in value.items():
+                    yield from leaves(item, (*path, key))
+            elif isinstance(value, list):
+                for i, item in enumerate(value):
+                    yield from leaves(item, (*path, i))
+            else:
+                yield path, value
+        for path, value in leaves(after[closure]):
+            if not path or path[0] in ('touched_files', 'created', 'updated'):
+                continue
+            changed = copy.deepcopy(after)
+            target = changed[closure]
+            for key in path[:-1]:
+                target = target[key]
+            target[path[-1]] = (not value if isinstance(value, bool) else value + 1 if isinstance(value, int)
+                                else f'{value}x' if isinstance(value, str) else 'x')
+            try:
+                validate_state(changed, ROOT, True)
+                delta(before, changed)
+                found.add(path)
+            except Invalid:
+                pass
+        self.assertEqual(found, free)
+
+
+class EditionReceiptReaderTests(unittest.TestCase):
+    def test_readers_find_a_run_through_every_edition_closure(self):
+        from unittest import mock
+        from scripts import build_knowledge, query_knowledge
+        from test_model_operations import QueryFixture
+        for module in (build_knowledge, query_knowledge):
+            patcher = mock.patch.object(module, 'ROOT', ROOT)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        p = run14('1')
+        p['questions'] = [{'id': 'q1', 'question': 'Which synthetic condition would reverse the choice?', 'claim_ids': []}]
+        s = admit({}, p)
+        [question] = [path for path in s if path.startswith('questions/')]
+        p2 = following(p, lambda q: q['claims'][0].update(uncertainty='high'))
+        admit(s, p2)
+        self.assertNotIn(question, s[CLOSURE]['touched_files'])
+        fixture = QueryFixture(s)
+        self.addCleanup(fixture.temp.cleanup)
+        exported = fixture.query.research_state(Path(question).stem, repository='example/world', complete=True)
+        self.assertEqual([r['id'] for r in exported['provenance']['submissions']], [p['id']])
+        self.assertIn(f"briefs/closed/editions/BC-{'1' * 32}/1.yaml",
+                      [r['path'] for r in exported['provenance']['receipts']])

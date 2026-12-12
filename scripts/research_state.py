@@ -12,7 +12,8 @@ import math
 from pathlib import Path
 
 from scripts.build_knowledge import git, json_bytes, sha256
-from scripts.model import CANONICAL_ROOTS, MAX_FILE_BYTES, Invalid, digest, family, parse_data, unique_pairs
+from scripts.model import (CANONICAL_ROOTS, MAX_FILE_BYTES, Invalid, admission_receipts, admitted_input, digest, family,
+                           parse_data, unique_pairs)
 from scripts.studies import claim_worth_report
 from scripts.model_context import context_record_ids, text_page
 from scripts.multipart import multipart_parts, read_multipart
@@ -208,22 +209,23 @@ class FullResearchScope:
     def __init__(self, knowledge):
         self.knowledge = knowledge
         self.runs = {}
-        self.receipts = {}
+        self.touched = {}
         self.by_run = {}
         self.parts = None
         for path, item in knowledge.knowledge['provenance'].items():
             kind = family(path)
             if kind == 'submission':
                 self.runs[item['id']] = (path, item)
-            if kind == 'closure':
-                self.receipts[item['submission_id']] = item
+            if kind == 'edition':
+                self.by_run.setdefault(item['id'], {})[path] = item
             if 'submission_id' in item:
                 self.by_run.setdefault(item['submission_id'], {})[path] = item
+        for item in admission_receipts(knowledge.knowledge['provenance']).values():
+            self.touched.setdefault(item['submission_id'], set()).update(item['touched_files'])
 
     def matching_runs(self, reference, reference_pointer, question_paths, source_repo):
         if reference_pointer is None:
-            return {rid for rid, item in self.receipts.items()
-                    if question_paths.intersection(item['touched_files'])}
+            return {rid for rid, touched in self.touched.items() if question_paths.intersection(touched)}
         matches = set()
         for rid, (path, run) in self.runs.items():
             value = self.knowledge.submission_reference(path, run, reference_pointer, source_repo)
@@ -285,10 +287,9 @@ def export_state(knowledge, reference, *, repository, reference_pointer=None, so
         if not direct_runs:
             raise Invalid('No preserved submission matches this exact external question reference')
         for rid in direct_runs:
-            for path, receipt in scope.run_provenance(rid).items():
-                if family(path) == 'closure':
-                    selected.update(d['claim_id'] for d in receipt['claim_dispositions'] if d['claim_id'])
-                    selected.update(Path(p).stem for p in receipt['touched_files'] if family(p) == 'questions')
+            for receipt in admission_receipts(scope.run_provenance(rid)).values():
+                selected.update(d['claim_id'] for d in receipt['claim_dispositions'] if d['claim_id'])
+                selected.update(Path(p).stem for p in receipt['touched_files'] if family(p) == 'questions')
     for qid in sorted(identity for identity in selected if knowledge.by_id[identity][0] == 'questions'):
         selected.update(context_record_ids(knowledge, qid))
     # Retain relationships within the question's claims, rather than importing
@@ -468,9 +469,8 @@ def continuation_view(knowledge, reference, repository, reference_pointer, sourc
             target = 'gaps' if 'follow_up' in field else 'caveats'
             for record in values:
                 aggregate(sections[target], {'record': record}, {'submission_id': rid, 'basis': path + '#' + field})
-    for path, receipt in sorted(history.items()):
-        if family(path) not in ('closure', 'maintenance'):
-            continue
+    kept = {path: record for path, record in history.items() if family(path) == 'maintenance'} | admission_receipts(history)
+    for path, receipt in sorted(kept.items()):
         record_ids = sorted({Path(p).stem for p in receipt.get('touched_files', [])
                              if family(p) in CANONICAL_ROOTS and Path(p).stem in selected_ids})
         meta = {k: receipt[k] for k in ('id', 'submission_id', 'completed_at', 'created_at') if k in receipt}
@@ -479,10 +479,10 @@ def continuation_view(knowledge, reference, repository, reference_pointer, sourc
         for field in gap_fields:
             for record in receipt.get(field, []):
                 aggregate(sections['gaps'], {'record': record}, {'basis': path + '#/' + field})
-        if family(path) == 'closure' and receipt['submission_id'] in direct_runs:
+        if family(path) != 'maintenance' and receipt['submission_id'] in direct_runs:
             dispositions = [d for d in receipt['claim_dispositions'] if d['disposition'] in ('rejected', 'deferred')]
             if dispositions:
-                run = contributing[receipt['submission_id']]
+                run = admitted_input(history, receipt) or contributing[receipt['submission_id']]
                 claims = [c for c in run['claims'] if c['id'] in {d['candidate_id'] for d in dispositions}]
                 eids = {eid for c in claims for eid in c['evidence_ids']}
                 evidence = [e for e in run['evidence'] if e['id'] in eids]

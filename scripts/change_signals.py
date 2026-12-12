@@ -119,7 +119,7 @@ def plan(root: Path, signal: dict, *, limit=40, debounce_seconds=3600,
             for cid in paths:
                 candidate(cid,category)
     gap_claims = {cid for question in records['questions'].values() for cid in question['claim_ids']}
-    for closure in idx.get('closure',{}).values():
+    for closure in [*idx.get('closure',{}).values(), *idx.get('edition_closure',{}).values()]:
         if closure['follow_up_gaps']:
             gap_claims.update(d['claim_id'] for d in closure['claim_dispositions'] if d['claim_id'])
     ranked = sorted(reasons,key=lambda cid:(
