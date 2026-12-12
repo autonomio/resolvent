@@ -480,7 +480,8 @@ CI checks each admission by running it again. Starting from the PR's base, it
 admits each changed closure's run, in order of completion, with the decisions the
 closure records, and requires every record that admission writes to be the one the
 PR holds. Only the closure's own text is free: its `completed_at`, the reasons it
-gives and the follow-up gaps it adds. A changed statement, evidence summary, source,
+gives, the follow-up gaps it adds and the digest of its decisions
+(`model_decisions_sha256`), which covers those gaps. A changed statement, evidence summary, source,
 envelope, valid time, history, release or worth reassessment fails, as does a
 disposition the decisions do not produce.
 A later edition's record of a study replaces the run's earlier record
