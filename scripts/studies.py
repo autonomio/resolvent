@@ -437,14 +437,17 @@ class Worth:
     correlations: tuple[tuple[Fraction, int], ...]
     flagged: tuple[tuple[str, str], ...]
     pairs: tuple[dict, ...] = ()
+    study_ids: tuple[str, ...] = ()
 
     def _sums(self, digits: int) -> tuple[Fraction, Fraction]:
         bounds = [_bounds(term, digits) for term in self.correlations]
         return sum((b[0] for b in bounds), Fraction(0)), sum((b[1] for b in bounds), Fraction(0))
 
     def at_least(self, floor: Fraction) -> bool:
-        """Whether the worth is at least the floor, decided exactly."""
+        """Whether the worth is at least the floor, decided exactly; no counted study is worth nothing."""
         n = self.studies
+        if n == 0:
+            return False
         limit = (Fraction(n * n) / floor - n) / 2
         digits = 8
         while True:
@@ -457,6 +460,8 @@ class Worth:
 
     def approximate(self, digits: int = 12) -> Fraction:
         """The worth to within 10^-digits, for display."""
+        if self.studies == 0:
+            return Fraction(0)
         low, high = self._sums(digits)
         return Fraction(self.studies ** 2) / (self.studies + low + high)
 
@@ -505,11 +510,12 @@ def _chosen(found: dict[str, set[str]], ids: tuple[str, str]) -> str | None:
 
 
 def worth(study_ids: list[str], outcome: Any, records: dict[str, list[dict]], resolve: dict[str, str]) -> Worth:
-    """The worth of the studies named, from every record of each, using the sharing entries for the outcome. A pair
+    """The worth of the studies named that have a record, from every record of each, using the sharing entries for the
+    outcome; a study every run has withdrawn counts for nothing. A pair
     judges duplicates and disagreements within one analysis population: intention to treat if an entry gives it,
     otherwise the one both studies' records give. When neither settles it, every entry counts and the pair is
     flagged."""
-    ids = list(dict.fromkeys(study_ids))
+    ids = [i for i in dict.fromkeys(study_ids) if records.get(i)]
     outcome = outcome if isinstance(outcome, dict) else {}
     stated = isinstance(outcome.get('name'), str) and stated_time_point(outcome.get('time_point'))
     linked: set[frozenset] = set()
@@ -554,7 +560,7 @@ def worth(study_ids: list[str], outcome: Any, records: dict[str, list[dict]], re
                           'other_size': chosen[2], 'correlation': highest, 'flagged': len(listed) > 1 or unsettled,
                           'analysis_population': json.loads(population) if population is not None else None,
                           'unknown': not independent and highest == UNKNOWN and None in chosen})
-    return Worth(len(ids), tuple(correlations), tuple(flagged), tuple(pairs))
+    return Worth(len(ids), tuple(correlations), tuple(flagged), tuple(pairs), tuple(ids))
 
 
 def _decimal(value: Fraction, places: int = 4) -> str:
@@ -574,18 +580,20 @@ def _written(term: tuple[Fraction, int]) -> str:
     return _exact(term) or f'{term[0]}/√{term[1]}'
 
 
-def worth_report(found: Worth, study_ids: list[str], keys: dict[str, str]) -> dict:
+def worth_report(found: Worth, keys: dict[str, str]) -> dict:
     """The worth and the numbers behind it, for readers: exact where it is rational, and to four places. In each pair,
     `size` is the first study's and `other_size` the second's."""
     exact = [_exact(term) for term in found.correlations]
     value = None
-    if all(e is not None for e in exact):
+    if found.studies == 0:
+        value = Fraction(0)
+    elif all(e is not None for e in exact):
         value = Fraction(found.studies ** 2) / (found.studies + 2 * sum((Fraction(e) for e in exact), Fraction(0)))
     return {
         'exact': None if value is None else str(value),
         'decimal': _decimal(value if value is not None else found.approximate()),
         'at_least_1_8': found.at_least(LOW_FLOOR),
-        'studies': [{'id': i, 'key': keys.get(i)} for i in dict.fromkeys(study_ids)],
+        'studies': [{'id': i, 'key': keys.get(i)} for i in found.study_ids],
         'pairs': [{**{k: v for k, v in pair.items() if k != 'correlation'},
                    'correlation': {'exact': _written(pair['correlation']),
                                    'decimal': _decimal(sum(_bounds(pair['correlation'], 12)) / 2)}}
@@ -615,7 +623,7 @@ def claim_worth_report(claim: dict, study: Callable[[str], dict]) -> dict | None
     if ids is None:
         return None
     named = {i: study(i) for i in ids}
-    return worth_report(canonical_worth(claim, named), ids, {i: record['key'] for i, record in named.items()})
+    return worth_report(canonical_worth(claim, named), {i: record['key'] for i, record in named.items()})
 
 
 def revealed_sharing(claim: dict, sent: list[dict], mapping: dict[str, str], studies: dict[str, dict]) -> list[dict]:

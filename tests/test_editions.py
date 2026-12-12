@@ -537,7 +537,7 @@ class EditionAdmissionTests(unittest.TestCase):
         [kept] = records(s, 'studies')
         self.assertEqual([r.get('withdrawn_in') for r in kept['records']], [2])
         named = {'envelope': {'design': {'study_ids': [record['id']]}}}
-        self.assertEqual(canonical_worth(named, {record['id']: kept}), canonical_worth(named, {record['id']: {**kept, 'records': []}}))
+        self.assertEqual(canonical_worth(named, {record['id']: kept}).studies, 0)
 
     def test_a_run_holds_its_latest_record_of_a_study_or_one_withdrawn_by_the_next_edition(self):
         p = enveloped()
@@ -767,26 +767,46 @@ class EditionDeltaTests(unittest.TestCase):
                 with self.assertRaisesRegex(Invalid, message):
                     delta(base, changed)
 
-    def test_an_admitted_claim_holds_the_envelope_its_candidates_sent(self):
+    def test_an_admitted_or_released_claim_holds_the_envelope_and_valid_time_admission_derives(self):
+        message = 'leaves C-[0-9a-f]{{32}} with {} other than the one admission derives'
         p = enveloped()
         base = admit({}, p)
-        s = admit(copy.deepcopy(base), following(p, lambda q: None))
-        delta(base, s)
-        [found] = records(s, 'claims')
-        for change, message in (
-                (lambda t, c: c['envelope']['outcome'].update(metric='mean change'), 'whose envelope differs from the one it sent'),):
-            with self.subTest(message):
-                changed = copy.deepcopy(s)
-                change(changed, changed[f"claims/{found['id']}.yaml"])
-                with self.assertRaisesRegex(Invalid, message):
-                    delta(base, changed)
-        plain = admit({}, first())
-        withdrawn = copy.deepcopy(plain)
-        t = admit(withdrawn, following(plain[f'input-artefacts/{RUN}.json'], second))
-        created = claim(t, RUN, 'c2')['replaced_by']
-        t[f'claims/{created}.yaml']['envelope'] = copy.deepcopy(found['envelope'])
-        with self.assertRaisesRegex(Invalid, 'creates C-[0-9a-f]{32} with an envelope none of its candidates sent'):
-            delta(plain, t)
+        [held] = records(base, 'claims')
+        resent = admit(copy.deepcopy(base), following(p, lambda q: None))
+        bare = admit(copy.deepcopy(base), following(p, lambda q: q.pop('studies') and q['claims'][0].pop('envelope')))
+        timed = first()
+        timed['claims'][0]['valid_time'] = valid()
+        timed_base = admit({}, copy.deepcopy(timed))
+        untimed = admit(copy.deepcopy(timed_base), following(timed, lambda q: q['claims'][0].pop('valid_time')))
+        dropped = admit(copy.deepcopy(timed_base), following(timed, lambda q: q['claims'].pop(2)))
+        c1 = claim(timed_base, RUN, 'c1')['id']
+        c3 = claim(dropped, RUN, 'c3')['id']
+        shared = admit({}, first())
+        other = contribution(token='3' * 32)
+        other['claims'][0].update(statement='The synthetic value is 7.', **{'class': 'hypothesis'})
+        admit(shared, other)
+        released = admit(copy.deepcopy(shared), following(shared[f'input-artefacts/{RUN}.json'], lambda q: q['claims'].pop(0)))
+        kept = claim(shared, RUN, 'c1')['id']
+        for name, before, after, change, what in (
+                ('a sent envelope changed', base, resent,
+                 lambda t: t[f"claims/{held['id']}.yaml"]['envelope']['outcome'].update(metric='mean change'), 'an envelope'),
+                ('an owned envelope kept though not sent', base, bare,
+                 lambda t: t[f"claims/{held['id']}.yaml"].update(envelope=copy.deepcopy(held['envelope'])), 'an envelope'),
+                ('an owned valid time kept though not sent', timed_base, untimed,
+                 lambda t: t[f'claims/{c1}.yaml'].update(valid_time=copy.deepcopy(timed_base[f'claims/{c1}.yaml']['valid_time'])),
+                 'a valid time'),
+                ('a created valid time changed', {}, timed_base,
+                 lambda t: t[f'claims/{c1}.yaml']['valid_time'].update(notes=['Another window.']), 'a valid time'),
+                ('a released claim given an envelope', shared, released,
+                 lambda t: t[f'claims/{kept}.yaml'].update(envelope=copy.deepcopy(held['envelope'])), 'an envelope'),
+                ('a withdrawn claim given a valid time', timed_base, dropped,
+                 lambda t: t[f'claims/{c3}.yaml'].update(valid_time=valid()), 'a valid time')):
+            with self.subTest(name):
+                delta(before, after)
+                changed = copy.deepcopy(after)
+                change(changed)
+                with self.assertRaisesRegex(Invalid, message.format(what)):
+                    delta(before, changed)
 
     def test_earlier_editions_and_their_closures_never_change(self):
         admitted = admit(sent(copy.deepcopy(self.base), self.ed2), self.ed2)

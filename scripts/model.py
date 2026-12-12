@@ -798,6 +798,7 @@ def check_new_admission(old: dict[str, dict], current: dict[str, dict], data_cha
     had and a released one keeps none of the run's, and each admitted claim holds the envelope its candidates sent.
     These hold as admission leaves them, before later admissions move evidence."""
     from scripts.studies import canonical_envelope, claim_worth_report, comparable
+    from scripts.temporal import merge_temporal
     from scripts.world_control import canonical_id
 
     idx, before = indexes(current), indexes(old).get("claims", {})
@@ -850,23 +851,48 @@ def check_new_admission(old: dict[str, dict], current: dict[str, dict], data_cha
         mapping = {kept["study"]["id"]: rec["id"] for rec in studies_.values() for kept in rec["records"]
                    if (kept["submission_id"], kept["edition"]) == (run, number)}
         candidates = {c["id"]: c for c in sent[number].get("claims", [])}
+        bc = run.replace("RUN-", "BC-")
+        owned = {d["claim_id"] for n in range(1, number) for d in idx["edition_closure"][f"{bc}/{n}"]["claim_dispositions"]
+                 if d["disposition"] == "created"}
+
+        def envelope_sent(candidate: dict) -> dict:
+            provenance = candidate["envelope"].get("provenance") or {}
+            same = {v: v for name in ("evidence_ids", "source_ids") for v in provenance.get(name, [])}
+            return canonical_envelope(candidate["envelope"], mapping, same, same, candidate["id"])
+
+        def time_sent(candidate: dict) -> dict:
+            value = copy.deepcopy(candidate["valid_time"])
+            for interval in value["intervals"]:
+                interval["evidence_ids"] = [canonical_id(run, "evidence", e) for e in interval["evidence_ids"]]
+            return value
+
+        derived: dict[str, dict] = {}
         for d in record["claim_dispositions"]:
-            candidate = candidates[d["candidate_id"]]
-            if d["claim_id"] is None:
+            cid, candidate = d["claim_id"], candidates[d["candidate_id"]]
+            if cid is None:
                 continue
-            claim = claims[d["claim_id"]]
-            if "envelope" in candidate:
-                provenance = candidate["envelope"].get("provenance") or {}
-                same = {v: v for name in ("evidence_ids", "source_ids") for v in provenance.get(name, [])}
-                sent_envelope = canonical_envelope(candidate["envelope"], mapping, same, same, d["candidate_id"])
-                fail(comparable(claim.get("envelope")) == comparable(sent_envelope),
-                     f"{run}: edition {number} admits candidate {d['candidate_id']} as {claim['id']}, whose envelope "
-                     "differs from the one it sent")
-            elif d["disposition"] == "created" and not any(
-                    "envelope" in candidates[o["candidate_id"]] for o in record["claim_dispositions"]
-                    if o["claim_id"] == d["claim_id"]):
-                fail("envelope" not in claim,
-                     f"{run}: edition {number} creates {claim['id']} with an envelope none of its candidates sent")
+            if d["disposition"] == "created" or (d["disposition"] == "updated" and cid in owned):
+                derived[cid] = {k: v for k, v in (("envelope", envelope_sent(candidate) if "envelope" in candidate else None),
+                                                  ("valid_time", time_sent(candidate) if "valid_time" in candidate else None))
+                                if v is not None}
+            elif cid not in derived:
+                derived[cid] = {k: copy.deepcopy(before[cid][k]) for k in ("envelope", "valid_time") if k in before[cid]}
+        for d in record["claim_dispositions"]:
+            cid, candidate = d["claim_id"], candidates[d["candidate_id"]]
+            if cid is None:
+                continue
+            if "valid_time" in candidate:
+                derived[cid]["valid_time"] = merge_temporal(derived[cid].get("valid_time"), time_sent(candidate))
+            if "envelope" in candidate and "envelope" not in derived[cid]:
+                derived[cid]["envelope"] = envelope_sent(candidate)
+        for release in record.get("releases", []):
+            derived[release["claim_id"]] = {k: before[release["claim_id"]][k] for k in ("envelope", "valid_time")
+                                            if k in before[release["claim_id"]]}
+        for cid, fields in derived.items():
+            fail(comparable(claims[cid].get("envelope")) == comparable(fields.get("envelope")),
+                 f"{run}: edition {number} leaves {cid} with an envelope other than the one admission derives")
+            fail(claims[cid].get("valid_time") == fields.get("valid_time"),
+                 f"{run}: edition {number} leaves {cid} with a valid time other than the one admission derives")
 
 
 def validate_delta(root: Path, base: Path, current: dict[str, dict]) -> None:

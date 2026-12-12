@@ -141,6 +141,44 @@ def two_studies(shared, token='1' * 32):
     return p
 
 
+class WithdrawnStudyTests(unittest.TestCase):
+    def test_a_study_with_no_counted_record_counts_for_nothing(self):
+        from scripts.studies import worth_report
+        a, b = 'T-' + 'a' * 32, 'T-' + 'b' * 32
+        record = {'id': a, 'sharing': []}
+        found = worth([a, b], {}, {a: [record], b: []}, {a: a, b: b})
+        self.assertEqual((found.studies, found.study_ids), (1, (a,)))
+        self.assertEqual([s['id'] for s in worth_report(found, {a: 'nct:1', b: 'nct:2'})['studies']], [a])
+        none = worth([a, b], {}, {a: [], b: []}, {a: a, b: b})
+        self.assertEqual((none.studies, none.at_least(LOW_FLOOR), none.approximate()), (0, False, Fraction(0)))
+        self.assertEqual(worth_report(none, {})['exact'], '0')
+
+    def test_a_low_claim_whose_studies_its_run_withdraws_is_held_at_medium(self):
+        from test_editions import following
+        from test_model import contribution
+        x = two_studies(10, token='5' * 32)
+        x['edition'] = {'number': 1, 'replaces_sha256': None}
+        s = admit({}, x)
+        y = contribution(token='6' * 32)
+        y['claims'][0].update(statement=x['claims'][0]['statement'], uncertainty='low', **{'class': x['claims'][0]['class']})
+        y['evidence'][0].update(kind='external', independent=True)
+        y['sources'][0].update(kind='publication', access='inspected', uri='https://example.org/a')
+        admit(s, y)
+        [shared] = [c for path, c in s.items() if path.startswith('claims/')]
+        self.assertEqual(shared['uncertainty'], 'low')
+
+        def dropped(q):
+            del q['studies']
+            other = {k: v for k, v in q['claims'][0].items() if k != 'envelope'}
+            q['claims'] = [{**other, 'id': 'c2', 'statement': 'A different synthetic statement.', 'uncertainty': 'high'}]
+        admit(s, following(x, dropped))
+        validate_state(s, ROOT, True)
+        held = s[f"claims/{shared['id']}.yaml"]
+        self.assertEqual((held['state'], held['uncertainty']), ('active', 'medium'))
+        [item] = s['briefs/closed/BC-' + '5' * 32 + '.yaml']['worth_reassessments']
+        self.assertEqual((item['claim_id'], item['worth']['studies'], item['worth']['at_least_1_8']), (shared['id'], [], False))
+
+
 class UnstatedOutcomeTests(unittest.TestCase):
     def test_unlinked_studies_count_as_overlapping_when_the_outcome_is_unstated(self):
         a, b = 'nct:NCT01234567', 'nct:NCT07654321'
