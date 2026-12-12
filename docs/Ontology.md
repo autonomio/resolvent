@@ -334,9 +334,10 @@ binary group's events are no more than its total, `design.study_ids` names study
 provenance names the claim's own evidence and the contribution's sources, and a
 study-bias assessment names a study in `design`. The canonical claim keeps the
 envelope with every reference replaced by a canonical ID, and its studies by
-[study record](#study-records-schema-14) IDs. A candidate with an envelope joins
-an existing claim only when that claim has no envelope or the same one; otherwise
-it becomes a claim of its own. A candidate without an envelope, such as one from
+[study record](#study-records-schema-14) IDs, and its spans still hold in the
+claim's statement. A candidate with an envelope joins an existing claim only when
+that claim has no envelope or the same one, and its spans hold in that claim's
+statement; otherwise it becomes a claim of its own. A candidate without an envelope, such as one from
 a contribution before 1.4, joins a claim as before and leaves its envelope as it
 is. The existing claim fields remain, and are deprecated only once readers
 use the envelope.
