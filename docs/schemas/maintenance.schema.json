@@ -43,6 +43,13 @@
       },
       "uniqueItems": true
     },
+    "reviewed_editions": {
+      "description": "The admitted editions whose follow-up work this pass reviewed.",
+      "type": "array",
+      "items": {"type": "string", "pattern": "^BC-[0-9a-f]{32}/[1-9][0-9]*$"},
+      "minItems": 1,
+      "uniqueItems": true
+    },
     "touched_files": {
       "type": "array",
       "items": {
@@ -414,7 +421,7 @@
           "type": "array",
           "items": {
             "type": "string",
-            "pattern": "^[CESRQM]-[0-9a-f]{32}$"
+            "pattern": "^[CESRQMT]-[0-9a-f]{32}$"
           },
           "uniqueItems": true,
           "maxItems": 200

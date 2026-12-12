@@ -19,9 +19,9 @@ from scripts.build_knowledge import compile_revision
 from scripts.gap_finder import recent_workset, workset as weekly_workset
 from scripts.model import Invalid, digest, load_state, validate_delta, validate_state
 from scripts.model_operations import model_digest
-from scripts.nightly_brief import load_briefs, render, validate_briefs, written
+from scripts.nightly_brief import check_texts, citation_ids, load_briefs, render, validate_briefs, written
 from scripts.query_knowledge import Knowledge
-from scripts.recent_additions import WINDOW_FIELDS, window
+from scripts.recent_additions import WINDOW_FIELDS, recorded_ids, window
 from scripts.signal_contract import signal_id
 from scripts.world_control import apply_changes, canonical_id, plan_admission, plan_maintenance
 from test_change_signals import signal
@@ -174,6 +174,12 @@ class RecentTests(unittest.TestCase):
                 'record': connector, 'previous_sha256': None, 'reason': 'Synthetic justified connection.'}
         return merge, grade, link
 
+    def test_the_window_scanner_counts_study_records(self):
+        study = 'T-' + '4' * 32
+        (self.repo / 'studies').mkdir(exist_ok=True)
+        (self.repo / 'studies' / f'{study}.yaml').write_text(f'id: {study}\n')
+        self.assertIn(study, recorded_ids(self.repo, self.commit(NIGHT1)))
+
     def test_workset_contains_exactly_the_added_claims(self):
         record = recent_workset(self.repo, now=instant(NIGHT1))
         self.assertEqual(record['claim_ids'], sorted([A, B]))
@@ -279,6 +285,52 @@ class RecentTests(unittest.TestCase):
                          ({'low': 0, 'medium': 0, 'high': 4}, 0))
         self.assertIsNone(recent_workset(self.repo, now=instant('2026-01-03T08:00:00Z')))
 
+    def test_briefs_cite_only_existing_records_and_editions(self):
+        from test_editions import CLOSURE, RUN, admit, following, two_studies
+
+        p = two_studies(10)
+        state = admit({}, p)
+        admit(state, following(p, lambda r: None))
+        known = citation_ids(state)
+        cid = next(k for k in known if k.startswith('C-'))
+        tid = next(k for k in known if k.startswith('T-'))
+        bc = state[CLOSURE]['id']
+        for ref in (tid, bc, RUN, bc + '/1', bc + '/2', RUN + '/1', RUN + '/2'):
+            with self.subTest(ref=ref):
+                check_texts(dict(what_moved=f'{cid} cites {ref}.', course='Review the evidence.'), known)
+        for ref in ('T-' + 'f' * 32, tid[:10], tid + '/1', bc + '/0', bc + '/9999', RUN + '/3'):
+            for section in ('what_moved', 'course'):
+                with self.subTest(ref=ref, section=section), self.assertRaises(Invalid):
+                    check_texts(dict.fromkeys(('what_moved', 'course'), cid) | {section: f'{cid} cites {ref}.'}, known)
+
+    def test_a_recent_pass_can_cite_an_input_and_a_closure_by_edition(self):
+        from test_editions import admit, following, two_studies
+        from test_model import PROTOCOL_1_4
+
+        p = two_studies(10, '7' * 32)
+        admit(self.state, p)
+        admit(self.state, following(p, lambda q: None))
+        write_state(self.repo, self.state)
+        self.commit('2026-01-02T14:00:00Z')
+        record = recent_workset(self.repo, now=instant(NIGHT1))
+        pending, base = self.pending(record), self.snapshot()
+        brief = texts(record)
+        run, closure = p['id'], p['id'].replace('RUN-', 'BC-')
+        study = next(row['id'] for path, row in pending.items() if path.startswith('studies/'))
+        brief['course'] = f'Compare {study} in {run}/2 with {closure}/1.'
+        decision = dict(expected_model_sha256=model_digest(pending), model_operations=[],
+                        reviewed_claim_ids=record['claim_ids'], nightly_brief=brief, no_change_reason='No new results.')
+        changes = plan_maintenance(pending, record['id'], decision, PROTOCOL_1_4)
+        self.propose(changes)
+        state = load_state(self.repo)
+        validate_state(state, PROTOCOL_1_4, True)
+        validate_briefs(state, load_briefs(self.repo))
+        validate_delta(self.repo, base, state, PROTOCOL_1_4)
+        for ref in (run + '/2', closure + '/1'):
+            self.propose({**changes, BRIEF: changes[BRIEF].replace(ref, ref + '9')})
+            with self.subTest(ref=ref), self.assertRaisesRegex(Invalid, 'unknown record'):
+                validate_delta(self.repo, base, state, PROTOCOL_1_4)
+
     def test_the_gate_alone_holds_a_recent_pass_to_its_rules(self):
         record, query, response = self.prepared()
         merge, grade, link = self.operations(response)
@@ -307,6 +359,8 @@ class RecentTests(unittest.TestCase):
             ('lacks its nightly brief', changes, {}, [BRIEF]),
             ('numbers or headings differ', changes, {BRIEF: text.replace('- Claims merged: 1', '- Claims merged: 2')}, []),
             ('unknown record', changes, statement(f'{A} also bears on C-' + 'e' * 32 + '.'), []),
+            ('unknown record', changes, statement(f'{A} also bears on T-' + 'e' * 32 + '.'), []),
+            ('complete record IDs', changes, statement(f'{A} also bears on T-12345678.'), []),
             ('cites a claim ID', changes, statement('An uncited statement.'), []),
             ('complete record IDs', changes, statement(f'{A} narrows C-1234abcd.'), []),
             ('exactly the window', changes, rewrite(window=dict(completed['window'], from_revision=None,

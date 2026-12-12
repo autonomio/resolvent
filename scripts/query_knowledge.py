@@ -13,13 +13,15 @@ import sys
 if __package__ in (None, ''):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from scripts.build_knowledge import (
-    FORMAT_VERSION, MULTIPART_FORMAT_VERSION, PINNED, PINNED_FORMAT_VERSION, ROOT, git, json_bytes, projection,
+    EDITION_FORMATS, PINNED, PINNED_FORMAT_VERSION, ROOT, git, input_key, json_bytes, projection,
     sha256,
 )
 from scripts.model import (
-    CANONICAL_ROOTS, MAX_FILE_BYTES, Invalid, digest, family, parse_data, safe_relative, unique_pairs, validate_state,
+    CANONICAL_ROOTS, CLOSURES, MAX_FILE_BYTES, Invalid, digest, family, parse_data, provenance_items,
+    safe_relative, unique_pairs, validate_state,
 )
 from scripts.model_operations import current_assessments, equivalence_groups, model_digest, operation_records
+from scripts.studies import claim_worth_report, named_studies
 from scripts.multipart import multipart_parts, read_multipart
 from scripts.temporal import applicability, point
 from scripts.uncertainty_review import reviewed_claims, supplied_assessments
@@ -47,9 +49,14 @@ def claim_assessment(members, claims, current, supplied, limit, offset):
     ratings = [{'claim_id': cid, 'uncertainty': claims[cid]['uncertainty'],
                 'assessment': current.get(cid)} for cid in members]
     for cid in members:
-        if cid not in current:
-            ratings.extend({'claim_id': cid, 'uncertainty': item['uncertainty'], 'assessment': item['id']}
-                           for item in supplied[cid] if item['uncertainty'] != claims[cid]['uncertainty'])
+        if cid in current:
+            continue
+        initial = claims[cid].get('admission_uncertainty')
+        for item in supplied[cid]:
+            if initial and item['id'].startswith(initial['submission_id'] + '/') and item['uncertainty'] == initial['requested']:
+                continue
+            if item['uncertainty'] != claims[cid]['uncertainty']:
+                ratings.append({'claim_id': cid, 'uncertainty': item['uncertainty'], 'assessment': item['id']})
     values = {item['uncertainty'] for item in ratings}
     return {'status': 'agreed' if len(values) == 1 else 'disputed',
             'uncertainty': next(iter(values)) if len(values) == 1 else None,
@@ -73,11 +80,11 @@ class Knowledge:
         format_version = manifest['artifact_format_version']
         if manifest['artifact_format'] == 'resolvent.knowledge' and format_version == '1.1':
             raise Invalid('Rebuild format 1.1 packages to verify multipart input bytes')
-        self.pinned = format_version == PINNED_FORMAT_VERSION
+        self.pinned = format_version in (PINNED_FORMAT_VERSION, EDITION_FORMATS[PINNED_FORMAT_VERSION])
         if self.pinned and manifest_sha256 is None:
             raise Invalid('A pinned package is read only with its pinned manifest digest')
         if (manifest['artifact_format'] != 'resolvent.knowledge' or
-                format_version not in (FORMAT_VERSION, MULTIPART_FORMAT_VERSION, PINNED_FORMAT_VERSION) or
+                format_version not in (*EDITION_FORMATS, *EDITION_FORMATS.values()) or
                 manifest['schema_version'] != format_version or
                 manifest['derived'] is not True):
             raise Invalid('Unsupported compiled package format')
@@ -88,9 +95,13 @@ class Knowledge:
         if sha256(knowledge_bytes) != integrity['sha256'] or len(knowledge_bytes) != integrity['bytes']:
             raise Invalid('Knowledge artifact integrity check failed')
         self.knowledge = read_json(knowledge_bytes)
-        self.records = self.knowledge['records']
-        if set(self.records) != set(CANONICAL_ROOTS):
+        records = self.knowledge['records']
+        groups = set(CANONICAL_ROOTS)
+        if format_version in EDITION_FORMATS:
+            groups.remove('studies')
+        if set(records) != groups:
             raise Invalid('Unexpected canonical projection groups')
+        self.records = {'studies': {}, **records}
         state = {}
         for group, records in self.records.items():
             for record_id, record in records.items():
@@ -180,7 +191,7 @@ class Knowledge:
                 any(not re.fullmatch(r'[0-9a-f]{64}', value) for value in input_files.values())):
             raise Invalid('Input-tree manifest is inconsistent')
         for path, record in self.knowledge['provenance'].items():
-            if family(path) == 'submission' and (not isinstance(record, dict) or
+            if family(path) in ('submission', 'edition') and (not isinstance(record, dict) or
                                                  record.get(PINNED, {}).get('sha256') != input_files[path]):
                 raise Invalid(f'{path}: pinned submission reference disagrees with the input-tree manifest')
         index = self.knowledge['pinned']
@@ -236,7 +247,7 @@ class Knowledge:
         if self.pinned and PINNED in run:
             known = self.references.get(reference_pointer)
             if known is not None:
-                return known.get(run['id'])
+                return known.get(input_key(path, run['id']))
             run = self.provenance_record(path, repo, cache=False)
         try:
             return pointer(run, reference_pointer)
@@ -298,6 +309,8 @@ class Knowledge:
             ids['claims'].update([record['from'], record['to']])
         elif group == 'questions':
             ids['claims'].update(record['claim_ids'])
+        elif group == 'studies':
+            ids['claims'].update(self.reverse_links(group, record_id)['claim_ids'])
         for connector_id in ids['graph']:
             connector = self.records['graph'][connector_id]
             ids['claims'].update([connector['from'], connector['to']])
@@ -308,33 +321,27 @@ class Knowledge:
             ids['claims'].update(evidence['claim_ids'])
         ids['sources'] = self.source_ancestors(ids['sources'])
         for cid in ids['claims']:
+            ids['studies'].update(named_studies(self.records['claims'][cid]) or ())
             ids['questions'].update(self.knowledge['reverse_links']['claims'][cid]['question_ids'])
         return ids, self.provenance_for(ids)
 
     def provenance_for(self, ids: dict) -> dict:
         """Preserved receipts/runs for an explicitly selected canonical neighbourhood."""
+        from scripts.research_state import with_lineage
+        return with_lineage(self.record_history(ids), self.research_scope())
+
+    def record_history(self, ids: dict) -> dict:
+        """Select records before following their submissions and parents."""
         paths = {f'{kind}/{item_id}.yaml' for kind, values in ids.items() for item_id in values}
         provenance = self.knowledge['provenance']
-        selected, runs = {}, set()
+        selected = {}
         relevant_ids=set().union(*ids.values())
-        for path, item in provenance.items():
+        for path, item in provenance_items(provenance):
             kind = family(path)
-            if ((kind == 'closure' and paths.intersection(item['touched_files'])) or
+            if ((kind in CLOSURES and paths.intersection(item['touched_files'])) or
                     (kind == 'maintenance' and (paths.intersection(item['touched_files']) or
                                                ids['claims'].intersection(item['claim_ids']))) or
                     any(relevant_ids.intersection(op['subject_ids']) for op in item.get('model_operations',[]))):
-                selected[path] = item
-                if kind == 'closure':
-                    runs.add(item['submission_id'])
-        submissions = {item['id']: item for path, item in provenance.items() if family(path) == 'submission'}
-        pending = list(runs)
-        while pending:
-            parent = submissions[pending.pop()]['parent_run_id']
-            if parent is not None and parent not in runs:
-                runs.add(parent)
-                pending.append(parent)
-        for path, item in provenance.items():
-            if item.get('submission_id') in runs or (family(path) == 'submission' and item['id'] in runs):
                 selected[path] = item
         return selected
 
@@ -348,6 +355,8 @@ class Knowledge:
         if 'state' in record:
             states={self.by_id[cid][1]['state'] for cid in members}
             result['equivalence_group']['states']=sorted(states)
+        if group == 'claims' and (worth := claim_worth_report(record, lambda i: self.by_id[i][1])) is not None:
+            result['worth'] = worth
         if group == 'claims':
             result['current_assessment'] = claim_assessment(
                 members, self.records['claims'], self.current_assessments, self.supplied_assessments,
@@ -377,6 +386,8 @@ class Knowledge:
                 item['equivalence_group']=view['equivalence_group']
                 if 'current_assessment' in view:
                     item['current_assessment']=view['current_assessment']
+                if 'worth' in view:
+                    item['worth']=view['worth']
                 items.append(item)
             if kind == 'evidence' and level < 2:
                 for item in items:
@@ -618,7 +629,7 @@ def main() -> int:
     search.add_argument('text', nargs='?', default='')
     search.add_argument('--class', dest='claim_class')
     search.add_argument('--uncertainty', choices=('low', 'medium', 'high'))
-    search.add_argument('--state', choices=('active', 'retired'))
+    search.add_argument('--state', choices=('active', 'retired', 'withdrawn'))
     search.add_argument('--offset', type=int, default=0)
     search.add_argument('--kind',choices=CANONICAL_ROOTS,default='claims')
     temporal = sub.add_parser('valid-at')

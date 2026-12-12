@@ -76,7 +76,7 @@ class ReportPassageTargetTests(unittest.TestCase):
 
         base = admitted(self.parent)
         self.correction['report_passage_target']['submission_sha256'] = '0' * 64
-        with self.assertRaisesRegex(Invalid, 'digest differs from the parent closure'):
+        with self.assertRaisesRegex(Invalid, 'digest differs from every admitted edition of the parent'):
             validate_state(base | state_for(self.correction), ROOT)
 
     def test_target_is_optional_and_requires_one_valid_passage_in_protocol_1_3(self):

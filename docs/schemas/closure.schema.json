@@ -4,7 +4,9 @@
     "schema_version": {
       "enum": [
         "1.0",
-        "1.1"
+        "1.1",
+        "1.2",
+        "1.3"
       ]
     },
     "id": {
@@ -47,6 +49,7 @@
             "enum": [
               "created",
               "merged",
+              "updated",
               "rejected",
               "deferred"
             ]
@@ -120,6 +123,14 @@
           },
           "uniqueItems": true
         },
+        "studies": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
         "briefs": {
           "type": "array",
           "items": {
@@ -175,6 +186,14 @@
           "uniqueItems": true
         },
         "questions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "studies": {
           "type": "array",
           "items": {
             "type": "string",
@@ -239,6 +258,18 @@
         "created_connectors": {
           "type": "integer",
           "minimum": 0
+        },
+        "updated_claims": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "withdrawn_claims": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "released_claims": {
+          "type": "integer",
+          "minimum": 0
         }
       },
       "required": [
@@ -294,6 +325,19 @@
         "type": "object"
       }
     },
+    "admission_decisions": {
+      "description": "Decisions as supplied, before resolving local IDs or adding follow-up work.",
+      "type": "object",
+      "properties": {
+        "claims": {"type": "object", "additionalProperties": {"type": "object"}},
+        "connection_review": {"type": "object", "additionalProperties": {"type": "object"}},
+        "follow_up_gaps": {"type": "array", "items": {"type": "string"}},
+        "model_operations": {"type": "array", "items": {"type": "object"}},
+        "expected_model_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      },
+      "required": ["claims", "connection_review", "follow_up_gaps"],
+      "additionalProperties": false
+    },
     "model_base_sha256": {
       "type": "string",
       "pattern": "^[0-9a-f]{64}$"
@@ -301,6 +345,169 @@
     "model_decisions_sha256": {
       "type": "string",
       "pattern": "^[0-9a-f]{64}$"
+    },
+    "worth_reassessments": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "claim_id": {
+            "type": "string",
+            "pattern": "^C-[0-9a-f]{32}$"
+          },
+          "operation_id": {
+            "description": "Null when the combined evidence puts a new claim at medium on admission.",
+            "type": ["string", "null"],
+            "minLength": 1
+          },
+          "submission_id": {
+            "type": "string",
+            "pattern": "^RUN-[0-9a-f]{32}$"
+          },
+          "edition": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "uncertainty_before": {
+            "const": "low"
+          },
+          "uncertainty_after": {
+            "const": "medium"
+          },
+          "worth": {
+            "$ref": "#/$defs/worth"
+          },
+          "sharing": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "study_id": {
+                  "type": "string",
+                  "pattern": "^T-[0-9a-f]{32}$"
+                },
+                "other_study_id": {
+                  "type": "string",
+                  "pattern": "^T-[0-9a-f]{32}$"
+                },
+                "sent_study_key": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "sent_other_study_key": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "entry": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "study_id",
+                "other_study_id",
+                "sent_study_key",
+                "sent_other_study_key",
+                "entry"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "claim_id",
+          "operation_id",
+          "submission_id",
+          "edition",
+          "uncertainty_before",
+          "uncertainty_after",
+          "worth",
+          "sharing"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "edition": {
+      "description": "The edition of a schema 1.4 contribution this closure admits.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "retired_by_omission": {
+      "description": "Questions and relationships retired only because they were omitted, with their previous state and review count.",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {"pattern": "^[QR]-[0-9a-f]{32}$"},
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "state": {"enum": ["open", "resolved", "active"]},
+          "reviews": {"type": "integer", "minimum": 0}
+        },
+        "required": ["state", "reviews"],
+        "additionalProperties": false
+      }
+    },
+    "answer_rechecks": {
+      "description": "Claims with answers that lost cited evidence in this edition.",
+      "type": "array",
+      "items": {"type": "string", "pattern": "^C-[0-9a-f]{32}$"},
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "releases": {
+      "description": "Claims an earlier edition of the run supported and this edition no longer does. A claim left with no other run's evidence is withdrawn; one that keeps other evidence stays active. Each lists the claims using it as a premise, which maintenance rechecks.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "claim_id": {
+            "type": "string",
+            "pattern": "^C-[0-9a-f]{32}$"
+          },
+          "reason": {
+            "enum": [
+              "missing",
+              "statement_changed",
+              "class_changed",
+              "uncertainty_changed",
+              "envelope_differs",
+              "scope_differs",
+              "not_admitted"
+            ]
+          },
+          "withdrawn": {
+            "type": "boolean"
+          },
+          "replaced_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^C-[0-9a-f]{32}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dependents": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^C-[0-9a-f]{32}$"
+            },
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "claim_id",
+          "reason",
+          "withdrawn",
+          "replaced_by",
+          "dependents"
+        ],
+        "additionalProperties": false
+      }
     }
   },
   "required": [
@@ -343,7 +550,11 @@
       "then": {
         "properties": {
           "schema_version": {
-            "const": "1.1"
+            "enum": [
+              "1.1",
+              "1.2",
+              "1.3"
+            ]
           }
         },
         "required": [
@@ -352,6 +563,298 @@
           "model_decisions_sha256"
         ]
       }
+    },
+    {
+      "if": {
+        "required": [
+          "worth_reassessments"
+        ]
+      },
+      "then": {
+        "properties": {
+          "schema_version": {
+            "enum": [
+              "1.2",
+              "1.3"
+            ]
+          }
+        },
+        "required": [
+          "model_operations"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "schema_version": {
+            "const": "1.2"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "worth_reassessments"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "schema_version": {
+            "const": "1.3"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "edition",
+          "admission_decisions",
+          "model_operations",
+          "model_base_sha256",
+          "model_decisions_sha256"
+        ],
+        "properties": {
+          "counts": {
+            "required": [
+              "updated_claims",
+              "withdrawn_claims",
+              "released_claims"
+            ]
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "edition"
+              ]
+            },
+            {
+              "required": [
+                "releases"
+              ]
+            },
+            {"required": ["retired_by_omission"]},
+            {"required": ["answer_rechecks"]}
+          ]
+        },
+        "properties": {
+          "counts": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "updated_claims"
+                  ]
+                },
+                {
+                  "required": [
+                    "withdrawn_claims"
+                  ]
+                },
+                {
+                  "required": [
+                    "released_claims"
+                  ]
+                }
+              ]
+            }
+          },
+          "claim_dispositions": {
+            "items": {
+              "properties": {
+                "disposition": {
+                  "not": {
+                    "const": "updated"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
-  ]
+  ],
+  "$defs": {
+    "worth": {
+      "type": "object",
+      "properties": {
+        "exact": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]+(/[0-9]+)?$"
+        },
+        "decimal": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]{4}$"
+        },
+        "at_least_1_8": {
+          "type": "boolean"
+        },
+        "studies": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^T-[0-9a-f]{32}$"
+              },
+              "key": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "key"
+            ],
+            "additionalProperties": false
+          },
+          "uniqueItems": true
+        },
+        "pairs": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "properties": {
+              "study_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^T-[0-9a-f]{32}$"
+                },
+                "minItems": 2,
+                "maxItems": 2,
+                "uniqueItems": true
+              },
+              "linked": {
+                "type": "boolean"
+              },
+              "shared": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "size": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "other_size": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "flagged": {
+                "type": "boolean"
+              },
+              "unknown": {
+                "type": "boolean"
+              },
+              "correlation": {
+                "type": "object",
+                "properties": {
+                  "exact": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "decimal": {
+                    "type": "string",
+                    "pattern": "^[0-9]+\\.[0-9]{4}$"
+                  }
+                },
+                "required": [
+                  "exact",
+                  "decimal"
+                ],
+                "additionalProperties": false
+              },
+              "analysis_population": {
+                "description": "The analysis population whose sharing entries the pair used, or null when none settled it.",
+                "anyOf": [
+                  {
+                    "enum": [
+                      "intention_to_treat",
+                      "per_protocol"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "other": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "other"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "state": {
+                        "enum": [
+                          "unknown",
+                          "unreported",
+                          "not_applicable"
+                        ]
+                      },
+                      "note": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "state"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "study_ids",
+              "linked",
+              "shared",
+              "size",
+              "other_size",
+              "flagged",
+              "unknown",
+              "correlation",
+              "analysis_population"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "exact",
+        "decimal",
+        "at_least_1_8",
+        "studies",
+        "pairs"
+      ],
+      "additionalProperties": false
+    }
+  }
 }

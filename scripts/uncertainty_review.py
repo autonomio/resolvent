@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 
+from scripts.model import CLOSURES, admission_closures, admitted_input_path, family, provenance_items
 from scripts.temporal import temporal_scope
 
 FIELDS = {'uncertainty', 'uncertainty_review', 'freshness'}
@@ -127,7 +128,7 @@ def horizon(value):
     return result
 
 
-def report(run, claims):
+def report(run: dict, claims: dict, targets: dict | None = None) -> dict:
     """Writer grade, auditor review, prior check and review horizon per admitted candidate.
 
     `claims` are the canonical claims of the destination revision being read. The
@@ -138,7 +139,8 @@ def report(run, claims):
     entries = meta.get('claim_metadata')
     if not isinstance(entries, dict):
         return {}
-    from scripts.world_control import canonical_id  # Deferred: the writer loads this module through model operations.
+    from scripts.editions import support_ids
+    mapped = support_ids(run, targets or {})['evidence']
     rows, audit = audit_rows(meta)
     names = meta['id_map'].get('claims') if isinstance(meta.get('id_map'), dict) else None
     originals = {}
@@ -182,7 +184,7 @@ def report(run, claims):
             verdict = clip(text(checks[0], 'assessment')) or None
         found = {'status': 'assessed' if recommended else 'not_assessed', 'recommended_uncertainty': recommended,
                  'reason_preview': clip(text(raw, 'reason')),
-                 'evidence_ids': strings([canonical_id(run['id'], 'evidence', e) for e in basis], notes) if recommended else [],
+                 'evidence_ids': strings([mapped[e] for e in basis], notes) if recommended and basis else [],
                  'original_evidence_ids': strings(raw.get('original_evidence_ids'), notes),
                  'producer_audit': audit, 'audit_verdict': verdict, 'prior': None}
         identity = text(raw, 'prior_claim_id')
@@ -214,17 +216,18 @@ def supplied_assessments(provenance, claims, read=lambda run: run):
     Preserved writer/auditor metadata and horizons are reported beside, never applied to, the grade.
     """
     result = {cid: [] for cid in claims}
-    runs = {r['id']: r for r in provenance.values() if r.get('id', '').startswith('RUN-')}
-    for receipt in provenance.values():
-        if receipt.get('id', '').startswith('BC-'):
-            run = read(runs[receipt['submission_id']])
+    for path, receipt in sorted(provenance_items(provenance)):
+        if family(path) in CLOSURES:
+            run = read(provenance[admitted_input_path(receipt)])
+            ref = run['id'] + (f"/{receipt['edition']}" if 'edition' in receipt else '')
             candidates = {r['id']: r for r in run['claims']}
-            reported = report(run, claims)
+            targets = {d['candidate_id']: d['claim_id'] for d in receipt['claim_dispositions']}
+            reported = report(run, claims, targets)
             for disposition in receipt['claim_dispositions']:
                 cid = disposition['claim_id']
                 if cid is not None:
                     candidate = candidates[disposition['candidate_id']]
-                    result[cid].append({'id': run['id'] + '#' + candidate['id'],
+                    result[cid].append({'id': ref + '#' + candidate['id'],
                         'kind': 'supplied_assessment', 'uncertainty': candidate['uncertainty'],
                         'disposition': disposition['disposition'], **reported.get(candidate['id'], {})})
     return result
@@ -233,8 +236,9 @@ def supplied_assessments(provenance, claims, read=lambda run: run):
 def reviewed_claims(idx):
     """Admitted claim IDs whose candidates carried an `uncertainty_review`, with those runs."""
     result = {}
-    for closure in idx.get('closure', {}).values():
-        run = idx['submission'][closure['submission_id']]
+    for closure in admission_closures(idx):
+        rid = closure['submission_id']
+        run = idx['edition'][f"{rid}/{closure['edition']}"] if 'edition' in closure else idx['submission'][rid]
         entries = run['method_metadata'].get('claim_metadata')
         for d in closure['claim_dispositions'] if isinstance(entries, dict) else ():
             entry = entries.get(d['candidate_id'])

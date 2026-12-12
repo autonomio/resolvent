@@ -28,14 +28,14 @@ import yaml
 if __package__ in (None, ''):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from scripts.answers import admitted_set, capacity, grid
-from scripts.model import MAX_FILE_BYTES, Invalid, StrictLoader, read_data
+from scripts.model import MAX_FILE_BYTES, Invalid, StrictLoader, edition_number, edition_path, read_data, receipt_ref
 
 LEDGER_VERSION = '1.2'
-GROUPS = ('claims', 'evidence', 'sources', 'graph', 'questions')
+GROUPS = ('claims', 'evidence', 'sources', 'graph', 'questions', 'studies')
 # Closures and completed maintenance carry the repository's recorded model judgments.
 JUDGMENT_ROOTS = ('briefs/closed', 'maintenance')
-# A record's fixed location: one YAML file directly inside its folder.
-RECORD_PATH = re.compile(rb'(?:claims|evidence|sources|graph|questions|maintenance|briefs/closed)/[^/]+\.yaml')
+RECORD_PATH = re.compile(rb'(?:claims|evidence|sources|graph|questions|studies|maintenance|briefs/closed'
+                         rb'|briefs/closed/editions/[^/]+)/[^/]+\.yaml')
 # A source kind fixes what sort of thing stands at the origin. It is never a quality rating.
 STRATA = {'publication': 'observational', 'web': 'observational',
           'conversation': 'testimonial', 'interview': 'testimonial',
@@ -104,7 +104,7 @@ def collect_operations(provenance) -> dict:
         if not isinstance(record, dict) or record.get('status', 'completed') != 'completed':
             continue
         for op in record.get('model_operations') or []:
-            found[f"{record['id']}#{op['id']}"] = op
+            found[f"{receipt_ref(record)}#{op['id']}"] = op
     return found
 
 
@@ -124,7 +124,7 @@ def collect_reviews(provenance) -> dict:
         subjects.update(claim_id for op in record.get('model_operations') or []
                         if op['kind'] == 'reassessment' for claim_id in op['subject_ids'])
         if subjects or record_id.startswith('M-'):
-            reviews[record_id] = sorted(subjects)
+            reviews[receipt_ref(record)] = sorted(subjects)
     return reviews
 
 
@@ -316,7 +316,8 @@ def ledger(records: dict) -> dict:
         'inert': {
             'unattached_evidence': len(m.unattached_evidence),
             'unattached_sources': len(m.unattached_sources),
-            'retired_claims': len(m.records['claims']) - len(m.claims),
+            'retired_claims': sum(c['state'] == 'retired' for c in m.records['claims'].values()),
+            'withdrawn_claims': sum(c['state'] == 'withdrawn' for c in m.records['claims'].values()),
             'retired_connectors': len(m.records['graph']) - len(m.connectors),
         },
         'concentration': {
@@ -588,7 +589,7 @@ def delta(before: dict, after: dict) -> dict:
             verdict = ('reactivated' if claim_id in before.get('claims', {}) else
                        'new_claim_new_origin' if gained & entered else 'new_claim_known_origins')
         elif was and not now:
-            verdict = 'retired' if claim_id in after.get('claims', {}) else 'removed'
+            verdict = after.get('claims', {}).get(claim_id, {}).get('state', 'removed')
         else:
             # The same source records resolving to another origin is an identity change, not a change of support.
             verdict = ('origin_reidentified' if (gained or lost) and p_old == p_new else
@@ -606,7 +607,7 @@ def delta(before: dict, after: dict) -> dict:
                 verdict = 'reassessed' if changed else 'unmeasured_edit'
         loss = []
         if was and not now:
-            loss.append('retired')
+            loss.append(verdict)
         if was and now and lost and p_old - p_new:
             loss.append('support_withdrawn')
         if was and now and GRADE.get(r_new.get('uncertainty'), 0) > GRADE.get(r_old.get('uncertainty'), 0):
@@ -992,8 +993,7 @@ class History:
         judgments = []
         for path, oid in entries:
             record = self.cache[oid]
-            if record['id'] != path.rsplit('/', 1)[1][:-len('.yaml')]:
-                raise Invalid('Record ID does not match its file name')
+            check_location(path, record)
             if path.startswith(JUDGMENT_ROOTS):
                 judgments.append(record)
             else:
@@ -1139,14 +1139,27 @@ def ci_report(history: 'History', before: str, after: str, out: Path | None, wit
     write(summary_history(replayed, reason))
 
 
+def check_location(path: str, record: dict) -> None:
+    """Check that an archived record is filed under its own ID and edition."""
+    if path.startswith('briefs/closed/editions/'):
+        identity = record.get('id')
+        if not isinstance(identity, str) or 'edition' not in record or path != edition_path(
+                'edition_closure', identity, edition_number(record)):
+            raise Invalid('Edition closure does not match its file name')
+    elif record.get('id') != Path(path).stem:
+        raise Invalid('Record ID does not match its file name')
+
+
 def working_tree(root: Path) -> dict:
     """Records in a checkout, through the compiler's own reader."""
     def load(folder: str) -> list[dict]:
         found = []
-        for path in sorted((Path(root) / folder).glob('*.yaml')):
+        paths = list((Path(root) / folder).glob('*.yaml'))
+        if folder == 'briefs/closed':
+            paths.extend((Path(root) / folder).glob('editions/*/*.yaml'))
+        for path in sorted(paths):
             record = read_data(path)
-            if record.get('id') != path.stem:
-                raise Invalid('Record ID does not match its file name')
+            check_location(path.relative_to(root).as_posix(), record)
             found.append(record)
         return found
     records = {group: {record['id']: record for record in load(group)} for group in GROUPS}

@@ -14,7 +14,7 @@ import yaml
 
 from scripts.answers import admitted_set
 from scripts.information import (GROUPS, Commitment, History, Invalid, Measure, bits, commitment_delta, delta, ledger,
-                                 origin_key, period_end, poisson_quantile, wilson)
+                                 origin_key, period_end, poisson_quantile, wilson, working_tree)
 
 
 def source(sid: str, uri: str | None, *, kind='publication', title='T', **extra) -> dict:
@@ -52,6 +52,14 @@ def gain(report: dict) -> dict:
 
 
 class Ledger(unittest.TestCase):
+    def test_withdrawn_claims_are_distinct_from_retired_claims(self):
+        before, after = world(), world()
+        after['claims']['C-a']['state'] = 'withdrawn'
+        inert = ledger(after)['inert']
+        self.assertEqual((inert['withdrawn_claims'], inert['retired_claims']), (1, 0))
+        entry = delta(before, after)['claims']['C-a']
+        self.assertEqual((entry['verdict'], entry['loss']), ('withdrawn', ['withdrawn']))
+
     def test_counts_origins_not_passages(self):
         totals = ledger(world())['totals']
         self.assertEqual((totals['claims'], totals['origins'], totals['links'], totals['citations']), (3, 3, 4, 5))
@@ -453,6 +461,27 @@ class Currency(unittest.TestCase):
         self.assertEqual(found['attrition']['loss_per_claim_day']['interval95'][0], 0.0)
         self.assertGreater(found['attrition']['loss_per_claim_day']['interval95'][1], 0.0)
         self.assertEqual(found['attrition']['loss_per_review'], {'estimate': None, 'interval95': None})
+
+    def test_edition_receipts_count_once_each_in_git_and_the_working_tree(self):
+        bc = 'BC-' + '1' * 32
+        op = {'id': 'grade', 'kind': 'reassessment', 'subject_ids': ['C-a']}
+        receipt = {'id': bc, 'edition': 2, 'model_operations': [op]}
+        state = world()
+        state['studies']['T-a'] = {'id': 'T-a'}
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.history(root, [(0, state, [receipt])])
+            folder = root / 'briefs' / 'closed' / 'editions' / bc
+            folder.mkdir(parents=True)
+            for n in (1, 2):
+                (folder / f'{n}.yaml').write_text(yaml.safe_dump(dict(receipt, edition=n)))
+            repo_git(root, 'add', '.')
+            repo_git(root, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'editions')
+            current = working_tree(root)
+            self.assertEqual(History(root).records('HEAD'), current)
+            self.assertEqual(current['studies'], state['studies'])
+            self.assertEqual(set(current['reviews']), {bc + '/1', bc + '/2'})
+            self.assertEqual(set(current['operations']), {bc + '/1#grade', bc + '/2#grade'})
 
     def test_admission_and_maintenance_reassessments_count_once_per_record(self):
         first, second = world(), world()

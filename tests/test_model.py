@@ -1,13 +1,45 @@
 """Synthetic software fixtures only; never seed claims for a real world model."""
 from __future__ import annotations
-import copy,hashlib,json,subprocess,sys,tempfile,tracemalloc,unittest
+
+import atexit
+import copy
+import hashlib
+import json
 from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import tracemalloc
+import unittest
 from unittest import mock
-ROOT=Path(__file__).resolve().parent.parent
-sys.path.insert(0,str(ROOT))
+
+from jsonschema.exceptions import SchemaError
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from scripts import model
-from scripts.model import Invalid,load_state,read_data,validate_delta,validate_state
-from scripts.world_control import apply_changes,canonical_id,plan_admission
+from scripts.model import Invalid, checked_validator, load_state, read_data, validate_delta, validate_state
+from scripts.world_control import apply_changes, canonical_id, plan_admission
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def protocol_1_4_root() -> Path:
+    """Build an isolated test policy that accepts 1.4 without changing the released schema."""
+    root = Path(tempfile.mkdtemp(prefix='resolvent-1.4-'))
+    atexit.register(shutil.rmtree, root, True)
+    for entry in ROOT.iterdir():
+        if entry.name != 'docs':
+            (root / entry.name).symlink_to(entry)
+    shutil.copytree(ROOT / 'docs', root / 'docs')
+    path = root / 'docs/schemas/submission.schema.json'
+    schema = json.loads(path.read_text())
+    schema['properties']['schema_version']['enum'].append('1.4')
+    path.write_text(json.dumps(schema, indent=2, ensure_ascii=False) + '\n')
+    return root
+
+
+PROTOCOL_1_4 = protocol_1_4_root()
 # libyaml is None only where PyYAML was built without it.
 PARSERS={'libyaml':model.LibyamlLoader,'pure Python':model.PythonLoader}
 
@@ -38,9 +70,20 @@ def contribution(method='research',token='1'*32):
 def decisions(p,action='accept'):
  return {'claims':{c['id']:{'action':action,'reason':'Synthetic software-test decision.'} for c in p['claims']},
          'connection_review':({c['id']:{'considered_claim_ids':[],'outcome':'no_justified_connection','reason':'Synthetic isolated fixture.'} for c in p['claims']} if action in ('accept','merge') else {}),'follow_up_gaps':[]}
-def state_for(p):return {f"input-artefacts/{p['id']}.json":p}
+def state_for(p):
+    state = {f"input-artefacts/{p['id']}.json": p}
+    if p.get('schema_version') == '1.4':
+        state[model.edition_path('edition', p['id'], model.edition_number(p))] = p
+    return state
+
+
 def admitted(p=None):
- p=p or contribution();s=state_for(p);s.update(plan_admission(s,p['id'],decisions(p),ROOT));return s
+    p = p or contribution()
+    state = state_for(p)
+    state.update(plan_admission(state, p['id'], decisions(p), PROTOCOL_1_4))
+    return state
+
+
 def write_state(root,state):
  for path,record in state.items():
   p=root/path;p.parent.mkdir(parents=True,exist_ok=True)
@@ -48,7 +91,20 @@ def write_state(root,state):
   else:apply_changes(root,{path:record})
 
 class ModelTests(unittest.TestCase):
+ def test_each_distinct_schema_is_checked_against_the_metaschema_once(self):
+  schema={'type':'object','required':['id']}
+  self.assertIs(checked_validator(schema),checked_validator(dict(schema)))
+  self.assertIsNot(checked_validator(schema),checked_validator({**schema,'required':['name']}))
+  with self.assertRaises(SchemaError):
+   checked_validator({'type':5})
+
  def test_empty(self):self.assertEqual(validate_state({},ROOT,True),{})
+ def test_schema_1_4_is_not_yet_accepted(self):
+  p=contribution()
+  p['schema_version']='1.4'
+  with self.assertRaisesRegex(Invalid,'schema_version'):
+   validate_state(state_for(p),ROOT)
+  validate_state(state_for(p),PROTOCOL_1_4)
  def test_proposal_not_admitted(self):
   s=state_for(contribution());validate_state(s,ROOT)
   with self.assertRaisesRegex(Invalid,'Awaiting admission'):validate_state(s,ROOT,True)
@@ -209,6 +265,12 @@ class ModelTests(unittest.TestCase):
    s[path]['uncertainty']='medium';write_state(root,{path:s[path]})
    with self.assertRaisesRegex(Invalid,'Unrecorded'):validate_delta(root,base,s)
  def test_a_delta_holds_digests_and_parses_only_the_base_files_it_changes(self):
+  self.check_delta_memory(ROOT)
+
+ def test_edition_replay_hashes_the_model_without_holding_its_serialization(self):
+  self.check_delta_memory(PROTOCOL_1_4)
+
+ def check_delta_memory(self, policy):
   # 24 admitted runs with 128 KiB excerpts. The delta admits a run restating the first claim, so it adds files
   # and updates that one base claim.
   base={}
@@ -216,7 +278,12 @@ class ModelTests(unittest.TestCase):
    p=contribution(token=f'{i:032x}');p['claims'][0]['statement']=f'The synthetic fixture value {i} is 7.'
    p['sources'][0]['excerpt']='Synthetic excerpt text.'+' Synthetic excerpt text.'*5500;base.update(admitted(p))
   p=contribution(token='f'*32);p['claims'][0]['statement']='The synthetic fixture value 0 is 7.'
-  head=copy.deepcopy(base);head.update(state_for(p));head.update(plan_admission(head,p['id'],decisions(p),ROOT))
+  if policy==PROTOCOL_1_4:
+   p['schema_version']='1.4'
+   self.assertEqual(model.digest(base,stream=True),model.digest(base))
+  head=copy.deepcopy(base)
+  head.update(state_for(p))
+  head.update(plan_admission(head,p['id'],decisions(p),policy))
   claim='claims/'+canonical_id('RUN-'+'0'*32,'claims','c1')+'.yaml'
   self.assertNotEqual(base[claim],head[claim])
   with tempfile.TemporaryDirectory() as a,tempfile.TemporaryDirectory() as b:

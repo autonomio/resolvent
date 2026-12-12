@@ -17,8 +17,10 @@ recorded, not that a proposition is infallible or universal.
 
 Uncertainty is ordinal: **low** = comparatively well-supported within stated scope;
 **medium** = material limitations/indirectness remain; **high** = substantial doubt,
-sparse evidence or an untested assumption. Low uncertainty requires independent
-inspected evidence in this MVP; it never means certainty. Do not translate these
+sparse evidence or an untested assumption. Low uncertainty requires a
+[worth](#worth-schema-14) of at least 1.8 when the claim's envelope names its studies,
+and independent inspected evidence when it has no envelope or no design; it never
+means certainty. Do not translate these
 labels into numerical probabilities without a separately reviewed calibration.
 
 ## Temporal semantics (schema/protocol 1.1)
@@ -213,11 +215,18 @@ Its parts are all optional:
 
 - `scope`: where the claim holds, twice over. `observed` is where the evidence was
   gathered; `asserted` is where the claim says it applies. Each has `population`,
-  `interventions`, `comparators`, `setting`, `conditions` and `time`, as written.
+  `interventions`, `comparators`, `setting`, `conditions` and `time`, as written,
+  and `quantities`: each dose, duration, age or sample size the scope states, typed.
 - `outcome`: what the assertion is about: `name`, `measurement`, `metric`, `unit`,
-  `time_point` and `comparison`, as written. Units are never converted.
+  `time_point` and `comparison`, as written. Units are never converted. The
+  `time_point` may be typed: a `value`, its `unit` (day, week, month or year) and
+  the start it is counted `from` (randomization, start or end of treatment, or
+  another the study names), as in week 6 from the start of treatment. Each part
+  may be unknown, unreported or not applicable, and a span may tie the value to the
+  statement. A time point the study gives in words only stays text.
 - `assertion`: the `relation` (causal, associative, descriptive, comparative,
-  predictive or existential), the `value` and the statistical `uncertainty`.
+  predictive or existential), the `value`, the statistical `uncertainty` and the
+  statistical `test`.
 - `design`: the `study_ids` of the study records the evidence comes from.
 - `provenance`: the claim's own `evidence_ids` and `source_ids`, and a `derivation`
   saying whether the value was `reported` or `calculated`, with the method and its
@@ -237,10 +246,56 @@ A value has a `type`, and each type has one shape:
 | `directional` | `direction`: increase, decrease or no_change | an increase |
 | `boolean` | `present` | present |
 | `qualitative` | `text` | altered morphology |
+| `group_comparison` | `outcome_kind`, `groups`, `proportion_scale` | 27/35 versus 20/34 |
+
+The assertion carries the numbers the statement states, and only those. A value
+the producer calculated from the statement's numbers, such as a risk ratio from two
+groups' counts, belongs in the assertion only when the statement states it; when
+it does not, the value stays with the producer's results and the assertion's
+`value` is left out or `unstated`.
+
+A group comparison sets each group's result side by side. Its `outcome_kind` is
+`binary` or `continuous`, and each of its `groups` has a `role`, `intervention` or
+`comparator`, or `unstated` when the producer cannot tell which, and an optional
+`name`. A binary
+group carries its `events`, its `total` and its `proportion`, and the comparison
+then says whether proportions are a `percent` or a `fraction` in
+`proportion_scale`. A continuous group carries its `mean`, its `sd` and its `size`.
+Any of these may be `unstated` while the rest are kept: "18/20 (90%)" is a binary
+group with events 18, total 20 and proportion 90, and "92.1% of 38" one with
+proportion 92.1 and total 38.
+
+A `test` records a statistical test the statement reports: the `statistic`, which
+is `p` unless the statement names another, the `comparison`, `=` or `<`, the
+`value`, and the `test` used when the statement names it. "p = 0.16" is
+`{"comparison": "=", "value": {"decimal": "0.16"}}`, and "p < 0.05" uses `<`.
+
+A scope quantity is a dose, duration or age the scope states, in `kind`. It has a
+`unit` as written, a single `value` or a range from `low` to `high`, and may name
+its `subject`, such as the intervention a dose or duration belongs to, and a
+`statistic` when it summarises a group, such as a mean age. "aged 6–16 years" is
+an age from 6 to 16 years, "inulin 900 mg daily" a dose of 900 mg of inulin, and
+"mean age 43.5 years" an age whose value is 43.5 and statistic is mean. A
+`sample_size` is a whole count of people with what it counts as its `unit`: "76
+patients" is a sample size of 76 patients. It is a total, or one count per
+`analysis_population` (`intention_to_treat`, `per_protocol`, `{"other": "<name as
+the study gives it>"}`, or unstated), so "38 randomized per arm and 24 per-protocol
+completers" is two sample sizes. For each subject and unit, a scope can give
+one total and one count per analysis population. The observed and asserted
+scopes each have their own counts. Only a sample size names an analysis population.
+A number the statement writes with a power of ten, such as 5 × 10^9, is written
+out in full, 5000000000, and its span is the words that write it.
 
 Statistical uncertainty is typed as the source reports it: a `confidence_interval`
 with its `level`, `low` and `high`; a `standard_deviation` or `standard_error` with
-one `number`; or an `interquartile_range` with `low` and `high`. A distribution's
+one `number`; an `interquartile_range` with `low` and `high`; a `range` with the
+`minimum` and `maximum` the study reports, often given beside a median in small
+studies; or `other`, with one `text` holding the precision exactly as the study
+names it, such as a coefficient of variation or a 10th–90th percentile interval.
+Resolvent keeps an `other` as given and never calculates with it. `other` is only
+for a form the study names: a value whose kind the study does not state, such as
+"± 2.1" with no label, keeps its `number` with the `kind` unreported, and is never
+treated as a standard deviation. A distribution's
 spread, such as "mean 23%, SD 4%", is the mean as a distributional value and the SD
 as its uncertainty. Statistical uncertainty is a property of a number. The claim's
 ordinal `uncertainty` and the envelope's assessments are separate judgements, and
@@ -249,23 +304,53 @@ none of the three is derived from another.
 Every number is exact decimal text in `decimal`, as answer ranges are, so `0.10`
 stays `0.10`. A number may carry a `span`: its `start` and `end` in the statement,
 counted in Unicode code points with the end excluded, and the `text` found there.
-The span's text is in the statement at that position, and its digits are the
-decimal's digits in order.
+The span must quote the statement exactly at that position. The number must
+match the decimal in sign, digits and decimal point. A leading plus and the
+minus sign − are allowed. Thousands may be separated by a comma, thin space,
+non-breaking space or narrow non-breaking space. The same separator must divide
+the integer into groups of three digits after the first one to three digits.
+An ordinary space can separate two different numbers, so it does not count as
+a thousands separator.
+
+A power of ten is valid when its value equals the decimal exactly. The mantissa
+may carry a sign. It may be followed by ×, x or · and 10 with the exponent
+after ^ or in superscript. The form 5e9 is also valid. Both 5e9 and 5 × 10^9
+represent 5000000000.
+
+An envelope's numbers hold together: each low is at most its high and each
+minimum at most its maximum; a confidence level lies above 0 and at most 100; a
+standard deviation or error, a dose, duration, age or sample size, and a group's
+events, total, SD and size are never negative; a binary group's proportion lies
+within its `proportion_scale`, 0 to 1 or 0 to 100; and the groups of one
+comparison, like the groups of one study design, have distinct names.
 
 Partial specification has four states. An absent part or field was not recorded.
-A field set to `{"state": ...}` was looked for, and is `unknown`, `unreported` by the
-source, or `not_applicable` to this claim, with an optional `note`. The state
-applies to one field, so the rest are kept: a confidence interval whose level is
-unreported keeps its bounds, and an interval with one reported bound keeps that
-bound, and a calculated value whose method is unreported keeps its inputs. A
-value's `type`, an uncertainty's, derivation's or assessment's `kind`, a number's
-`decimal`, a span, and the identifiers and references a record points with are
-always stated. An empty envelope is valid.
+A field set to `{"state": ...}` was checked. Its value may be `unknown`,
+`unreported` by the source or `not_applicable` to the claim. A note may explain
+why. Each state applies to one field. A confidence interval can keep its bounds
+when the level is missing. A calculated value can keep its inputs when the
+source omits the method.
 
-Schema 1.4 defines the envelope in `docs/schemas/submission.schema.json`. Version
-1.4 is not yet accepted, so no contribution carries an envelope until admission
-can carry it into the canonical claim. Earlier versions reject the field. The
-existing claim fields remain, and are deprecated only once readers use the envelope.
+A value must specify its `type`, and a derivation or assessment must specify
+its `kind`. An uncertainty may keep its number when the source leaves its
+`kind` unreported. A number must give its `decimal`. Spans, identifiers and
+references must be complete when present. An empty envelope is valid.
+
+Schema 1.4 defines the envelope in `docs/schemas/submission.schema.json`, and
+earlier versions reject the field. Version 1.4 is not yet accepted by a world's
+governance, so no contribution carries it until a release accepts it. Admission checks what the schema cannot: each
+span holds its text at its position in the statement and writes the decimal, a
+binary group's events are no more than its total, `design.study_ids` names study records in the same contribution, the
+provenance names the claim's own evidence and the contribution's sources, and an
+assessment that names a study uses its ID in `design`. The canonical claim keeps the
+envelope with every reference replaced by a canonical ID, and its studies by
+[study record](#study-records-schema-14) IDs, and its spans still hold in the
+claim's statement. A candidate with an envelope joins an existing claim only when
+that claim has no envelope or the same one, and its spans hold in that claim's
+statement; otherwise it becomes a claim of its own. A candidate without an envelope, such as one from
+a contribution before 1.4, joins a claim as before and leaves its envelope as it
+is. The existing claim fields remain, and are deprecated only once readers
+use the envelope.
 
 ## Study records (schema 1.4)
 
@@ -290,22 +375,47 @@ Records that share any identifier are the same study. A contribution lists each
 study, each of its groups and each shared outcome once.
 
 The producer never chooses the study's key. Resolvent assigns it from the study's
-identifiers in a fixed registry order, never hashed, and an assigned key never
-changes. When two records turn out to be the same study, the key that comes first
-in that order wins, and the other stays an alias that still resolves.
+identifiers in a fixed registry order, never hashed:
+
+1. its registration numbers, sorted;
+2. the main report's DOI, OpenAlex ID and PubMed ID, in that order;
+3. each other report's DOI, OpenAlex ID and PubMed ID, in that order, report by
+   report in the order listed.
+
+When several runs' records describe one study, their main reports come first, in
+the order the records arrived, and then their other reports. The first identifier
+is the key; the others are aliases. When two records turn out to be the same study, the key that comes first
+in that order wins, and the other stays an alias that still resolves. A study one
+run sends that shares an identifier with one canonical study record joins it, and
+the key is assigned again over every run's identifiers, so a later run that adds a
+registration number re-keys a study first keyed by its DOI. A study that shares
+identifiers with two or more records is refused, so a person decides which study it
+is.
 
 `design` holds the study's `type`, `population`, `sample_size`, `groups` with their
 sizes, `controls`, `procedures`, `analysis` and `funding`, each as reported or in
 one of the unstated states. Counts are integers.
 
 `sharing` lists the other studies this one shares `participants` or `data` with.
+A link cannot point back to the same study through any of its identifiers.
+Each outcome appears once per analysis population on the link.
 For each outcome they share, a link records the `shared` count, this study's
 `size` and the other study's `other_size`, all counted for that outcome. The
 `outcome` names it by `name` and `time_point`, and by `measurement` where two
 measurements of the same outcome differ, because overlap can differ between
 them: HbA1c at 12 weeks and HbA1c at 24 weeks are separate entries. An unknown
 count is `{"state": "unknown"}`; it still names the outcome, so the link stays
-visible. These counts are the inputs to worth.
+visible. Each entry names its `analysis_population` (`intention_to_treat`,
+`per_protocol`, `{"other": "<name as the study gives it>"}`, or unstated), because a
+study can report one outcome for more than one population, such as 446 by
+intention to treat and 416 per protocol. These counts are the inputs to worth.
+
+Admission stores each study as a canonical study record, `studies/T-<id>.yaml`,
+described by `docs/schemas/studies.schema.json`. It holds the assigned `key`, its
+`aliases`, every run's record as that run sent it (`records`) and a log of every
+match and the identifiers it rested on (`matches`). Canonical claims point to the
+record's `T-` ID, never to its key, so a key that changes rewrites no claim. The
+key a producer sent stays in its input artefact as sent.
 
 ## Editions (schema 1.4)
 
@@ -326,6 +436,126 @@ edition stays byte-identical. `parent_run_id` keeps its meaning: continued resea
 is a new run linked to its parent. Until a world accepts 1.4, a correction is still
 a new run linked through `parent_run_id`.
 
+The latest edition is at `input-artefacts/RUN-x.json`. Every edition, the first
+included, is kept at `input-artefacts/editions/RUN-x/<n>.json`, and each admitted
+edition has its own closure at `briefs/closed/editions/BC-x/<n>.yaml`; the closure
+of the latest admitted edition is also at `briefs/closed/BC-x.yaml`. A closure of
+a 1.4 contribution is closure schema 1.3 and names its `edition`. The next edition
+can be sent once the one before it is closed; until it is admitted, the run awaits
+admission. Earlier editions and their closures never change. A query reads each
+closure once, alongside the edition it admitted. If an author later changes a
+rejected claim, the research record still shows the words the reviewer rejected.
+
+A source or evidence record keeps its ID across editions while its contents and
+the records it points to stay the same. Changing either gives it a new ID.
+Earlier claims and history entries still cite the original records.
+
+Each claim a 1.4 contribution creates or changes records that edition in
+`edition`. When another run adds evidence, the claim’s `history` keeps the
+support it had before that run joined. A run using an older protocol can add
+evidence without changing the last 1.4 edition recorded on the claim.
+
+A later edition treats each claim the run sent before as follows:
+
+- **Sent again with the same statement, class and uncertainty**: the claim is
+  updated in place if this run alone supports it. The new evidence, envelope
+  and valid time replace the earlier ones. If another run also supports the
+  claim, its envelope and time scope stand, whoever first made the claim.
+  The new edition can replace its own evidence. The claim's `history` keeps
+  the earlier record whenever its support changes.
+- **Sent with a changed statement, class or uncertainty, or with an envelope or
+  time scope that differs from a shared claim**: the earlier claim is
+  released and the candidate is admitted as a new claim with a new ID, or joins
+  an existing claim that already says the same, as any candidate does. When the
+  earlier claim is withdrawn, its `replaced_by` names that claim, and that
+  claim's `replaces` lists it; several withdrawn claims can name one
+  replacement. An existing claim joined this way keeps its statement and grade,
+  gains the run's evidence, and goes to maintenance to reassess its grade. No
+  statement or grade changes in place.
+- **Missing, rejected or deferred**: the claim is released.
+
+Several candidates can support one claim. If any still supports it, the run
+keeps the claim. Otherwise the first of those candidates admitted to a new
+destination, in submission order, gives the reason for release and names the
+replacement if the claim is withdrawn. A rejected or deferred candidate never
+takes precedence over an admitted one.
+
+When one run moves its support away from a shared claim, the other runs still
+support it. The claim stays active. Its history keeps the previous evidence,
+envelope and time scope, with `moved_to` naming the destination. The new claim's
+first history entry records its opening evidence and names the shared claim in
+`moved_from`. If the destination already exists, its history gains an entry
+showing what it held before the transfer.
+
+Both entries name the run and edition that moved the support in `moved_in`.
+The snapshot retains its own submission ID and edition. If the destination
+predates editions, the transfer dates the entry and the snapshot shows the
+evidence the destination held before the transfer. The `statement_changed` flag records whether the run changed the wording, ignoring differences in
+spacing. A change to the envelope alone leaves this flag false. Each destination
+has its own link. The closure still records the release.
+
+A released claim left with no other run's evidence is withdrawn: its state becomes
+`withdrawn` and it never changes again. One that keeps other runs' evidence stays
+active without this run's. The closure lists each in `releases`, with the claims
+that use it as an evidence premise. A released claim that stays active has lost
+evidence, and its worth may have changed, so maintenance reassesses its grade;
+maintenance also rechecks each of those dependents. Both stay in the maintenance
+workset until a completed maintenance pass created after the edition reviews them.
+The pass records the claims it reviewed in `reviewed_claim_ids` and the editions
+that prompted the work in `reviewed_editions` (for example, `BC-…/2`). Only
+editions already admitted on the base qualify. This also applies to changes in
+worth. An earlier review of the same claim cannot clear a later edition's work
+by date alone.
+
+An answer stays on an active claim only while the claim keeps all the evidence
+that answer cites. If an edition removes or replaces any of it, the previous
+answer stays in the claim’s history with its original citations. The closure
+lists the claim in `answer_rechecks` so maintenance can review the answer.
+
+A question ID keeps its wording across editions, even when an edition omits it.
+Give a reworded question a new ID so earlier answers retain their meaning.
+Resending the same question preserves its reviewed answer space, focus and
+status. Omitting a question or relationship retires it. If the omission alone
+caused its retirement, sending it again restores its previous state. A resolved
+question stays resolved. A later review takes precedence, including an explicit
+decision to retire the record.
+
+The closure lists records retired solely by omission in `retired_by_omission`.
+Each entry keeps the previous state and the number of completed reviews so
+admission can tell whether anyone reviewed the record while it was absent.
+
+Each edition's closure keeps the original decisions in `admission_decisions`.
+Their digest covers the decisions as submitted, before admission resolves local
+IDs, merges matching claims or adds follow-up work. The compiler checks the
+digest and repeats admission on the accepted base, using the recorded completion
+time. An input can cite an existing claim only if that claim already exists
+when admission begins. When a PR admits several runs, the compiler checks
+each resulting state before admitting the next run. A claim can be reassessed
+while active and withdrawn later in the same PR. The withdrawal cannot excuse
+an unsupported grade at the earlier step. A first reassessment needs
+the claim's grade on the base branch. If one run creates a claim and another
+would reassess it, merge the first run before submitting the second PR.
+
+Maintenance can review a claim’s grade and answers. Only admission can change
+its envelope, edition or history.
+Every record the writer produces must match the proposed change, including
+the sources, evidence, study records and closure. The edition named on a claim
+or in its history must have admitted or released that claim.
+
+A later edition's record of a study replaces the run's earlier record
+in the canonical study record. When a later edition no longer sends a study, the
+run's earlier record stays, marked with that edition in `withdrawn_in`, and no
+longer counts toward worth. Its sharing links retain the identifiers of the
+edition that supplied them. Only active records resolve sharing against current
+aliases. A record stays withdrawn only while no later edition of the
+run sends the study again. A study every run has withdrawn counts for nothing: it
+adds no study to worth and is not listed in the worth report. A claim the run sends again after dropping or changing
+it gets a new ID, so a withdrawn claim never comes back.
+
+Candidates that join one claim in an admission, from the same edition or across
+runs, must agree on its envelope and time scope; a candidate that differs from
+what the others gave the claim becomes a claim of its own.
+
 ## Worth (schema 1.4)
 
 Worth is the number of independent studies a claim's evidence amounts to. It is
@@ -333,8 +563,18 @@ computed from the study records in the envelope's `design.study_ids` and is neve
 supplied as a number. For each pair it uses the sharing entries for the envelope's
 outcome: the entries whose `name` and `time_point` equal the envelope's
 `outcome.name` and `outcome.time_point`, and whose `measurement`, where they give
-one, equals `outcome.measurement`. A link may be on either study's record or on
-both.
+one, equals `outcome.measurement`. Typed time points are equal when their values
+are the same number and their units and starts are the same, whatever their spans;
+a typed time point never equals text. An outcome whose time point is unstated, or
+typed with any part unstated, matches no entry. A link may be on either study's
+record or on both.
+
+A pair judges its entries within one analysis population: intention to treat when
+any entry gives it; otherwise the one population entries on both studies' records
+give; otherwise the only population given. Entries for other populations are
+neither duplicates nor disagreements. When none of these settles it, every entry
+counts and the pair is flagged for review. The worth report names the population
+each pair used, or null when none settled it.
 
 For two studies, the correlation between their results is taken as its upper
 bound: the shared count divided by the square root of the product of the two
@@ -350,8 +590,10 @@ highest correlation any of them gives and is flagged for review. A pair whose
 shared count for the outcome is unknown has a correlation of 1 and is worth 1 until
 the count is known. The count is treated as unknown when an entry marks it or
 either size unknown, when the link has no entry for the outcome, and for every pair
-when the envelope does not state its outcome's name and time point. A size of 0
-gives a correlation of 0. A shared count larger than either size is invalid.
+when the envelope does not state its outcome's name and time point. One exception
+applies when a matching entry gives either size as zero. The groups then share
+no participants, even if the other size or the shared count is unknown, and the
+correlation is zero. A shared count larger than either size is invalid.
 
 A set of *n* studies is worth
 
@@ -373,10 +615,49 @@ the pair formula. One study is worth 1.
 
 Worth is compared exactly, never in binary floating point: two equal studies
 sharing a ninth of their participants are worth exactly 1.8, which floating point
-computes as 1.7999999999999998. Worth is planned to replace evidence `independent`
-in the rule for low uncertainty, with a floor of 1.8, so that one study never
-qualifies and two studies of similar size qualify when they share at most about a
-tenth of their participants. `independent` is deprecated when that rule changes.
+computes as 1.7999999999999998. Worth replaces evidence `independent` in the rule
+for low uncertainty, with a floor of 1.8, so that one study never qualifies and two
+studies of similar size qualify when they share at most about a tenth of their
+participants. The rule applies to every claim whose envelope names its studies,
+checked at submission from the contribution's study records and in the canonical
+model from every run's records of them. A claim whose `design` is unknown,
+unreported or not applicable cannot be low until its studies are known,
+whatever its evidence. A claim
+with no envelope, or an envelope without `design`, keeps the rule of independent
+inspected evidence. `independent` is deprecated for claims that name their
+studies.
+
+A run may propose low uncertainty for a new claim whose studies overlap more
+than the run reports. If the combined records put worth below 1.8, the claim
+starts at medium and enters the maintenance queue. The claim's
+`admission_uncertainty` records the run and edition, the requested and assigned
+grades, and the worth calculation with the studies, shared counts and sizes.
+The closure keeps the same calculation in `worth_reassessments`. Its
+`operation_id` is null because the claim had no previous grade.
+
+Query results and research-state exports keep this original calculation on the
+claim and show its current `worth` separately. The producer's request stays in
+the assessment history. The current assessment uses the assigned grade until
+a reassessment changes it. If later evidence brings worth to 1.8 or more,
+maintenance can raise the claim to low uncertainty.
+
+A later run can reveal sharing that lowers an existing low claim's worth below 1.8.
+The run is still admitted. Its admission lowers each such claim to medium through a
+reassessment operation in its closure, so the claim reads as medium everywhere from
+that moment and the previous grade stays in the operation's history. The edition closure (schema 1.3)
+lists each in `worth_reassessments` with the run and edition, the worth and the
+numbers behind it, and the sharing entries the run sent between studies
+counted in that calculation. A reassessment operation can cover up to 200 claims. Each claim keeps
+its own calculation and grade history. Scheduled maintenance puts these claims
+first until a later reassessment replaces the admission's or a completed
+workset reviews them.
+
+Query views and research-state exports show the worth of each claim whose envelope
+names its studies: `exact` as a fraction where it is rational, `decimal` to four
+places, `at_least_1_8`, the `studies` by `T-` ID and key, and for each pair whether
+it is `linked`, the `shared` count, the first study's `size` and the second's
+`other_size`, the `correlation` exact and to four places, and whether it is
+`flagged` for disagreeing entries or `unknown`.
 
 ## Identity and history
 
@@ -398,7 +679,8 @@ There is no new replacement-status field or automatic choice of a current propos
 A new contribution may identify a single passage using protocol 1.3's optional
 `report_passage_target` and `parent_run_id`. The parent must already be closed
 on the accepted base of the same world. The target's `submission_sha256` is the
-parent closure's digest of the normalized submission, distinct from any hash of
+closure's digest of the normalized submission of an admitted edition of the
+parent, kept when later editions follow, distinct from any hash of
 a downloaded file or report object. A producer-defined `report_id` identifies
 one frozen report supplied by or deterministically reconstructed from that
 immutable submission. `passage_id` identifies one passage in that report.
@@ -472,7 +754,9 @@ A completed recent pass has exactly one nightly brief, `nightly-briefs/YYYY-MM-D
 named by the UTC date of its workset's `created_at`. It is a Markdown report on how
 the model moved in that window, kept beside the data roots and immutable once
 merged. Its numbers and headings are generated from the completed record, and its
-two written sections cite records by complete ID. A brief is not a claim, evidence,
+two written sections cite records by complete ID. A citation can name a specific
+edition of a run or closure by appending its number, as in `BC-…/2`. The cited
+edition must exist. A brief is not a claim, evidence,
 provenance or canonical record: `load_state` and compiled packages leave it out, and
 it holds nothing from outside the model.
 
@@ -499,18 +783,20 @@ intact. Grouping checks connector self-links and dependency/evidential cycles to
 Different legacy lifecycle states remain visible as group states; grouping never
 reactivates a record or resolves a question.
 
-Supplied grades are addressed as `RUN-ID#candidate-id` through their immutable
-closure dispositions. Reassessment appends a reason, basis, new uncertainty,
-previous uncertainty and current predecessor per claim. The first predecessor is
-null: its previous grade is the actual base claim's legacy baseline, not a guessed
-historical assessment. Exactly one new reassessment per claim per PR is allowed;
-the current stored grade must equal the head result. `low` still requires that
-claim's own independent inspected evidence. Connector uncertainty remains ordinary
-relationship maintenance, outside claim assessment history.
+Look up the supplied grade for edition N at `RUN-ID/N#candidate-id`.
+Runs without editions use `RUN-ID#candidate-id`. Each reassessment
+records its reason, basis, previous and new grades, and predecessor for each
+claim. The first reassessment has no predecessor and starts with the grade on
+the base branch. A PR can reassess a claim once. Its stored grade must match
+the latest assessment. When a claim names its
+studies, low uncertainty requires a worth of at least 1.8. The [worth rules](#worth-schema-14)
+also cover claims that omit their design or mark it as unknown.
+Relationship maintenance handles connector uncertainty separately.
 
 Differing current member grades, or legacy merged supplied grades without a later
-explicit reassessment, appear as disputed. No averaging or automatic uncertainty
-change occurs. New exact claim reuse requires matching uncertainty as well as
+explicit reassessment, appear as disputed. Grouping never averages or changes
+grades. Admission changes low uncertainty to medium when the combined
+study records put worth below 1.8. Exact claim reuse requires the same grade,
 statement, class and temporal scope. Otherwise preserve a separate claim; an
 external comparison may group it. History remains retrievable after reassessment.
 
@@ -519,7 +805,8 @@ external comparison may group it. History remains retrievable after reassessment
 A contribution's `method_metadata.claim_metadata[candidate]` may preserve the
 writer's original `uncertainty`, an auditor's `uncertainty_review` and a
 `freshness` review horizon. Admission uses the candidate's exported `uncertainty`
-as supplied and records no decision about this metadata. It stays in the immutable
+as the requested grade. The worth rules determine whether the claim can keep
+a low grade. Admission records no decision about the producer's review. It stays in the immutable
 contribution as separate model judgments, not independent observations. Labels are
 ordinal, never probabilities; `moderate` means `medium`.
 
@@ -532,9 +819,9 @@ the basis cites the evidence and every run whose review covers a merged claim, a
 each new grade is the outcome. No merged claim may end more confident than the most
 confident merged grade, and lower uncertainty needs cited independent inspected
 evidence of the merged claims, so repeated publications and model agreement never
-promote confidence. `low` still needs that claim's own independent evidence; a
-member that cannot hold the outcome keeps its own recorded grade and the group reads
-disputed. Merges without producer reviews keep the behaviour above.
+promote confidence. This evidence requirement for a reviewed merge applies
+in addition to each claim's own eligibility for low uncertainty. A member that
+cannot hold the outcome keeps its own grade and the group reads disputed. Merges without producer reviews keep the behaviour above.
 
 Assessment reads show each supplied grade beside the writer's label, the auditor's
 recommendation and evidence, and the review horizon. A proposed prior is a

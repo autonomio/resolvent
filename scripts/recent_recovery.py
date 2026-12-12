@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections import defaultdict, deque
 from pathlib import Path
 
-from scripts.model import digest, fail, indexes
+from scripts.model import by_id, digest, fail, indexes
 from scripts.model_operations import equivalence_groups, evidence_premise_edges, model_digest, operation_records
 
 
@@ -167,7 +167,7 @@ def replay_operations(state, requested):
     fail(isinstance(requested, dict) and bool(requested), 'resume_pending needs pending component references')
     idx = indexes(state)
     pending = pending_recoveries(list(idx.get('maintenance', {}).values()))
-    reads = {record['id']: record for record in state.values()} | operation_records(state)
+    reads = by_id(state) | operation_records(state)
     operations = []
     for ref, revisions in sorted(requested.items()):
         fail(ref in pending, 'Unknown or already replayed pending component: ' + ref)

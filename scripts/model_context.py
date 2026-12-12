@@ -6,6 +6,7 @@ import json
 
 from scripts.build_knowledge import json_bytes
 from scripts.model import Invalid
+from scripts.studies import named_studies
 
 MAX_BYTES = 32 * 1024
 
@@ -34,7 +35,8 @@ def bounded_page(knowledge, operation, items, *, offset=0, limit=20, max_bytes=M
 
 
 def card(kind, record):
-    text = next((record[k] for k in ('statement', 'question', 'title', 'summary', 'reason') if record.get(k)), '')
+    fields = ('key',) if kind == 'studies' else ('statement', 'question', 'title', 'summary', 'reason')
+    text = next((record[k] for k in fields if record.get(k)), '')
     return {'id':record['id'], 'kind':kind, 'preview':text[:240], 'preview_truncated':len(text)>240,
             **{k:record[k] for k in ('class','uncertainty','state','date','access','independent','type','from','to','spec') if k in record}}
 
@@ -50,6 +52,8 @@ def candidates(knowledge, text='', *, kind='claims', offset=0, limit=20, max_byt
         corpus = ' '.join(record[k] for k in fields if isinstance(record.get(k), str))
         if kind == 'sources':
             corpus += ' ' + json.dumps(record.get('ancestry',{}),ensure_ascii=False,sort_keys=True)
+        if kind == 'studies':
+            corpus = ' '.join((identity, record['key'], *record['aliases']))
         overlap = words.intersection(tokens(corpus))
         if words and not overlap:
             continue
@@ -98,8 +102,11 @@ def context_record_ids(knowledge, record_id):
         member_kind, item = knowledge.by_id[member]
         if member_kind == 'claims':
             ids.update(item['evidence_ids'])
+            ids.update(named_studies(item) or ())
             reverse = knowledge.reverse_links('claims', member)
             ids.update(reverse['incoming_connector_ids'] + reverse['outgoing_connector_ids'] + reverse['question_ids'])
+        elif member_kind == 'studies':
+            ids.update(knowledge.reverse_links(member_kind, member)['claim_ids'])
         elif member_kind == 'sources':
             ids.update(knowledge.reverse_links('sources', member)['evidence_ids'])
         elif member_kind == 'evidence':

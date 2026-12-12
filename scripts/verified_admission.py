@@ -15,7 +15,7 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
-from scripts.model import fail, family, indexes, read_data
+from scripts.model import digest, fail, family, indexes, read_data
 
 POLICY_ROOT = Path(__file__).resolve().parent.parent
 SETTING = 'verified_contributions'
@@ -105,24 +105,31 @@ def plan_verified(state: dict[str, dict], submission_id: str, policy_root: Path)
 
 
 def validate_verified_delta(base: Path, old: dict[str, dict], current: dict[str, dict],
-                            data_changes: set[str], multipart: dict[str, set[str]]) -> None:
+                            data_changes: set[str], multipart: dict[str, set[str]], policy_root: Path | None = None) -> bool:
     """PR gate where the base opts in: a verified contribution's whole data delta is its mechanical admission."""
     new_multipart = multipart.keys() - old.keys()
     if not enabled(base):
         fail(not new_multipart, 'Multipart admission requires verified_contributions: true on the base')
-        return
-    closures = sorted(path for path in data_changes if path in current and path not in old and family(path) == 'closure')
+        return False
+    closures = sorted(path for path in data_changes if path in current and family(path) == 'closure'
+                      and (path not in old or old[path]['submission_sha256'] != current[path]['submission_sha256']))
     runs = [current[path]['submission_id'] for path in closures]
     if not new_multipart and not any(verified(current.get(f'input-artefacts/{sid}.json', {})) for sid in runs):
-        return
+        return False
     fail(len(closures) == 1, 'Admit a verified contribution in its own delta')
     sid, closure = runs[0], current[closures[0]]
     path = f'input-artefacts/{sid}.json'
+    editions = {p for p in data_changes if family(p) == 'edition' and p in current and current[p]['id'] == sid}
     proposed = dict(old)
-    proposed[path] = current[path]
-    expected = plan_verified(proposed, sid, POLICY_ROOT)
-    expected[closures[0]] = {**expected[closures[0]], 'completed_at': closure['completed_at']}
-    input_files = {path} | multipart.get(path, set())
-    fail(data_changes == set(expected) | input_files and all(current.get(p) == record for p, record in expected.items()),
+    for sent in {path} | editions:
+        proposed[sent] = current[sent]
+    expected = plan_verified(proposed, sid, policy_root or POLICY_ROOT)
+    for written in expected:
+        if family(written) in ('closure', 'edition_closure'):
+            expected[written] = {**expected[written], 'completed_at': closure['completed_at']}
+    input_files = ({path} | editions | multipart.get(path, set())) & data_changes
+    fail(data_changes == set(expected) | input_files and all(digest(current.get(p), stream=True) == digest(record, stream=True)
+                                                            for p, record in expected.items()),
          f'{sid}: a verified contribution must be exactly its mechanical admission on the current base; '
          'rebuild it with world_control.py --verified')
+    return True

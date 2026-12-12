@@ -151,6 +151,15 @@ class VerifiedAdmissionTests(unittest.TestCase):
         with self.assertRaisesRegex(Invalid, 'lists withheld claims'):
             mechanically_admitted(p)
 
+    def test_mechanical_admission_of_an_already_submitted_input_is_still_exact(self):
+        p = bundle()
+        pending = state_for(p)
+        after = mechanically_admitted(p)
+        delta(pending, after)
+        receipt(after, p)['claim_dispositions'][0]['reason'] = 'Different reason'
+        with self.assertRaisesRegex(Invalid, 'exactly its mechanical admission'):
+            delta(pending, after)
+
     def test_ci_accepts_only_the_exact_mechanical_delta(self):
         p = bundle(); state = mechanically_admitted(p)
         cid = canonical_id(p['id'], 'claims', 'c2')

@@ -6,11 +6,14 @@ import json
 import subprocess
 import sys
 import uuid
-from datetime import date, datetime, timezone
+from collections.abc import Iterator
+from datetime import datetime, timezone
 from pathlib import Path
 import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from scripts.model import DATA_ROOTS, Invalid, indexes, load_state
+from scripts.editions import transfers
+from scripts.signal_contract import metadata_instant
+from scripts.model import DATA_ROOTS, Invalid, admission_closures, indexes, load_state, receipt_ref
 
 
 def recent_workset(root: Path, hours: int = 24, now: datetime | None = None) -> dict | None:
@@ -35,12 +38,104 @@ def recent_workset(root: Path, hours: int = 24, now: datetime | None = None) -> 
     return record
 
 
+def awaiting_reassessment(state: dict) -> dict[str, str]:
+    """Claims an admission held at medium because their worth fell below 1.8, with why, until maintenance reviews them
+    or a later reassessment replaces the admission's."""
+    from scripts.model_operations import current_assessments, operation_records
+    current = current_assessments(operation_records(state))
+    idx = indexes(state)
+    maintenance = [m for m in idx.get('maintenance', {}).values() if m['status'] == 'completed']
+    waiting: dict[str, str] = {}
+    for closure in admission_closures(idx):
+        for item in closure.get('worth_reassessments', []):
+            claim_id = item['claim_id']
+            reviewed = reviewed_after(maintenance, claim_id, closure)
+            operation = item['operation_id']
+            expected = receipt_ref(closure) + '#' + operation if operation else None
+            if current.get(claim_id) == expected and not reviewed:
+                waiting[claim_id] = (f"{claim_id}: held at medium because run {item['submission_id']} edition "
+                                     f"{item['edition']} put its studies at a worth of {item['worth']['decimal']}; "
+                                     'reassess its uncertainty')
+    return waiting
+
+
+def reviewed_after(maintenance: list[dict], claim_id: str, closure: dict) -> bool:
+    """A pass can clear work only for an edition it saw and a claim it reviewed."""
+    ref = receipt_ref(closure)
+    return any(ref in m.get('reviewed_editions', ()) and claim_id in m['reviewed_claim_ids']
+               and created_after(m, closure) for m in maintenance)
+
+
+def created_after(record: dict, closure: dict) -> bool:
+    """Check whether maintenance followed the admission."""
+    closed = instant(closure['completed_at'])
+    return closed is not None and (instant(record['created_at']) or closed) > closed
+
+
+def instant(value: str) -> datetime | None:
+    """An RFC 3339 time as an instant; one without an offset is read as UTC, as Resolvent writes its times. A value
+    that is not a time gives None, so nothing is cleared on it."""
+    if not isinstance(value, str):
+        return None
+    for candidate in (value, value + 'Z'):
+        try:
+            return metadata_instant(candidate)
+        except ValueError:
+            continue
+    return None
+
+
+def awaiting_recheck(state: dict) -> dict[str, str]:
+    """Claims a later edition released while they keep other runs' evidence, existing claims that a changed candidate
+    joined as the replacement of a released claim, and claims using a released claim as a premise, with why, until a
+    completed maintenance pass created after that edition reviews them."""
+    idx = indexes(state)
+    maintenance = [m for m in idx.get('maintenance', {}).values() if m['status'] == 'completed']
+    waiting: dict[str, str] = {}
+    for closure, cid, why in rechecks(idx):
+        if not reviewed_after(maintenance, cid, closure):
+            waiting.setdefault(cid, why)
+    return waiting
+
+
+def reviewed_editions(idx: dict, record: dict) -> list[str]:
+    """Identify the editions whose follow-up work this pass reviews."""
+    reviewed = set(record['reviewed_claim_ids'])
+    refs = {receipt_ref(c) for c, cid, _ in rechecks(idx) if cid in reviewed and created_after(record, c)}
+    for ref, closure in idx.get('edition_closure', {}).items():
+        if any(item['claim_id'] in reviewed for item in closure.get('worth_reassessments', [])) and created_after(record, closure):
+            refs.add(ref)
+    return sorted(refs)
+
+
+def rechecks(idx: dict) -> Iterator[tuple[dict, str, str]]:
+    """Yield the closure, affected claim and reason for each recheck."""
+    for closure in idx.get('edition_closure', {}).values():
+        previous = idx['edition_closure'].get(f"{closure['id']}/{closure['edition'] - 1}", {})
+        moved = transfers(previous, closure['claim_dispositions'])
+        for cid in closure.get('answer_rechecks', []):
+            yield closure, cid, f"{cid}: review answers that lost evidence in run {closure['submission_id']} edition {closure['edition']}"
+        for release in closure.get('releases', []):
+            what = (f"run {closure['submission_id']} edition {closure['edition']} "
+                    + ('withdrew' if release['withdrawn'] else 'no longer supports') + f" {release['claim_id']}")
+            found = [] if release['withdrawn'] else [(release['claim_id'], f"{release['claim_id']}: {what}; its evidence and worth changed, so reassess its grade")]
+            found += [(cid, f'{cid}: {what}, which it uses as a premise; recheck it') for cid in release['dependents']]
+            for cid, why in found:
+                yield closure, cid, why
+        for cid in sorted({cid for destinations in moved.values() for cid in destinations}):
+            yield closure, cid, (f"{cid}: gained run {closure['submission_id']} edition {closure['edition']}'s "
+                                 'evidence; reassess its grade')
+
+
 def workset(root: Path, limit: int = 40) -> dict | None:
     if limit < 2:
         raise ValueError('Maintenance workset limit must be at least 2')
-    idx = indexes(load_state(root))
+    state = load_state(root)
+    idx = indexes(state)
     claims = idx.get('claims', {})
     active = sorted(cid for cid, c in claims.items() if c['state'] == 'active')
+    waiting = {cid: why for cid, why in {**awaiting_recheck(state), **awaiting_reassessment(state)}.items()
+               if cid in active}
     if not active:
         return None
     reviewed = set()
@@ -55,12 +150,13 @@ def workset(root: Path, limit: int = 40) -> dict | None:
                          if record['status'] == 'completed' and not record.get('trigger') and 'window' not in record)
     start = (completed_runs * max(1, limit // 2)) % len(active)
     rotating = active[start:] + active[:start]
-    selected = list(dict.fromkeys(never_reviewed[:limit // 2] + rotating[:limit // 2]))
+    selected = list(dict.fromkeys(list(waiting)[:limit] + never_reviewed[:limit // 2] + rotating[:limit // 2]))[:limit]
     selected += [cid for cid in rotating if cid not in selected][:max(0, limit-len(selected))]
     commit = subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'], text=True).strip()
     return {'schema_version':'1.0','id':'M-'+uuid.uuid4().hex,'status':'pending','base_commit':commit,
             'created_at':datetime.now(timezone.utc).isoformat().replace('+00:00','Z'),
-            'claim_ids':selected,'reviewed_claim_ids':[],'touched_files':[], 'findings':[], 'deferred':[], 'no_change_reason':None}
+            'claim_ids':selected,'reviewed_claim_ids':[],'touched_files':[],
+            'findings':[why for cid, why in waiting.items() if cid in selected], 'deferred':[], 'no_change_reason':None}
 
 
 def main() -> int:

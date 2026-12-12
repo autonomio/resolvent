@@ -140,7 +140,19 @@ remains the default and the self-contained offline form.
 Packages consist of two UTF-8 JSON files with sorted object keys, two-space
 indentation and a final newline. The compiler emits format/schema **1.0** for
 revisions with single-file inputs and **1.2** for revisions that include
-multipart inputs. Rebuild disposable format 1.1 packages from their pinned
+multipart inputs. Pinned packages use **1.3**. When a revision contains
+contribution editions, these three formats become **1.4**, **1.5** and
+**1.6** respectively. They include a `studies` map and the archived editions.
+Readers treat the study lists in earlier packages as empty. Looking up a claim
+shows the studies in its design. Looking up a study shows the claims that name
+it. The same links are available when reviewing a grade.
+
+An external question reference selects the editions that recorded it. The
+export takes each run’s report from its latest matching edition. If the run
+changes its question reference, its earlier rejection decisions stay with the
+earlier question. The indexed and inline readers use the same rule.
+
+Rebuild disposable format 1.1 packages from their pinned
 revision to include the part bytes required for verification.
 
 - `knowledge.json`: `derived: true`, `format_version`, and `records` maps keyed by
@@ -591,8 +603,11 @@ for further investigation. No read implies exhaustive coverage.
 
 Query envelope 1.1 retains build pins and adds `model_sha256` (canonical records
 plus accepted operation contents). The compiled artifact wrapper stays 1.0.
-Supplied assessments are visible at `RUN-ID#candidate-id`; operation references
-are `BC-ID#local-id` or `M-ID#local-id`. Grouped views combine provenance, list
+Supplied assessments are visible at `RUN-ID#candidate-id` or, for edition N,
+`RUN-ID/N#candidate-id`. Operation references
+are `BC-ID#local-id` or `M-ID#local-id`, and `BC-ID/N#local-id` for edition N of a
+schema 1.4 contribution, so each admitted edition's operations stay addressable.
+Grouped views combine provenance, list
 member IDs and legacy states, and expose differing assessments as disputed.
 Every original record remains directly addressable. The representative can change
 when members join; use an original member ID as the stable group address.
@@ -625,7 +640,9 @@ checkout, fetch or worktree read happens and nothing is written.
 - `added`: each claim present at `to_revision` but absent from the window start, in
   ID order. Each entry carries the statement, class, temporal scope, uncertainty,
   state, valid time, evidence, source and question IDs, plus the full evidence,
-  source (with declared ancestors) and question records. `added_in_window_ids`
+  source (with declared ancestors) and question records. When the claim has
+  an envelope, the entry includes it. When the design names studies, the entry
+  also gives their records and the worth calculation. `added_in_window_ids`
   lists those that are also new. It also lists the run admissions, incident
   connectors and comparisons.
 - `compare_with` (per added claim): every other active claim that shares a source,
@@ -684,8 +701,10 @@ field reads the same response as before.
 ### Per-question research-state export
 
 `Knowledge.research_state(reference, repository=..., reference_pointer=None)` and
-the `research-state` CLI expose portable schema 1.1 in
-`docs/schemas/research-state.schema.json`. Use a closed package built from the
+the `research-state` CLI expose portable schema 1.2 in
+`docs/schemas/research-state.schema.json`. Schema 1.2 adds `studies`, the study
+records that the selected claims' envelopes name, and `worth`, each such claim's
+worth with the numbers behind it. Use a closed package built from the
 selected admitted/reviewed revision. Package validation checks structure; it does
 not certify maintainer approval. The repository identity is supplied by the caller
 from its selected destination, not guessed from the package or an external page.
@@ -727,6 +746,13 @@ reference under `method_metadata.portal_context.question_ref` can select
 `/method_metadata/portal_context/question_ref`; no Portal service is needed or
 consulted. An absent reference fails instead of inventing a question binding.
 Each preserved brief's question text remains separately attributed.
+
+When a run has several editions, an external reference selects the claims
+and question links admitted in the editions that name it. A later edition
+can change a question’s links or omit the question without changing those
+earlier links. Each matching edition contributes its own parent lineage,
+even if every candidate was rejected. The latest matching edition supplies
+the run’s research materials. Looking up a canonical question ID still follows its current links.
 
 `--source-repo` (Python `source_repo=Path(...)`) optionally reads the original RUN
 JSON from the package's exact Git commit using the existing local object reader.
@@ -855,7 +881,7 @@ python scripts/compiler.py --require-closure
 ```
 
 The writer validates before applying, captures per-record read digests and previous
-grades, and writes closure 1.1 or completed maintenance 1.2. Retry the same receipt
+grades, and writes closure 1.1 to 1.3 or completed maintenance 1.2 or 1.3. Retry the same receipt
 and decisions for no changes; changed decisions cannot rewrite a closed receipt.
 CI checks read digests against the actual base, current predecessors, history
 branching, grouped cycles, exact canonical deltas and legacy provenance integrity.

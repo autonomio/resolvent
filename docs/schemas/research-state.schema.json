@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Resolvent portable question research state 1.1",
+  "title": "Resolvent portable question research state 1.2",
   "type": "object",
   "required": [
     "schema_version",
@@ -11,12 +11,14 @@
     "question",
     "selection",
     "assessments",
+    "worth",
     "coverage",
     "claims",
     "evidence",
     "sources",
     "graph",
     "questions",
+    "studies",
     "references",
     "reviewed_papers",
     "review_coverage",
@@ -29,7 +31,7 @@
   ],
   "additionalProperties": false,
   "properties": {
-    "schema_version": {"const": "1.1"},
+    "schema_version": {"const": "1.2"},
     "kind": {"const": "resolvent.research-state"},
     "repository": {"type": "string", "minLength": 1, "maxLength": 2048},
     "build": {
@@ -73,6 +75,7 @@
       }
     },
     "assessments": {"type": "object", "additionalProperties": {"type": "object"}},
+    "worth": {"type": "object", "additionalProperties": {"$ref": "#/$defs/worth"}},
     "coverage": {
       "type": "object",
       "required": [
@@ -100,6 +103,7 @@
     "sources": {"$ref": "#/$defs/records"},
     "graph": {"$ref": "#/$defs/records"},
     "questions": {"$ref": "#/$defs/records"},
+    "studies": {"$ref": "#/$defs/records"},
     "references": {
       "type": "array",
       "items": {
@@ -270,6 +274,7 @@
     "next_questions": {"$ref": "#/$defs/findings"}
   },
   "$defs": {
+    "worth": {"type": "object", "properties": {"exact": {"type": ["string", "null"], "pattern": "^[0-9]+(/[0-9]+)?$"}, "decimal": {"type": "string", "pattern": "^[0-9]+\\.[0-9]{4}$"}, "at_least_1_8": {"type": "boolean"}, "studies": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string", "pattern": "^T-[0-9a-f]{32}$"}, "key": {"type": ["string", "null"]}}, "required": ["id", "key"], "additionalProperties": false}, "uniqueItems": true}, "pairs": {"type": "array", "uniqueItems": true, "items": {"type": "object", "properties": {"study_ids": {"type": "array", "items": {"type": "string", "pattern": "^T-[0-9a-f]{32}$"}, "minItems": 2, "maxItems": 2, "uniqueItems": true}, "linked": {"type": "boolean"}, "shared": {"type": ["integer", "null"], "minimum": 0}, "size": {"type": ["integer", "null"], "minimum": 0}, "other_size": {"type": ["integer", "null"], "minimum": 0}, "flagged": {"type": "boolean"}, "unknown": {"type": "boolean"}, "correlation": {"type": "object", "properties": {"exact": {"type": "string", "minLength": 1}, "decimal": {"type": "string", "pattern": "^[0-9]+\\.[0-9]{4}$"}}, "required": ["exact", "decimal"], "additionalProperties": false}, "analysis_population": {"description": "The analysis population whose sharing entries the pair used, or null when none settled it.", "anyOf": [{"enum": ["intention_to_treat", "per_protocol"]}, {"type": "object", "properties": {"other": {"type": "string", "minLength": 1}}, "required": ["other"], "additionalProperties": false}, {"type": "object", "properties": {"state": {"enum": ["unknown", "unreported", "not_applicable"]}, "note": {"type": "string", "minLength": 1}}, "required": ["state"], "additionalProperties": false}, {"type": "null"}]}}, "required": ["study_ids", "linked", "shared", "size", "other_size", "flagged", "unknown", "correlation", "analysis_population"], "additionalProperties": false}}}, "required": ["exact", "decimal", "at_least_1_8", "studies", "pairs"], "additionalProperties": false},
     "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "strings": {"type": "array", "items": {"type": "string"}},
     "stages": {

@@ -83,6 +83,19 @@ class ModelOperationTests(unittest.TestCase):
     def setUp(self):
         self.state=fixture()
 
+    def test_an_operation_id_cannot_repeat_inside_a_receipt(self):
+        op = {'id': 'same'}
+        receipt = {'id': 'BC-' + '1' * 32, 'model_operations': [op, op]}
+        path = f"briefs/closed/{receipt['id']}.yaml"
+        with self.assertRaisesRegex(Invalid, 'Duplicate model operation'):
+            operation_records({path: receipt})
+        receipt.update(edition=1, model_operations=[op])
+        archive = f"briefs/closed/editions/{receipt['id']}/1.yaml"
+        self.assertEqual(len(operation_records({path: receipt, archive: receipt})), 1)
+        receipt['model_operations'].append(op)
+        with self.assertRaisesRegex(Invalid, 'Duplicate model operation'):
+            operation_records({path: receipt, archive: receipt})
+
     def query(self,state):
         fixture=QueryFixture(state)
         self.addCleanup(fixture.temp.cleanup)

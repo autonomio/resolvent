@@ -9,14 +9,13 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from scripts.model import MAX_FILE_BYTES, Invalid, fail, family
+from scripts.model import ID, MAX_FILE_BYTES, RECORD_PREFIX, Invalid, fail, family, indexes
 from scripts.temporal import point
 
 ROOT_NAME = 'nightly-briefs'
 PATH = re.compile(r'nightly-briefs/([0-9]{4}-[0-9]{2}-[0-9]{2})\.md')
 SECTIONS = ('what_moved', 'course')
-CITED = re.compile(r'(?<![0-9A-Za-z_-])((?:RUN|BR|BC|[CESRQM])-[0-9a-f]{8,})(?![0-9A-Za-z_])')
-COMPLETE = re.compile(r'(?:RUN|BR|BC|[CESRQM])-[0-9a-f]{32}')
+CITED = re.compile(rf'(?<![0-9A-Za-z_-])((?:{RECORD_PREFIX})-[0-9a-f]{{8,}}(?:/[0-9]+)?)(?![0-9A-Za-z_])')
 CLAIM = re.compile(r'(?<![0-9A-Za-z_-])C-[0-9a-f]{32}(?![0-9A-Za-z_])')
 TOP_HEADING = re.compile(r' {0,3}#{1,2}(?:[ \t]|$)')
 HEADING = re.compile(r' {0,3}#{1,6}(?:[ \t]|$)')
@@ -92,6 +91,11 @@ def statements(markdown: str) -> list[str]:
     return items
 
 
+def citation_ids(state: dict) -> set[str]:
+    """Every record and edition that a brief can cite, using the compiler's own addresses."""
+    return {key for group in indexes(state).values() for key in group}
+
+
 def check_texts(texts: dict, known: set[str]) -> None:
     fail(isinstance(texts, dict) and set(texts) == set(SECTIONS) and all(isinstance(v, str) for v in texts.values()),
          'A recent pass supplies nightly_brief text for what_moved and course')
@@ -102,13 +106,18 @@ def check_texts(texts: dict, known: set[str]) -> None:
         fail(not any(TOP_HEADING.match(line) for line in value.split('\n')),
              'Use level-three headings or lower inside a nightly brief section')
         for cited in CITED.findall(value):
-            fail(COMPLETE.fullmatch(cited) is not None, 'Cite complete record IDs in a nightly brief: ' + cited)
+            fail(ID.fullmatch(cited.partition('/')[0]) is not None, 'Cite complete record IDs in a nightly brief: ' + cited)
             fail(cited in known, 'Nightly brief cites an unknown record: ' + cited)
     for statement in statements(texts['what_moved']):
         fail(CLAIM.search(statement) is not None, 'Every statement in What moved cites a claim ID: ' + statement[:80])
 
 
-def verify(record: dict, text: str, known: set[str]) -> None:
+def verify(record: dict, text: str, state: dict[str, dict]) -> None:
+    """Resolve citations against the same record and edition addresses at write and merge time."""
+    _verify(record, text, citation_ids(state))
+
+
+def _verify(record: dict, text: str, known: set[str]) -> None:
     """The gate: generated parts exactly as recorded, written parts cite only existing records."""
     texts = written(text)
     check_texts(texts, known)
@@ -148,6 +157,6 @@ def validate_briefs(state: dict[str, dict], briefs: dict[str, str]) -> None:
          ', '.join(sorted(set(briefs) - set(passes))))
     fail(set(passes) <= set(briefs), 'Completed recent pass lacks its nightly brief: ' +
          ', '.join(sorted(set(passes) - set(briefs))))
-    known = {record['id'] for record in state.values()}
+    known = citation_ids(state)
     for location, record in passes.items():
-        verify(record, briefs[location], known)
+        _verify(record, briefs[location], known)

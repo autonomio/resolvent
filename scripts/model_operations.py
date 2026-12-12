@@ -4,11 +4,12 @@ from __future__ import annotations
 import copy
 import re
 
-from scripts.model import CANONICAL_ROOTS, Invalid, digest, fail, family, indexes, no_duplicates
+from scripts.model import CANONICAL_ROOTS, Invalid, by_id as records_by_id, digest, fail, family, indexes, no_duplicates, provenance_items, receipt_ref
 from scripts.temporal import temporal_scope
 
 OUTCOMES = {'equivalent', 'overlap', 'distinct', 'unresolved'}
 UNCERTAINTY = {'low', 'medium', 'high'}
+MAX_SUBJECTS = 200
 LOCAL_ID = re.compile(r'[a-z][a-z0-9_-]{0,63}')
 
 
@@ -34,21 +35,24 @@ def evidence_premise_edges(evidence):
 
 def model_digest(state):
     return digest({'records': {p: r for p, r in state.items() if family(p) in CANONICAL_ROOTS},
-                   'operations': operation_records(state)})
+                   'operations': operation_records(state)}, stream=True)
 
 
 def operation_records(state):
+    """Every recorded operation by `receipt#id`. A closure of a schema 1.4 contribution names its edition, so the
+    operations of each admitted edition are kept; the contribution's closure repeats those of its latest edition."""
     result = {}
-    for path, record in sorted(state.items()):
-        if family(path) not in ('closure', 'maintenance'):
+    for path, record in sorted(provenance_items(state)):
+        if family(path) not in ('closure', 'edition_closure', 'maintenance'):
             continue
         if family(path) == 'maintenance' and record['status'] != 'completed':
             continue
         for op in record.get('model_operations', []):
             fail(isinstance(op, dict) and isinstance(op.get('id'), str) and
                  LOCAL_ID.fullmatch(op['id']) is not None, 'Invalid model operation ID')
-            ref = record['id'] + '#' + op['id']
-            fail(ref not in result, 'Duplicate model operation: ' + ref)
+            ref = receipt_ref(record) + '#' + op['id']
+            fail(ref not in result,
+                 'Duplicate model operation: ' + ref)
             result[ref] = op
     return result
 
@@ -69,7 +73,7 @@ def validate_operations(state, policy_root=None):
                   'linkage': {'record', 'previous_sha256'}}
         fail(isinstance(kind, str) and kind in fields and set(op) == common | fields[kind], 'Unexpected model operation fields')
         subjects, basis = op['subject_ids'], op['basis_ids']
-        fail(isinstance(subjects, list) and 1 <= len(subjects) <= 200 and
+        fail(isinstance(subjects, list) and 1 <= len(subjects) <= MAX_SUBJECTS and
              all(isinstance(v, str) and v in records for v in subjects), 'Unknown model operation subject')
         no_duplicates(subjects, 'operation subjects')
         fail(isinstance(basis, list) and 1 <= len(basis) <= 200 and
@@ -80,7 +84,8 @@ def validate_operations(state, policy_root=None):
         fail(isinstance(reads, dict) and set(subjects + basis) <= set(reads) and
              all(key in known | set(ops) and isinstance(value,str) and re.fullmatch('[0-9a-f]{64}',value)
                  for key,value in reads.items()), 'Operation needs digests of its subjects and supplied basis')
-        fail(ref.split('#')[0] not in reads and ref not in reads, 'An operation cannot cite its own receipt as its basis')
+        fail(ref.split('#')[0].split('/')[0] not in reads and ref not in reads,
+             'An operation cannot cite its own receipt as its basis')
         fingerprint = digest({k:v for k,v in op.items() if k not in ('id','reason')})
         fail(fingerprint not in fingerprints, 'Duplicate model operation result')
         fingerprints.add(fingerprint)
@@ -268,6 +273,15 @@ def check_merges(before, after):
                  'A merge cites each run whose uncertainty review covers a merged claim: ' + member)
 
 
+def check_reassessment_subjects(subjects: list[str], records: dict[str, dict]) -> None:
+    """Check a new assessment against the claims as they stand after admission."""
+    fail(bool(subjects), 'Unknown reassessment claim')
+    for subject in subjects:
+        state = records.get(subject, {}).get('state')
+        fail(state is not None, 'Unknown reassessment claim')
+        fail(state != 'withdrawn', f'{subject}: cannot reassess a withdrawn claim')
+
+
 def apply_operations(state, operations, *, read_state=None):
     """Apply supplied judgments to an in-memory proposal, preserving all original IDs."""
     fail(isinstance(operations, list) and len(operations) <= 200, 'At most 200 model operations per record')
@@ -276,10 +290,10 @@ def apply_operations(state, operations, *, read_state=None):
     base_graph = indexes(state if read_state is None else read_state).get('graph', {})
     by_id = {r['id']: (p, r) for p, r in state.items() if family(p) in CANONICAL_ROOTS}
     current = current_assessments(operation_records(state))
-    reads = {r['id']:r for r in state.values()}
+    reads = records_by_id(state)
     reads.update(operation_records(state))
     if read_state is not None:
-        reads.update({r['id']:r for r in read_state.values()})
+        reads.update(records_by_id(read_state))
         reads.update(operation_records(read_state))
     for supplied in operations:
         op = copy.deepcopy(supplied)
@@ -304,7 +318,7 @@ def apply_operations(state, operations, *, read_state=None):
         if op['kind'] == 'reassessment':
             fail('previous_uncertainty' not in op, 'Previous uncertainty is supplied by the trusted writer')
             subjects = op.get('subject_ids', [])
-            fail(subjects and all(isinstance(v,str) and v in idx.get('claims', {}) for v in subjects), 'Unknown reassessment claim')
+            check_reassessment_subjects(subjects, idx.get('claims', {}))
             fail(op.get('predecessors') == {s: current.get(s) for s in subjects}, 'Stale reassessment predecessor')
             op['previous_uncertainty'] = {s: by_id[s][1]['uncertainty'] for s in subjects}
             for subject in subjects:

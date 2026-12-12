@@ -1,0 +1,131 @@
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import tempfile
+import unittest
+from unittest import mock
+from pathlib import Path
+
+from test_claim_envelope import accepting_1_4
+from test_model import PROTOCOL_1_4 as ROOT, state_for, write_state
+
+from scripts.model import Invalid, digest, edition_path, validate_delta, validate_state
+from scripts import verified_admission
+from scripts.verified_admission import plan_verified, verified
+
+FIXTURES = ROOT / 'tests/fixtures/synbiotic-rerun'
+
+
+def joined() -> dict:
+    """Canary's latest real edition of the synbiotic rerun, sent as schema 1.4: the contribution with each claim's
+    envelope from the claim-envelopes route and its study records, with Canary's own IDs mapped to the contribution's.
+    Canary names evidence items (E-U-ITT.3) and papers (W2620644795); the contribution names their evidence groups
+    (e1) and the passages it cites from each paper (s1 to s10)."""
+    p = json.loads((FIXTURES / 'contribution-edition-3.json').read_bytes())
+    envelopes = json.loads((FIXTURES / 'claim-envelopes-3.json').read_bytes())
+    names = p['method_metadata']['id_map']
+    passages: dict[str, list[str]] = {}
+    for passage, source in names['passages'].items():
+        passages.setdefault(passage.rsplit('-', 1)[0], []).append(source)
+
+    def evidence(value: str) -> str:
+        return names['evidence'][value.rsplit('.', 1)[0]]
+
+    def sources(values: list[str]) -> list[str]:
+        return list(dict.fromkeys(s for paper in values for s in passages[paper]))
+
+    p['schema_version'] = '1.4'
+    p['edition'] = {'number': 1, 'replaces_sha256': None}
+    claims = {c['id']: c for c in p['claims']}
+    for item in envelopes['claims']:
+        envelope = copy.deepcopy(item['envelope'])
+        provenance = envelope.get('provenance', {})
+        if 'evidence_ids' in provenance:
+            provenance['evidence_ids'] = list(dict.fromkeys(evidence(e) for e in provenance['evidence_ids']))
+        if 'source_ids' in provenance:
+            provenance['source_ids'] = sources(provenance['source_ids'])
+        claims[names['claims'][item['claim_id']]]['envelope'] = envelope
+    p['studies'] = copy.deepcopy(envelopes['studies'])
+    for study in p['studies']:
+        for report in study['identifiers']['reports']:
+            if 'source_ids' in report:
+                report['source_ids'] = sources(report['source_ids'])
+    return p
+
+
+def sendable() -> dict:
+    """The edition as Canary must send it under the worth rule: C-W-DIRECT, graded low on one study, at medium."""
+    p = joined()
+    direct = p['method_metadata']['id_map']['claims']['C-W-DIRECT']
+    next(c for c in p['claims'] if c['id'] == direct)['uncertainty'] = 'medium'
+    return p
+
+
+def admitted(p: dict, state: dict | None = None) -> dict:
+    state = dict(state or {})
+    state.update(state_for(p))
+    state.update(plan_verified(state, p['id'], ROOT))
+    return state
+
+
+def corrected(p: dict) -> dict:
+    """A next edition: C-S-EXCLUSIONS withdrawn, C-H-SENSITIVITY reworded, and the rest as sent."""
+    q = copy.deepcopy(p)
+    names = q['method_metadata']['id_map']['claims']
+    q['claims'] = [c for c in q['claims'] if c['id'] != names['C-S-EXCLUSIONS']]
+    q['method_metadata']['verification']['supported_claims'] -= 1
+    reworded = next(c for c in q['claims'] if c['id'] == names['C-H-SENSITIVITY'])
+    reworded['statement'] = reworded['statement'] + ' The comparator denominator counts every randomized patient.'
+    bound = hashlib.sha256(reworded['statement'].encode()).hexdigest()
+    entry = q['method_metadata']['claim_metadata'][reworded['id']]
+    entry['statement_sha256'] = entry['final_check']['statement_sha256'] = bound
+    q['edition'] = {'number': 2, 'replaces_sha256': digest(p)}
+    return q
+
+
+class SynbioticRerunTests(unittest.TestCase):
+    def test_the_latest_real_edition_is_a_valid_verified_1_4_contribution(self):
+        p = joined()
+        self.assertEqual(list(accepting_1_4().iter_errors(p)), [])
+        self.assertTrue(verified(p))
+
+    def test_a_claim_graded_low_on_one_study_is_refused(self):
+        p = joined()
+        direct = p['method_metadata']['id_map']['claims']['C-W-DIRECT']
+        with self.assertRaisesRegex(Invalid, f'{direct}: low uncertainty needs a worth of at least 1.8, and its '
+                                             'studies are worth 1.00'):
+            validate_state(state_for(p), ROOT)
+
+    def test_it_is_admitted_mechanically_with_every_envelope_and_study(self):
+        p = sendable()
+        s = admitted(p)
+        counts = validate_state(s, ROOT, True)
+        claims = [r for k, r in s.items() if k.startswith('claims/')]
+        self.assertEqual((counts['claims'], counts['studies']), (12, 3))
+        self.assertEqual(sum('envelope' in c for c in claims), 12)
+        self.assertTrue(all(c['edition'] == {'submission_id': p['id'], 'number': 1} for c in claims))
+
+    @mock.patch.object(verified_admission, 'POLICY_ROOT', ROOT)
+    def test_a_corrected_edition_updates_withdraws_and_replaces_as_a_verified_delta(self):
+        p = sendable()
+        base = admitted(p)
+        q = corrected(p)
+        after = admitted(q, base)
+        validate_state(after, ROOT, True)
+        closure = after['briefs/closed/' + p['id'].replace('RUN-', 'BC-') + '.yaml']
+        self.assertEqual(closure['edition'], 2)
+        self.assertEqual({k: closure['counts'][k] for k in ('created_claims', 'updated_claims', 'withdrawn_claims')},
+                         {'created_claims': 1, 'updated_claims': 10, 'withdrawn_claims': 2})
+        self.assertEqual(sorted(r['reason'] for r in closure['releases']), ['missing', 'statement_changed'])
+        self.assertIn(edition_path('edition', p['id'], 2), after)
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            for root, state in ((Path(a), base), (Path(b), after)):
+                write_state(root, state)
+                (root / 'resolvent.yaml').write_text('verified_contributions: true\n')
+            validate_delta(Path(b), Path(a), after)
+
+
+if __name__ == '__main__':
+    unittest.main()

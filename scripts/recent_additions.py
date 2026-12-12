@@ -10,12 +10,12 @@ from pathlib import Path
 import re
 
 from scripts.build_knowledge import git
-from scripts.model import CANONICAL_ROOTS, Invalid, digest, fail, family, indexes
+from scripts.model import CANONICAL_ROOTS, CLOSURES, Invalid, digest, fail, family, indexes, provenance_items, receipt_ref
 from scripts.model_operations import equivalence_groups
 from scripts.temporal import point, temporal_scope
-from scripts.uncertainty_review import reviewed_claims
+from scripts.studies import claim_worth_report, named_studies
 
-RECORD_PATH = re.compile(r'(?:claims|evidence|sources|graph|questions|maintenance)/([CESRQM]-[0-9a-f]{32})\.yaml')
+RECORD_PATH = re.compile(r'(?:claims|evidence|sources|graph|questions|studies|maintenance)/([CESRQTM]-[0-9a-f]{32})\.yaml')
 WINDOW_FIELDS = ('start', 'previous_workset_id', 'from_revision', 'from_committed_at', 'to_committed_at', 'hours',
                  'new_source_ids', 'question_ids')
 
@@ -171,7 +171,7 @@ def verify_pass(root: Path, old: dict, current: dict, data_changes: set[str], re
         text = reports[location][1].decode('utf-8').replace('\r\n', '\n')
     except UnicodeError:
         raise Invalid('Nightly brief is not UTF-8: ' + location) from None
-    verify(record, text, {item['id'] for item in current.values()})
+    verify(record, text, current)
     if 'pending_operations' in record:
         from scripts.recent_recovery import verify_partial_pass
         verify_partial_pass(old, record, passes[0], written(text))
@@ -247,12 +247,12 @@ def recent(knowledge, repo=Path('.'), *, hours=24, at=None, to=None, overlap_lim
                 by_claim.setdefault(subject, []).append(item)
     reviewed = knowledge.reviewed_claims()  # Each claim's reviewing runs, as check_merges reads them.
     admissions = {}
-    for path, item in sorted(provenance.items()):
-        if family(path) == 'closure':
+    for path, item in sorted(provenance_items(provenance)):
+        if family(path) in CLOSURES:
             for disposition in item['claim_dispositions']:
                 if disposition['claim_id'] is not None:
                     admissions.setdefault(disposition['claim_id'], []).append({
-                        'closure_id': item['id'], 'submission_id': item['submission_id'],
+                        'closure_id': receipt_ref(item), 'submission_id': item['submission_id'],
                         'candidate_id': disposition['candidate_id'], 'disposition': disposition['disposition']})
 
     def direct_sources(cid):
@@ -318,11 +318,17 @@ def recent(knowledge, repo=Path('.'), *, hours=24, at=None, to=None, overlap_lim
         source_ids = sorted(knowledge.source_ancestors(direct_sources(cid)))
         question_ids = reverse[cid]['question_ids']
         entry = summary(cid)
+        if 'envelope' in claim:
+            entry['envelope'] = copy.deepcopy(claim['envelope'])
+        study_ids = named_studies(claim) or []
+        if study_ids:
+            entry['studies'] = [copy.deepcopy(records['studies'][sid]) for sid in study_ids]
+            entry['worth'] = claim_worth_report(claim, records['studies'].__getitem__)
         entry.update(valid_time=copy.deepcopy(claim.get('valid_time')), admissions=admissions.get(cid, []),
                      evidence=[copy.deepcopy(evidence[eid]) for eid in claim['evidence_ids']],
                      sources=[copy.deepcopy(records['sources'][sid]) for sid in source_ids],
                      questions=[copy.deepcopy(records['questions'][qid]) for qid in question_ids],
-                     added_in_window_ids=sorted(v for v in claim['evidence_ids'] + source_ids + question_ids
+                     added_in_window_ids=sorted(v for v in claim['evidence_ids'] + source_ids + question_ids + study_ids
                                                 if v in in_window),
                      connectors=[connector(rid) for rid in incident(cid)],
                      comparisons=copy.deepcopy(by_claim.get(cid, [])), compare_with=compare_with,
