@@ -309,6 +309,8 @@ class Knowledge:
             ids['claims'].update([record['from'], record['to']])
         elif group == 'questions':
             ids['claims'].update(record['claim_ids'])
+        elif group == 'studies':
+            ids['claims'].update(self.reverse_links(group, record_id)['claim_ids'])
         for connector_id in ids['graph']:
             connector = self.records['graph'][connector_id]
             ids['claims'].update([connector['from'], connector['to']])

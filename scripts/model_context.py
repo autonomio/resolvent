@@ -6,6 +6,7 @@ import json
 
 from scripts.build_knowledge import json_bytes
 from scripts.model import Invalid
+from scripts.studies import named_studies
 
 MAX_BYTES = 32 * 1024
 
@@ -101,8 +102,11 @@ def context_record_ids(knowledge, record_id):
         member_kind, item = knowledge.by_id[member]
         if member_kind == 'claims':
             ids.update(item['evidence_ids'])
+            ids.update(named_studies(item) or ())
             reverse = knowledge.reverse_links('claims', member)
             ids.update(reverse['incoming_connector_ids'] + reverse['outgoing_connector_ids'] + reverse['question_ids'])
+        elif member_kind == 'studies':
+            ids.update(knowledge.reverse_links(member_kind, member)['claim_ids'])
         elif member_kind == 'sources':
             ids.update(knowledge.reverse_links('sources', member)['evidence_ids'])
         elif member_kind == 'evidence':

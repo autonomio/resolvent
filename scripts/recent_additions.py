@@ -13,7 +13,7 @@ from scripts.build_knowledge import git
 from scripts.model import CANONICAL_ROOTS, CLOSURES, Invalid, digest, fail, family, indexes, provenance_items, receipt_ref
 from scripts.model_operations import equivalence_groups
 from scripts.temporal import point, temporal_scope
-from scripts.uncertainty_review import reviewed_claims
+from scripts.studies import claim_worth_report, named_studies
 
 RECORD_PATH = re.compile(r'(?:claims|evidence|sources|graph|questions|studies|maintenance)/([CESRQTM]-[0-9a-f]{32})\.yaml')
 WINDOW_FIELDS = ('start', 'previous_workset_id', 'from_revision', 'from_committed_at', 'to_committed_at', 'hours',
@@ -318,11 +318,17 @@ def recent(knowledge, repo=Path('.'), *, hours=24, at=None, to=None, overlap_lim
         source_ids = sorted(knowledge.source_ancestors(direct_sources(cid)))
         question_ids = reverse[cid]['question_ids']
         entry = summary(cid)
+        if 'envelope' in claim:
+            entry['envelope'] = copy.deepcopy(claim['envelope'])
+        study_ids = named_studies(claim) or []
+        if study_ids:
+            entry['studies'] = [copy.deepcopy(records['studies'][sid]) for sid in study_ids]
+            entry['worth'] = claim_worth_report(claim, records['studies'].__getitem__)
         entry.update(valid_time=copy.deepcopy(claim.get('valid_time')), admissions=admissions.get(cid, []),
                      evidence=[copy.deepcopy(evidence[eid]) for eid in claim['evidence_ids']],
                      sources=[copy.deepcopy(records['sources'][sid]) for sid in source_ids],
                      questions=[copy.deepcopy(records['questions'][qid]) for qid in question_ids],
-                     added_in_window_ids=sorted(v for v in claim['evidence_ids'] + source_ids + question_ids
+                     added_in_window_ids=sorted(v for v in claim['evidence_ids'] + source_ids + question_ids + study_ids
                                                 if v in in_window),
                      connectors=[connector(rid) for rid in incident(cid)],
                      comparisons=copy.deepcopy(by_claim.get(cid, [])), compare_with=compare_with,

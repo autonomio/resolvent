@@ -361,6 +361,37 @@ class PinnedPackageTests(unittest.TestCase):
 
     @mock.patch.object(build_knowledge, 'ROOT', PROTOCOL_1_4)
     @mock.patch('scripts.query_knowledge.ROOT', PROTOCOL_1_4)
+    def test_study_links_and_worth_reach_both_sides_of_the_neighbourhood(self):
+        from test_worth import two_studies
+
+        p = two_studies(10)
+        p['questions'] = [dict(id='q1', question='What changed?', claim_ids=['c1'])]
+        packages = self.packages(admit_edition({}, p), scoped=True)
+        cid, = packages.inline.records['claims']
+        qid, = packages.inline.records['questions']
+        studies = packages.inline.records['studies']
+        report = packages.inline.lookup(cid)['worth']
+        pin = hashlib.sha256((packages.pinned_dir / HEADER).read_bytes()).hexdigest()
+        scoped = ScopedResearch(packages.pinned_dir, packages.pin, pin)
+        for view in (packages.inline, packages.pinned, scoped):
+            export = view.research_state(qid, repository='example/world', source_repo=packages.repo, complete=True)
+            self.assertEqual(export['worth'][cid], report)
+        for view in (packages.inline, packages.pinned):
+            context = view.context(cid, purpose='reassessment')
+            self.assertEqual({i['id'] for i in context['items'] if i['kind'] == 'studies'}, set(studies))
+            for sid in studies:
+                self.assertIn(cid, {i['id'] for i in view.context(sid)['items']})
+                for level in (1, 2):
+                    related = view.lookup(sid, level=level)['related']['claims']
+                    self.assertEqual([i['id'] for i in related['items']], [cid])
+            added, = view.recent(packages.repo)['added']
+            self.assertEqual(added['envelope'], view.records['claims'][cid]['envelope'])
+            self.assertEqual(added['worth'], report)
+            self.assertEqual({s['id'] for s in added['studies']}, set(studies))
+            self.assertTrue(studies.keys() <= set(added['added_in_window_ids']))
+
+    @mock.patch.object(build_knowledge, 'ROOT', PROTOCOL_1_4)
+    @mock.patch('scripts.query_knowledge.ROOT', PROTOCOL_1_4)
     def test_each_closure_uses_its_own_candidates_once(self):
         p = first()
         p['method_metadata']['external'] = {'question': 'external-question-9'}

@@ -20,6 +20,7 @@ from scripts.model import (
     CLOSURES, admitted_input_path, indexes, load_state, provenance_items, safe_relative, validate_state,
 )
 from scripts.multipart import multipart_parts
+from scripts.studies import named_studies
 from scripts.temporal import point
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -208,7 +209,11 @@ def projection(state: dict[str, dict], multipart_files: dict[str, str] | None = 
                          'premise_evidence_ids': [], 'question_ids': []}
                    for cid in records['claims']},
     }
+    if 'studies' in records:
+        reverse['studies'] = {sid: {'claim_ids': []} for sid in records['studies']}
     for cid, claim in records['claims'].items():
+        for sid in named_studies(claim) or ():
+            reverse['studies'][sid]['claim_ids'].append(cid)
         for eid in claim['evidence_ids']:
             reverse['evidence'][eid]['claim_ids'].append(cid)
     for eid, evidence in records['evidence'].items():
@@ -228,7 +233,7 @@ def projection(state: dict[str, dict], multipart_files: dict[str, str] | None = 
         for record in group.values():
             for key, values in record.items():
                 record[key] = sorted(set(values))
-    result = {
+    result: dict = {
         'format_version': FORMAT_VERSION,
         'derived': True,
         'records': records,

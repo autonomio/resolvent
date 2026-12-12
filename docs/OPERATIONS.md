@@ -143,7 +143,9 @@ revisions with single-file inputs and **1.2** for revisions that include
 multipart inputs. Pinned packages use **1.3**. When a revision contains
 contribution editions, these three formats become **1.4**, **1.5** and
 **1.6** respectively. They include a `studies` map and the archived editions.
-Readers treat the study lists in earlier packages as empty.
+Readers treat the study lists in earlier packages as empty. Looking up a claim
+shows the studies in its design. Looking up a study shows the claims that name
+it. The same links are available when reviewing a grade.
 
 An external question reference selects the editions that recorded it. The
 export takes each run’s report from its latest matching edition. If the run
@@ -638,7 +640,9 @@ checkout, fetch or worktree read happens and nothing is written.
 - `added`: each claim present at `to_revision` but absent from the window start, in
   ID order. Each entry carries the statement, class, temporal scope, uncertainty,
   state, valid time, evidence, source and question IDs, plus the full evidence,
-  source (with declared ancestors) and question records. `added_in_window_ids`
+  source (with declared ancestors) and question records. When the claim has
+  an envelope, the entry includes it. When the design names studies, the entry
+  also gives their records and the worth calculation. `added_in_window_ids`
   lists those that are also new. It also lists the run admissions, incident
   connectors and comparisons.
 - `compare_with` (per added claim): every other active claim that shares a source,
