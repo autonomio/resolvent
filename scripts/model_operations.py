@@ -4,11 +4,12 @@ from __future__ import annotations
 import copy
 import re
 
-from scripts.model import CANONICAL_ROOTS, Invalid, by_id as records_by_id, digest, fail, family, indexes, no_duplicates, receipt_ref
+from scripts.model import CANONICAL_ROOTS, Invalid, by_id as records_by_id, digest, fail, family, indexes, no_duplicates, provenance_items, receipt_ref
 from scripts.temporal import temporal_scope
 
 OUTCOMES = {'equivalent', 'overlap', 'distinct', 'unresolved'}
 UNCERTAINTY = {'low', 'medium', 'high'}
+MAX_SUBJECTS = 200
 LOCAL_ID = re.compile(r'[a-z][a-z0-9_-]{0,63}')
 
 
@@ -41,7 +42,7 @@ def operation_records(state):
     """Every recorded operation by `receipt#id`. A closure of a schema 1.4 contribution names its edition, so the
     operations of each admitted edition are kept; the contribution's closure repeats those of its latest edition."""
     result = {}
-    for path, record in sorted(state.items()):
+    for path, record in sorted(provenance_items(state)):
         if family(path) not in ('closure', 'edition_closure', 'maintenance'):
             continue
         if family(path) == 'maintenance' and record['status'] != 'completed':
@@ -50,7 +51,7 @@ def operation_records(state):
             fail(isinstance(op, dict) and isinstance(op.get('id'), str) and
                  LOCAL_ID.fullmatch(op['id']) is not None, 'Invalid model operation ID')
             ref = receipt_ref(record) + '#' + op['id']
-            fail(result.get(ref, op) == op and (ref not in result or family(path) != 'maintenance'),
+            fail(ref not in result,
                  'Duplicate model operation: ' + ref)
             result[ref] = op
     return result
@@ -72,7 +73,7 @@ def validate_operations(state, policy_root=None):
                   'linkage': {'record', 'previous_sha256'}}
         fail(isinstance(kind, str) and kind in fields and set(op) == common | fields[kind], 'Unexpected model operation fields')
         subjects, basis = op['subject_ids'], op['basis_ids']
-        fail(isinstance(subjects, list) and 1 <= len(subjects) <= 200 and
+        fail(isinstance(subjects, list) and 1 <= len(subjects) <= MAX_SUBJECTS and
              all(isinstance(v, str) and v in records for v in subjects), 'Unknown model operation subject')
         no_duplicates(subjects, 'operation subjects')
         fail(isinstance(basis, list) and 1 <= len(basis) <= 200 and

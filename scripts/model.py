@@ -9,6 +9,7 @@ import copy
 import hashlib
 import json
 import re
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -121,6 +122,7 @@ def parse_data(raw: str, path: Path) -> dict:
 
 
 def digest(value: Any, *, stream: bool = False) -> str:
+    """Hash the canonical JSON representation of a record."""
     encoder = json.JSONEncoder(sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
     parts = encoder.iterencode(value) if stream else (encoder.encode(value),)
     result = hashlib.sha256()
@@ -220,20 +222,21 @@ def edition_path(kind: str, record_id: str, number: int) -> str:
 CLOSURES = ('closure', 'edition_closure')
 
 
-def admission_closures(idx):
+def admission_closures(idx: dict) -> Iterator[dict]:
     """Each admission once, including earlier editions of the same run."""
     yield from (c for c in idx.get('closure', {}).values() if 'edition' not in c)
     yield from idx.get('edition_closure', {}).values()
 
 
-def provenance_items(provenance):
+def provenance_items(provenance: dict) -> Iterator[tuple[str, dict]]:
     """Read each closure once, at its permanent path."""
     for path, record in provenance.items():
         if family(path) != 'closure' or 'edition' not in record:
             yield path, record
 
 
-def admitted_input_path(receipt):
+def admitted_input_path(receipt: dict) -> str:
+    """Locate the exact input the closure admitted."""
     run = receipt['submission_id']
     if 'edition' in receipt:
         return edition_path('edition', run, receipt['edition'])
@@ -457,8 +460,10 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
     idx = indexes(state)
     claims, evidence, sources, graph = [idx.get(n, {}) for n in ("claims", "evidence", "sources", "graph")]
     submissions = idx.get("submission", {})
-    for p in [*submissions.values(), *(e for e in idx.get("edition", {}).values()
-                                       if e["id"] in submissions and digest(e) != digest(submissions[e["id"]]))]:
+    recorded_submissions = list(submissions.values())
+    recorded_submissions.extend(e for e in idx.get("edition", {}).values()
+                                if e["id"] in submissions and digest(e) != digest(submissions[e["id"]]))
+    for p in recorded_submissions:
         validate_submission(p, claims, sources)
         parent = p["parent_run_id"]
         fail(parent is None or parent in submissions, f"{p['id']}: unknown parent contribution")
@@ -482,7 +487,9 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
         for entry in c.get("history", []):
             fail(set(entry["evidence_ids"]) <= set(evidence),
                  f"{c['id']}: its history of edition {entry['edition']} names unresolved evidence")
-            check_temporal({**entry, "id": f"{c['id']} as of edition {entry['edition']} of {entry['submission_id']}"})
+            snapshot = {**entry, "id": f"{c['id']} as of edition {entry['edition']} of {entry['submission_id']}"}
+            check_temporal(snapshot)
+            check_answers(snapshot, idx.get("questions", {}))
         for run_id, number in [*([(c["edition"]["submission_id"], c["edition"]["number"])] if "edition" in c else []),
                                *((entry["submission_id"], entry["edition"]) for entry in c.get("history", []))]:
             fail(number <= admitted_edition(idx.get("closure", {}), run_id),
@@ -577,7 +584,7 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
                 expected_links.remove(link)
     if expected_links:
         raise Invalid(f"{min(expected_links)[0]}: history is missing a transfer of support")
-    for p in submissions.values():
+    for p in recorded_submissions:
         if "report_passage_target" in p:
             parent = p["parent_run_id"].replace("RUN-", "BC-")
             fail(parent in closures, f"{p['id']}: report passage target requires a closed parent submission")
@@ -653,6 +660,10 @@ def check_closure(c: dict, p: dict, claims: dict[str, dict], state: dict[str, di
     expected_counts = {f"{n}_claims": sum(d["disposition"] == n for d in c["claim_dispositions"]) for n in ("created", "merged", "rejected", "deferred")}
     expected_counts["created_connectors"] = len(c["created"]["graph"])
     if c["schema_version"] == "1.3":
+        for cid in c.get("answer_rechecks", []):
+            fail(f"claims/{cid}.yaml" in c["updated"]["claims"] and
+                 any(h.get("answers") for h in claims.get(cid, {}).get("history", [])),
+                 f"{sid}: an answer recheck must name an updated claim with earlier answers")
         releases = c.get("releases", [])
         expected_counts.update(updated_claims=sum(d["disposition"] == "updated" for d in c["claim_dispositions"]),
                                withdrawn_claims=sum(r["withdrawn"] for r in releases),
@@ -786,6 +797,9 @@ def check_editions(idx: dict[str, dict[str, dict]], submissions: dict[str, dict]
     replacing the one before by its digest, the last equal to the contribution; each admitted edition keeps its own
     closure under briefs/closed/editions/BC-x/, the last equal to the contribution's closure."""
     editions, kept = idx.get("edition", {}), idx.get("edition_closure", {})
+    for receipt in kept.values():
+        fail(receipt["id"] == receipt["submission_id"].replace("RUN-", "BC-"),
+             f"{receipt['id']}: archived closure names another run or route")
     runs = {key.rsplit("/", 1)[0] for key in editions} | {kept[key]["submission_id"] for key in kept}
     for run in sorted(runs | {sid for sid, p in submissions.items() if p["schema_version"] == "1.4"}):
         fail(run in submissions, f"{run}: editions without the contribution")
@@ -817,7 +831,7 @@ def check_editions(idx: dict[str, dict[str, dict]], submissions: dict[str, dict]
         fail(not any(r["submission_id"] == run and r["edition"] > admitted for r in kept.values()),
              f"{run}: an edition closure is newer than the contribution's closure")
         if closure:
-            fail(kept[f"{run.replace('RUN-', 'BC-')}/{admitted}"] == closure,
+            fail(digest(kept[f"{run.replace('RUN-', 'BC-')}/{admitted}"]) == digest(closure),
                  f"{run}: the contribution's closure differs from the closure of edition {admitted}")
 
 
@@ -855,28 +869,6 @@ def closes_next_edition(old: dict, new: dict | None, current: dict[str, dict]) -
             and edition_number(run) == edition_number(old) + 1)
 
 
-def check_history(old: dict, current: dict, paths: set[str]) -> None:
-    """An existing history can only gain a snapshot of the claim it supersedes."""
-    from scripts.editions import SUPPORT
-
-    for path in paths & old.keys():
-        if family(path) != "claims":
-            continue
-        was, claim = old[path], current[path]
-        cid = claim["id"]
-        kept, now = was.get("history", []), claim.get("history", [])
-        added = now[len(kept):]
-        fail(now[:len(kept)] == kept and (len(added) <= 1 or all("moved_in" in entry for entry in added)),
-             f"{cid}: its history changes other than by one new entry")
-        for entry in added:
-            stamp = was.get("edition")
-            if not stamp and "moved_from" in entry and entry["moved_in"] == claim.get("edition"):
-                stamp = entry["moved_in"]
-            fail(stamp and (entry["submission_id"], entry["edition"]) == (stamp["submission_id"], stamp["number"])
-                 and all(entry.get(k) == was.get(k) for k in SUPPORT),
-                 f"{cid}: its new history entry is not the claim as it stood before this change")
-
-
 def validate_delta(root: Path, base: Path, current: dict[str, dict], policy_root: Path | None = None) -> None:
     """Check the change from the trusted `base` checkout to `root`, whose records `current` holds.
 
@@ -906,24 +898,29 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict], policy_root
         closure = old.get(f"briefs/closed/{record['id'].replace('RUN-', 'BC-')}.yaml")
         fail(closure and closure["submission_sha256"] == record["edition"]["replaces_sha256"],
              f"{record['id']}: edition {edition_number(prior)} must be admitted before edition {edition_number(record)}")
-    advanced_runs = {record["id"] for record in advanced.values()}
+    admitting = {current[path]['submission_id'] for path in data_changes & old.keys()
+                 if family(path) == 'closure' and closes_next_edition(old[path], current[path], current)}
     for path in data_changes & old.keys():
         kind = family(path)
         fail(kind not in EDITION_FAMILIES, f"Archived editions and closures are immutable: {path}")
         if kind in ("submission", "closure", "brief", "result", "maintenance"):
             run = old[path].get("submission_id", old[path].get("id"))
-            moved = (path in advanced or (kind in ("brief", "result") and run in advanced_runs) or
-                     (kind == "closure" and closes_next_edition(old[path], current.get(path), current)))
+            moved = (path in advanced or (kind in ("brief", "result") and run in admitting) or
+                     (kind == "closure" and run in admitting))
             fail(moved or old[path] == current.get(path), f"Merged provenance is immutable; use a new run: {path}")
-    for path in (data_changes & current.keys()) - old.keys():
+    base_index = indexes(old)
+    for path in data_changes & current.keys():
         if family(path) != "submission":
             continue
-        number = edition_number(current[path])
-        fail(number == 1, f"{current[path]['id']}: edition {number - 1} must be admitted before edition {number}")
-        if "report_passage_target" in current[path]:
-            parent_closure = current[path]["parent_run_id"].replace("RUN-", "BC-")
-            fail(f"briefs/closed/{parent_closure}.yaml" in old,
-                 f"{current[path]['id']}: report passage target parent must be closed on the accepted base")
+        record = current[path]
+        if path not in old:
+            number = edition_number(record)
+            fail(number == 1, f"{record['id']}: edition {number - 1} must be admitted before edition {number}")
+        if "report_passage_target" in record:
+            target = record["report_passage_target"]["submission_sha256"]
+            fail(any(c["submission_id"] == record["parent_run_id"] and c["submission_sha256"] == target
+                     for c in admission_closures(base_index)),
+                 f"{record['id']}: report passage target parent must be closed on the accepted base at the cited digest")
     new_assessments = {subject for path in data_changes if path in current
                        for op in current[path].get('model_operations', [])
                        if op.get('kind') == 'reassessment' for subject in op['subject_ids']}
@@ -950,7 +947,6 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict], policy_root
             fail(previous is None or previous['state'] != 'withdrawn', f"{record['id']}: a withdrawn claim does not change")
             fail(record['state'] != 'withdrawn' or record['id'] in withdrawn_here,
                  f"{record['id']}: only a later edition's closure withdraws a claim")
-    check_history(old, current, data_changes)
     fail(actual == covered, f"Materialized delta and integration records differ. Unrecorded: {sorted(actual-covered)}; not changed: {sorted(covered-actual)}")
     for path in data_changes:
         if path in current and family(path) == 'claims' and path in old:
@@ -960,7 +956,6 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict], policy_root
     old_ops, proposed_ops = operation_records(old), operation_records(current)
     old_current = current_assessments(old_ops)
     new_refs = set(proposed_ops) - set(old_ops)
-    base_index = indexes(old)
     for path in data_changes:
         if family(path) == 'maintenance' and path in current and current[path]['status'] == 'completed':
             from scripts.gap_finder import reviewed_editions
@@ -969,12 +964,14 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict], policy_root
     old_claims = base_index.get('claims', {})
     old_records = by_id(old) | old_ops
     new_records = by_id(current) | proposed_ops
+    maintenance = {current[path]['id'] for path in data_changes if family(path) == 'maintenance'}
     assessed, linked = set(), set()
     for ref in new_refs:
         operation = proposed_ops[ref]
-        for identity, expected in operation['read_sha256'].items():
-            fail(expected == digest(old_records.get(identity,new_records[identity])),
-                 'Stale model operation read: ' + identity)
+        if ref.partition('#')[0] in maintenance:
+            for identity, expected in operation['read_sha256'].items():
+                record = old_records.get(identity, new_records.get(identity))
+                fail(record is not None and expected == digest(record), 'Stale model operation read: ' + identity)
         if operation['kind'] == 'reassessment':
             for subject, predecessor in operation['predecessors'].items():
                 fail(subject not in assessed, 'Only one new reassessment per claim in a delta')

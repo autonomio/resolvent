@@ -24,7 +24,7 @@ from scripts.model import (MAX_FILE_BYTES, Invalid, digest, edition_number, edit
 from scripts.gap_finder import reviewed_editions
 from scripts.multipart import part_path
 from scripts.editions import Admission, canonical_id, dependents, local_ids, study_plan, transfers
-from scripts.model_operations import (GroupedCycle, apply_operations, check_merges, current_assessments, equivalence_groups,
+from scripts.model_operations import (MAX_SUBJECTS, GroupedCycle, apply_operations, check_merges, current_assessments, equivalence_groups,
                                      model_digest, operation_records)
 from scripts.recent_recovery import cycle_blocks, pending_recoveries, replay_operations
 from scripts.studies import admission_uncertainty, claim_worth_report, lowered_claims, revealed_sharing
@@ -46,6 +46,50 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
     changes = admission_changes(state, submission_id, decisions, now())
     validate_state(state | changes, policy_root)
     return changes
+
+
+def _retired_by_omission(idx: dict, sent: dict, group: str, local: str, path: str) -> bool:
+    """Check whether an earlier omission retired it."""
+    run = sent['id']
+    closure = run.replace('RUN-', 'BC-')
+    for number in range(edition_number(sent) - 1, 0, -1):
+        previous = idx['edition'][f'{run}/{number}']
+        if any(item['id'] == local for item in previous[group]):
+            return False
+        if path in idx['edition_closure'][f'{closure}/{number}']['updated'][path.split('/')[0]]:
+            return True
+    return False
+
+
+def _reviewed_records(state, idx, p, previous, maps, claim_ref):
+    """A resend may change producer records, but never overrides an explicit review."""
+    reviewed = {op['record']['id'] for op in operation_records(state).values() if op['kind'] == 'linkage'}
+    for group, folder, initial in (('connectors', 'graph', 'active'), ('questions', 'questions', 'open')):
+        old = {item['id']: item for item in previous.get(group, [])}
+        for local in old.keys() - maps[folder].keys():
+            path = f"{folder}/{canonical_id(p['id'], folder, local)}.yaml"
+            yield path, dict(state[path], state='retired')
+        for item in p[group]:
+            local = item['id']
+            rid = maps[folder][local]
+            path = f'{folder}/{rid}.yaml'
+            prior = state.get(path)
+            retired = prior and prior['state'] == 'retired'
+            reopen = retired and _retired_by_omission(idx, p, group, local, path)
+            rec = dict(item, id=rid, state=initial)
+            if folder == 'questions':
+                rec['claim_ids'] = [claim_ref(v) for v in item['claim_ids']]
+                if prior and prior['question'] == rec['question']:
+                    rec = dict(prior, claim_ids=rec['claim_ids'])
+            else:
+                rec['from'], rec['to'] = claim_ref(item['from']), claim_ref(item['to'])
+                rec['evidence_ids'] = [maps['evidence'][v] for v in item['evidence_ids']]
+                fail(rec['from'] != rec['to'], 'Duplicate resolution collapses a connector onto itself; revise the handoff')
+                if prior and (rid in reviewed or (retired and not reopen)):
+                    rec = dict(prior)
+            if reopen:
+                rec['state'] = initial
+            yield path, rec
 
 
 def admission_changes(state: dict[str, dict], submission_id: str, decisions: dict, completed_at: str) -> dict[str, dict]:
@@ -78,7 +122,7 @@ def admission_changes(state: dict[str, dict], submission_id: str, decisions: dic
     fail(set(decisions['claims']) == expected, 'Decisions must cover every candidate exactly once')
     after = dict(state)
     changes: dict[str, dict] = {}
-    maps = {group: local_ids(p, group) for group in ('sources', 'evidence', 'graph', 'questions')}
+    maps = {group: local_ids(p, group) for group in ('graph', 'questions')}
     maps['studies'], planned = study_plan(idx.get('studies', {}), p)
     admission = Admission(idx.get('claims', {}), p, previous, maps, decisions['claims'])
     maps['claims'] = admission.targets
@@ -124,30 +168,8 @@ def admission_changes(state: dict[str, dict], submission_id: str, decisions: dic
     for eid, linked in backlinks.items():
         path = f'evidence/{eid}.yaml'
         set_record(path, {**after[path], 'claim_ids': sorted(linked)})
-    if previous is not None:
-        prior_input = previous[0]
-        sent_now = {group: {x['id'] for x in p[group]} for group in ('connectors', 'questions')}
-        for group, folder, closed_state in (('connectors', 'graph', 'retired'), ('questions', 'questions', 'retired')):
-            for item in prior_input[group]:
-                if item['id'] not in sent_now[group]:
-                    rid = canonical_id(submission_id, folder, item['id'])
-                    rec = copy.deepcopy(after[f'{folder}/{rid}.yaml'])
-                    rec['state'] = closed_state
-                    set_record(f'{folder}/{rid}.yaml', rec)
-    for connector in p['connectors']:
-        rec = copy.deepcopy(connector)
-        rec['id'] = maps['graph'][connector['id']]
-        rec['from'], rec['to'] = claim_ref(connector['from']), claim_ref(connector['to'])
-        rec['evidence_ids'] = [maps['evidence'][v] for v in connector['evidence_ids']]
-        rec['state'] = 'active'
-        fail(rec['from'] != rec['to'], 'Duplicate resolution collapses a connector onto itself; revise the handoff')
-        set_record(f"graph/{rec['id']}.yaml", rec)
-    for question in p['questions']:
-        rec = copy.deepcopy(question)
-        rec['id'] = maps['questions'][question['id']]
-        rec['claim_ids'] = [claim_ref(v) for v in question['claim_ids']]
-        rec['state'] = 'open'
-        set_record(f"questions/{rec['id']}.yaml", rec)
+    for path, record in _reviewed_records(state, idx, p, previous[0] if previous else {}, maps, claim_ref):
+        set_record(path, record)
     if p['input_method'] == 'research':
         bid = submission_id.replace('RUN-', 'BR-')
         set_record(f'briefs/open/done/{bid}.yaml', {'id': bid, 'submission_id': submission_id, 'brief': p['brief']})
@@ -155,26 +177,32 @@ def admission_changes(state: dict[str, dict], submission_id: str, decisions: dic
     canonical_claims = {r['id']: r for path, r in after.items() if family(path) == 'claims'}
     canonical_studies = {r['id']: r for path, r in after.items() if family(path) == 'studies'}
     current = current_assessments(operation_records(state))
-    reassessments, worth_operations = [], []
+    reassessments, existing = [], []
     for claim_id in lowered_claims(canonical_claims, canonical_studies):
         claim = canonical_claims[claim_id]
         report = claim_worth_report(claim, canonical_studies.__getitem__)
-        existing = claim_id in idx.get('claims', {})
-        operation_id = 'worth-' + claim_id.lower() if existing else None
-        item = {'claim_id': claim_id, 'operation_id': operation_id, 'submission_id': submission_id,
+        item = {'claim_id': claim_id, 'operation_id': None, 'submission_id': submission_id,
                 'edition': edition, 'uncertainty_before': claim['uncertainty'], 'uncertainty_after': 'medium',
                 'worth': report,
                 'sharing': revealed_sharing(claim, p.get('studies', []), maps['studies'], canonical_studies)}
         reassessments.append(item)
-        if not existing:
+        if claim_id in idx.get('claims', {}):
+            existing.append(item)
+        else:
             set_record(f'claims/{claim_id}.yaml', {**claim, 'uncertainty': item['uncertainty_after'],
                                                    'admission_uncertainty': copy.deepcopy(admission_uncertainty(item))})
-        else:
-            worth_operations.append({
-                'id': operation_id, 'kind': 'reassessment', 'subject_ids': [claim_id], 'basis_ids': [submission_id],
-                'uncertainty': 'medium', 'predecessors': {claim_id: current.get(claim_id)},
-                'reason': (f"Run {submission_id} edition {edition} puts this claim's studies at a worth of {report['decimal']}, "
-                           'below the 1.8 that low uncertainty needs; it is held at medium until maintenance reassesses it.')})
+    worth_operations = []
+    for start in range(0, len(existing), MAX_SUBJECTS):
+        batch = existing[start:start + MAX_SUBJECTS]
+        subjects = [item['claim_id'] for item in batch]
+        operation_id = 'worth-' + subjects[0].lower()
+        for item in batch:
+            item['operation_id'] = operation_id
+        worth_operations.append({
+            'id': operation_id, 'kind': 'reassessment', 'subject_ids': subjects, 'basis_ids': [submission_id],
+            'uncertainty': 'medium', 'predecessors': {cid: current.get(cid) for cid in subjects},
+            'reason': (f'Run {submission_id} edition {edition} puts the worth of each listed claim below 1.8. '
+                       'Hold uncertainty at medium until maintenance reviews the evidence.')})
     operations = []
     if worth_operations:
         operations, worth_changes = apply_operations(after, worth_operations, read_state=state)
@@ -221,6 +249,12 @@ def admission_changes(state: dict[str, dict], submission_id: str, decisions: dic
     if is_1_4:
         releases = []
         moved = transfers(previous[1] if previous else {}, dispositions)
+        closure['follow_up_gaps'] = list(closure['follow_up_gaps'])
+        if admission.answer_rechecks:
+            closure['answer_rechecks'] = sorted(admission.answer_rechecks)
+            closure['follow_up_gaps'].extend(
+                f'{cid}: review the answers that lost evidence in this edition.'
+                for cid in closure['answer_rechecks'])
         users = dependents(canonical_claims, indexes(after).get('evidence', {})) if released else {}
         for target, reason in sorted(released.items()):
             linked = sorted(users[target])
@@ -230,12 +264,13 @@ def admission_changes(state: dict[str, dict], submission_id: str, decisions: dic
             work = [] if withdrawn else ['maintenance reassesses its grade']
             if linked:
                 work.append('maintenance rechecks the claims using it as a premise: ' + ', '.join(linked))
-            closure['follow_up_gaps'] = [*closure['follow_up_gaps'], (
+            closure['follow_up_gaps'].append(
                 f"{target}: run {submission_id} edition {edition} " + ('withdrew it' if withdrawn else
                 'no longer supports it; it keeps other runs\' evidence') + f' ({reason.replace("_", " ")})'
-                + ''.join('; ' + item for item in work))]
+                + ''.join('; ' + item for item in work))
+        for target in sorted(moved):
             for successor in sorted(moved[target]):
-                action = f'replaces {target} and gains' if withdrawn else 'gains'
+                action = f'replaces {target} and gains' if current_claims[target]['state'] == 'withdrawn' else f'gains support from {target} through'
                 closure['follow_up_gaps'].append(
                     f"{successor}: {action} run {submission_id} edition {edition}'s evidence; maintenance reassesses its grade")
         closure.update(schema_version='1.3', edition=edition)

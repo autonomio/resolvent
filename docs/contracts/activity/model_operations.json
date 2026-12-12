@@ -25,7 +25,7 @@
     "linkage": ["record: complete existing graph-schema dependency/coupling record", "previous_sha256: current relationship digest or null for new"]
   },
   "writer_captured_fields": ["read_sha256: record/operation ID to digest", "previous_uncertainty: claim ID to previous grade for reassessments"],
-  "references": {"operation": "BC-ID#local-id, BC-ID/N#local-id for edition N of a schema 1.4 contribution, or M-ID#local-id", "supplied_assessment": "RUN-ID#candidate-id", "group": "Any original canonical member ID remains an address; the display representative is derived"},
+  "references": {"operation": "BC-ID#local-id, BC-ID/N#local-id for edition N of a schema 1.4 contribution, or M-ID#local-id", "supplied_assessment": "RUN-ID#candidate-id or RUN-ID/N#candidate-id for edition N", "group": "Any original canonical member ID remains an address; the display representative is derived"},
   "hard_rules": [
     "external_agents_own_atomic_behaviors_semantic_judgment_and_execution",
     "research_validity_belongs_to_input_producer_no_external_source_fetching",

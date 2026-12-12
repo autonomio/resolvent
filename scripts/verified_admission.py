@@ -15,7 +15,7 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
-from scripts.model import fail, family, indexes, read_data
+from scripts.model import digest, fail, family, indexes, read_data
 
 POLICY_ROOT = Path(__file__).resolve().parent.parent
 SETTING = 'verified_contributions'
@@ -127,8 +127,9 @@ def validate_verified_delta(base: Path, old: dict[str, dict], current: dict[str,
     for written in expected:
         if family(written) in ('closure', 'edition_closure'):
             expected[written] = {**expected[written], 'completed_at': closure['completed_at']}
-    input_files = {path} | editions | multipart.get(path, set())
-    fail(data_changes == set(expected) | input_files and all(current.get(p) == record for p, record in expected.items()),
+    input_files = ({path} | editions | multipart.get(path, set())) & data_changes
+    fail(data_changes == set(expected) | input_files and all(digest(current.get(p), stream=True) == digest(record, stream=True)
+                                                            for p, record in expected.items()),
          f'{sid}: a verified contribution must be exactly its mechanical admission on the current base; '
          'rebuild it with world_control.py --verified')
     return True

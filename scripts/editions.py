@@ -4,32 +4,55 @@ from __future__ import annotations
 import copy
 import uuid
 from collections import defaultdict
+from graphlib import TopologicalSorter
 
-from scripts.model import PREFIXES, edition_number, fail
+from scripts.model import PREFIXES, digest, edition_number, fail
 from scripts.envelopes import canonical_envelope, comparable, joined_envelope, spans_fit
 from scripts.studies import planned_studies
 from scripts.temporal import merge_temporal, temporal_scope
 
 NAMESPACE = uuid.UUID('f546a1e4-a5b6-4a1d-9b85-d348abf54b03')
-SUPPORT = ('evidence_ids', 'envelope', 'valid_time')
+SUPPORT = ('evidence_ids', 'envelope', 'valid_time', 'answers')
 
 
 def canonical_id(run: str, group: str, local: str) -> str:
+    """Derive a stable record ID within one run and record family."""
     return PREFIXES[group] + '-' + uuid.uuid5(NAMESPACE, f'{run}/{group}/{local}').hex
 
 
 def local_ids(sent: dict, group: str) -> dict:
+    """Map local record names to canonical IDs."""
     records = sent['connectors' if group == 'graph' else group]
     return {v['id']: canonical_id(sent['id'], group, v['id']) for v in records}
 
 
+def support_ids(sent: dict, claims: dict) -> dict:
+    """Keep the same IDs for unchanged support. A change to the record or a reference gives it a new ID."""
+    if sent['schema_version'] != '1.4':
+        return {group: local_ids(sent, group) for group in ('sources', 'evidence')}
+    sources = {s['id']: s for s in sent['sources']}
+    parents = {sid: s.get('ancestry', {}).get('parent_source_ids', []) for sid, s in sources.items()}
+    source_ids, evidence_ids = {}, {}
+    for sid in TopologicalSorter(parents).static_order():
+        if sid in sources:
+            refs = [source_ids.get(parent, parent) for parent in parents[sid]]
+            source_ids[sid] = canonical_id(sent['id'], 'sources', digest([sources[sid], refs]))
+    for evidence in sent['evidence']:
+        refs = [source_ids[sid] for sid in evidence['source_ids']]
+        premises = [claims.get(cid, cid) for cid in evidence['premise_claim_ids']]
+        evidence_ids[evidence['id']] = canonical_id(sent['id'], 'evidence', digest([evidence, refs, premises]))
+    return {'sources': source_ids, 'evidence': evidence_ids}
+
+
 def study_plan(existing: dict, sent: dict) -> tuple[dict, dict]:
+    """Resolve the study IDs and prepare the records this edition will write."""
     run = sent['id']
     return planned_studies(existing, sent.get('studies', []), lambda key: canonical_id(run, 'studies', key),
                            run, edition_number(sent))
 
 
 def dependents(claims: dict, evidence: dict) -> dict:
+    """Index active claims by the premises their evidence uses."""
     index = defaultdict(set)
     for cid, claim in claims.items():
         if claim['state'] == 'active':
@@ -40,10 +63,12 @@ def dependents(claims: dict, evidence: dict) -> dict:
 
 
 def identity(claim: dict) -> tuple[str, str]:
+    """Return the normalized statement and claim class used for matching."""
     return ' '.join(claim['statement'].split()), claim['class']
 
 
 def change_reason(before: dict, after: dict) -> str | None:
+    """Identify the first change that prevents an in-place update."""
     if identity(before)[0] != identity(after)[0]:
         return 'statement_changed'
     for field in ('class', 'uncertainty'):
@@ -53,6 +78,7 @@ def change_reason(before: dict, after: dict) -> str | None:
 
 
 def mapped(candidate: dict, maps: dict) -> dict:
+    """Resolve local references in the candidate without changing the submission."""
     result = copy.deepcopy(candidate)
     result['evidence_ids'] = [maps['evidence'][v] for v in candidate['evidence_ids']]
     for interval in result.get('valid_time', {}).get('intervals', []):
@@ -64,6 +90,7 @@ def mapped(candidate: dict, maps: dict) -> dict:
 
 
 def detach(claim: dict, evidence: set, sources: set) -> None:
+    """Remove one run’s support before applying its next edition."""
     claim['evidence_ids'] = sorted(set(claim['evidence_ids']) - evidence)
     for interval in claim.get('valid_time', {}).get('intervals', []):
         interval['evidence_ids'] = sorted(set(interval['evidence_ids']) - evidence)
@@ -76,6 +103,7 @@ def detach(claim: dict, evidence: set, sources: set) -> None:
 
 
 def difference(claim: dict, candidate: dict, *, exact: bool = False, updating: bool = False) -> str | None:
+    """Explain why the incoming scope or envelope cannot join this claim."""
     incoming, held = candidate.get('envelope'), claim.get('envelope')
     if incoming is not None and not spans_fit(incoming, claim['statement']):
         return 'envelope_differs'
@@ -90,6 +118,7 @@ def difference(claim: dict, candidate: dict, *, exact: bool = False, updating: b
 
 
 def attach(claim: dict, candidate: dict) -> None:
+    """Add the candidate’s evidence and provenance to the receiving claim."""
     if not claim['evidence_ids']:
         claim.pop('valid_time', None)
         claim.pop('envelope', None)
@@ -102,6 +131,7 @@ def attach(claim: dict, candidate: dict) -> None:
 
 
 def history_links(previous: tuple, sent: dict, dispositions: list[dict], withdrawn: set) -> dict:
+    """Link both ends of each transfer that leaves the original claim active."""
     prior, closure = previous
     earlier = {d['candidate_id']: d['claim_id'] for d in closure['claim_dispositions']}
     before = {c['id']: c for c in prior['claims']}
@@ -122,37 +152,75 @@ class Admission:
 
     def __init__(self, claims: dict, sent: dict, previous: tuple | None, maps: dict, decisions: dict):
         self.run, self.number = sent['id'], edition_number(sent)
-        self.claims = copy.deepcopy(claims)
+        self.claims = dict(claims)
         self.matches = defaultdict(list)
         for cid, claim in self.claims.items():
             if claim['state'] == 'active':
                 self.matches[identity(claim)].append(cid)
 
+        earlier = self._detach(previous)
+        departures = self._destinations(sent, maps['studies'], decisions, earlier)
+        self._attach(sent, maps, claims)
+        self._finish(sent, claims, previous, set(earlier.values()), departures)
+
+    def _detach(self, previous: tuple | None) -> dict:
         self.previous, earlier = {}, {}
-        self.evidence = set(maps['evidence'].values())
+        self.evidence = set()
         if previous:
             prior, closure = previous
             self.previous = {v['id']: v for v in prior['claims']}
             earlier = {d['candidate_id']: d['claim_id'] for d in closure['claim_dispositions'] if d['claim_id']}
-            evidence = set(local_ids(prior, 'evidence').values())
-            sources = set(local_ids(prior, 'sources').values())
+            support = support_ids(prior, earlier)
+            evidence = set(support['evidence'].values())
+            sources = set(support['sources'].values())
             self.evidence.update(evidence)
             for cid in set(earlier.values()):
+                self.claims[cid] = copy.deepcopy(self.claims[cid])
                 detach(self.claims[cid], evidence, sources)
 
+        return earlier
+
+    def _destinations(self, sent: dict, studies: dict, decisions: dict, earlier: dict) -> dict:
+        """Match statements and scope before resolving any evidence that cites a local premise."""
+        self.profiles = dict(self.claims)
         self.dispositions, self.targets = [], {}
         departures = {}
         for raw in sent['claims']:
             local = raw['id']
             decision, prior_id = decisions[local], earlier.get(local)
-            cid, action, reason = self.resolve(mapped(raw, maps), decision, prior_id)
+            profile = dict(raw)
+            if 'envelope' in raw:
+                profile['envelope'] = canonical_envelope(comparable(raw['envelope']), studies, {}, {}, local)
+            cid, action, reason = self.resolve(profile, decision, prior_id)
+            if cid:
+                target = self.profiles.get(cid)
+                if not target or not target['evidence_ids']:
+                    self.profiles[cid] = dict(profile, id=cid, state='active')
+                elif 'envelope' in profile and 'envelope' not in target:
+                    self.profiles[cid] = dict(target, envelope=profile['envelope'])
             self.targets[local] = cid
             self.dispositions.append(dict(candidate_id=local, disposition=action, claim_id=cid, reason=decision['reason']))
             if prior_id and cid != prior_id:
                 departures.setdefault(prior_id, (reason, cid))
 
+        return departures
+
+    def _attach(self, sent: dict, maps: dict, claims: dict) -> None:
+        maps.update(support_ids(sent, self.targets))
+        self.evidence.update(maps['evidence'].values())
+        for raw in sent['claims']:
+            cid = self.targets[raw['id']]
+            if cid is None:
+                continue
+            candidate = mapped(raw, maps)
+            if cid not in self.claims:
+                self.claims[cid] = dict(candidate, id=cid, evidence_ids=[], state='active')
+            elif self.claims[cid] is claims.get(cid):
+                self.claims[cid] = copy.deepcopy(claims[cid])
+            attach(self.claims[cid], candidate)
+
+    def _finish(self, sent: dict, claims: dict, previous: tuple | None, supported: set, departures: dict) -> None:
         self.released = {}
-        supported = set(earlier.values())
         held = set(self.targets.values()) - {None}
         for cid in supported - held:
             reason, successor = departures.get(cid, ('missing', None))
@@ -165,6 +233,7 @@ class Admission:
                     target['replaces'] = sorted({*target.get('replaces', []), cid})
 
         self.touched = held | self.released.keys()
+        self.answer_rechecks = set()
         if sent['schema_version'] == '1.4':
             withdrawn = {cid for cid in self.released if self.claims[cid]['state'] == 'withdrawn'}
             links = history_links(previous, sent, self.dispositions, withdrawn) if previous else {}
@@ -173,9 +242,19 @@ class Admission:
                 self.stamp(self.claims[cid], prior, links.get(cid))
 
     def stamp(self, claim: dict, old: dict | None, links: set | None) -> None:
+        """Save the previous support and any transfers in the claim’s history."""
         claim['edition'] = dict(submission_id=self.run, number=self.number)
         if claim['state'] == 'withdrawn':
             return
+        if 'answers' in claim:
+            evidence = set(claim['evidence_ids'])
+            kept = [a for a in claim['answers'] if evidence.issuperset(a['evidence_ids'])]
+            if len(kept) != len(claim['answers']):
+                self.answer_rechecks.add(claim['id'])
+                if kept:
+                    claim['answers'] = kept
+                else:
+                    del claim['answers']
         if not links and (not old or all(old.get(k) == claim.get(k) for k in SUPPORT)):
             return
         snapshot = old or claim
@@ -191,6 +270,7 @@ class Admission:
             history.append(entry)
 
     def resolve(self, candidate: dict, decision: dict, prior_id: str | None) -> tuple:
+        """Choose the destination, disposition and reason for a candidate."""
         local = candidate['id']
         fail(isinstance(decision, dict) and set(decision) <= {'action', 'target', 'reason'} and bool(decision.get('reason')),
              'Each decision requires a reason')
@@ -201,15 +281,15 @@ class Admission:
 
         reason, strict = None, False
         if prior_id:
-            prior = self.claims[prior_id]
+            prior = self.profiles[prior_id]
             reason = change_reason(self.previous[local], candidate)
             strict = 'envelope' in self.previous[local] or 'envelope' in candidate
             reason = reason or difference(prior, candidate, exact=strict, updating=True)
             if not reason:
                 fail(action == 'accept' or decision.get('target') == prior_id,
                      f'{local}: a later edition updates its own claim; merge it into no other')
-                attach(prior, candidate)
                 return prior_id, 'updated', None
+            strict = bool(prior['evidence_ids']) and comparable(prior.get('envelope')) != comparable(candidate.get('envelope'))
 
         def matches(target: dict) -> bool:
             return (target['uncertainty'] == candidate['uncertainty']
@@ -217,7 +297,7 @@ class Admission:
 
         if action == 'merge':
             cid = decision.get('target')
-            target = self.claims.get(cid)
+            target = self.profiles.get(cid)
             fail(target and target['state'] == 'active', 'Merge target must be an active canonical claim')
             fail(target['class'] == candidate['class'] and target['uncertainty'] == candidate['uncertainty']
                  and temporal_scope(target.get('valid_time')) == temporal_scope(candidate.get('valid_time')),
@@ -225,19 +305,16 @@ class Admission:
             fail(cid != prior_id and matches(target),
                  f"{local}: its envelope differs from the merge target's; preserve a separate claim")
         else:
-            choices = [cid for cid in self.matches[identity(candidate)] if cid != prior_id and matches(self.claims[cid])]
+            choices = [cid for cid in self.matches[identity(candidate)] if cid != prior_id and matches(self.profiles[cid])]
             fail(len(choices) <= 1, f'Ambiguous existing duplicates for {local}; choose merge target explicitly')
             if not choices:
                 cid = canonical_id(self.run, 'claims', local)
-                if cid in self.claims:
+                if cid in self.profiles:
                     cid = canonical_id(self.run, 'claims', f'{local}@{self.number}')
-                fail(cid not in self.claims, f'{local}: canonical claim ID already in use')
+                fail(cid not in self.profiles, f'{local}: canonical claim ID already in use')
                 self.matches[identity(candidate)].append(cid)
-                self.claims[cid] = {**candidate, 'id': cid, 'evidence_ids': [], 'state': 'active'}
-                attach(self.claims[cid], candidate)
                 return cid, 'created', reason
             cid = choices[0]
-        attach(self.claims[cid], candidate)
         return cid, 'merged', reason
 
 

@@ -122,6 +122,7 @@
             "type": "integer",
             "minimum": 1
           },
+          "answers": {"$ref": "#/properties/answers"},
           "moved_in": {"$ref": "#/properties/edition"},
           "moved_to": {"$ref": "#/properties/replaces/items"},
           "moved_from": {"$ref": "#/properties/replaces/items"},

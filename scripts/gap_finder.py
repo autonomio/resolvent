@@ -6,6 +6,7 @@ import json
 import subprocess
 import sys
 import uuid
+from collections.abc import Iterator
 from datetime import date, datetime, timezone
 from pathlib import Path
 import yaml
@@ -65,6 +66,7 @@ def reviewed_after(maintenance: list[dict], claim_id: str, closure: dict) -> boo
 
 
 def created_after(record: dict, closure: dict) -> bool:
+    """Check whether maintenance followed the admission."""
     closed = instant(closure['completed_at'])
     return closed is not None and (instant(record['created_at']) or closed) > closed
 
@@ -102,20 +104,23 @@ def reviewed_editions(idx: dict, record: dict) -> list[str]:
     return sorted(refs)
 
 
-def rechecks(idx: dict):
+def rechecks(idx: dict) -> Iterator[tuple[dict, str, str]]:
+    """Yield the closure, affected claim and reason for each recheck."""
     for closure in idx.get('edition_closure', {}).values():
         previous = idx['edition_closure'].get(f"{closure['id']}/{closure['edition'] - 1}", {})
         moved = transfers(previous, closure['claim_dispositions'])
+        for cid in closure.get('answer_rechecks', []):
+            yield closure, cid, f"{cid}: review answers that lost evidence in run {closure['submission_id']} edition {closure['edition']}"
         for release in closure.get('releases', []):
             what = (f"run {closure['submission_id']} edition {closure['edition']} "
                     + ('withdrew' if release['withdrawn'] else 'no longer supports') + f" {release['claim_id']}")
             found = [] if release['withdrawn'] else [(release['claim_id'], f"{release['claim_id']}: {what}; its evidence and worth changed, so reassess its grade")]
-            for cid in sorted(moved[release['claim_id']]):
-                found.append((cid, f"{cid}: gained run {closure['submission_id']} edition {closure['edition']}'s "
-                              "evidence; reassess its grade"))
             found += [(cid, f'{cid}: {what}, which it uses as a premise; recheck it') for cid in release['dependents']]
             for cid, why in found:
                 yield closure, cid, why
+        for cid in sorted({cid for destinations in moved.values() for cid in destinations}):
+            yield closure, cid, (f"{cid}: gained run {closure['submission_id']} edition {closure['edition']}'s "
+                                 "evidence; reassess its grade")
 
 
 def workset(root: Path, limit: int = 40) -> dict | None:

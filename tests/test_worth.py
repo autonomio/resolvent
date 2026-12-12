@@ -388,6 +388,53 @@ class LowUncertaintyTests(unittest.TestCase):
         study, = [s['records'][0]['study'] for s in stored if s['records'][0]['study'].get('sharing')]
         self.assertEqual(study['sharing'][0]['outcomes'][0]['outcome']['time_point'], time)
 
+    def test_an_admission_reads_the_state_left_by_the_previous_admission(self):
+        from test_editions import delta, following
+        p, q = two_studies(0), two_studies(0, '2' * 32)
+        q['claims'][0]['uncertainty'] = 'high'
+        base = admit(admitted(p), q)
+        first = following(p, lambda r: r['evidence'][0].update(summary='Updated summary.'))
+        second = following(q, lambda r: r['studies'][0]['sharing'][0]['outcomes'][0].update(shared=50))
+        step = admit(copy.deepcopy(base), first)
+        after = admit(copy.deepcopy(step), second)
+        delta(base, step)
+        delta(step, after)
+        delta(base, after)
+        cid, = awaiting_reassessment(after)
+        self.assertEqual(after[f'claims/{cid}.yaml']['uncertainty'], 'medium')
+        receipt = after['briefs/closed/BC-' + '2' * 32 + '.yaml']
+        receipt['model_operations'][0]['read_sha256'][cid] = digest(base[f'claims/{cid}.yaml'])
+        with self.assertRaisesRegex(Invalid, 'differs from admission'):
+            delta(base, after)
+
+    def test_a_later_edition_reassesses_against_its_own_study_counts(self):
+        from test_editions import delta, following
+        other = two_studies(10, '2' * 32)
+        other['claims'][0]['uncertainty'] = 'high'
+        base = admit(admitted(two_studies(10)), other)
+        changed = following(other, lambda p: p['studies'][0]['sharing'][0]['outcomes'][0].update(shared=30))
+        after = admit(copy.deepcopy(base), changed)
+        delta(base, after)
+        cid, = awaiting_reassessment(after)
+        self.assertEqual(after[f'claims/{cid}.yaml']['uncertainty'], 'medium')
+
+    def test_one_study_update_can_lower_more_than_two_hundred_claims(self):
+        p = two_studies(10)
+        original, = p['claims']
+        p['claims'] = [{**original, 'id': f'c{i}', 'statement': f"{original['statement']} Cohort {i}."}
+                       for i in range(201)]
+        state = admitted(p)
+        ids = {claim['id'] for claim in records(state, 'claims')}
+        later = two_studies(30, '2' * 32)
+        later['claims'][0]['uncertainty'] = 'high'
+        admit(state, later)
+        validate_state(state, ROOT, True)
+        receipt = state['briefs/closed/BC-' + '2' * 32 + '.yaml']
+        self.assertEqual([len(op['subject_ids']) for op in receipt['model_operations']], [200, 1])
+        self.assertEqual(set(awaiting_reassessment(state)), ids)
+        self.assertEqual({item['claim_id'] for item in receipt['worth_reassessments']}, ids)
+        self.assertTrue(all(state[f'claims/{cid}.yaml']['uncertainty'] == 'medium' for cid in ids))
+
     def test_a_later_run_revealing_sharing_holds_the_claim_at_medium_for_maintenance(self):
         s = admitted(two_studies(10))
         [claim] = records(s, 'claims')

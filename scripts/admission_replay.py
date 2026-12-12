@@ -1,11 +1,13 @@
 """Replay the admission writer on the trusted base and compare its outputs with the proposed records."""
 from __future__ import annotations
 
-from scripts.model import Invalid, digest, fail, family
+from scripts.model import Invalid, admitted_input_path, digest, fail, family
+from scripts.signal_contract import metadata_instant
 from scripts.world_control import admission_changes
 
 
 def decisions(closure: dict) -> dict:
+    """Read the original decisions or reconstruct them from a legacy closure."""
     if 'admission_decisions' in closure:
         given = closure['admission_decisions']
         fail(digest(given) == closure.get('model_decisions_sha256'),
@@ -26,7 +28,8 @@ def decisions(closure: dict) -> dict:
     return {'claims': claims, 'connection_review': reviews, 'follow_up_gaps': closure['follow_up_gaps']}
 
 
-def difference(expected, actual) -> str:
+def difference(expected: object, actual: object) -> str:
+    """Locate the first difference between two admission records."""
     if isinstance(expected, dict) and isinstance(actual, dict):
         for key in sorted(expected.keys() | actual.keys()):
             if key not in expected or key not in actual:
@@ -41,23 +44,49 @@ def difference(expected, actual) -> str:
 
 
 def check_admissions(old: dict, current: dict, changed: set[str]) -> None:
+    """Replay new closures in order and check the final value of every write."""
     closures = [current[path] for path in changed if family(path) == 'closure' and current[path] != old.get(path)]
-    if not closures:
-        return
     state = dict(old)
     written = set()
-    for closure in sorted(closures, key=lambda c: (c['completed_at'], c['id'])):
+    try:
+        closures.sort(key=lambda c: (metadata_instant(c['completed_at']), c['id']))
+    except ValueError as error:
+        raise Invalid('Invalid admission completion time') from error
+    for closure in closures:
         run = closure['submission_id']
-        for path in changed:
-            if family(path) in ('submission', 'edition') and current[path]['id'] == run:
-                state[path] = current[path]
+        for path in {f'input-artefacts/{run}.json', admitted_input_path(closure)}:
+            fail(path in current, f'{run}: missing input for admission')
+            state[path] = current[path]
         try:
             made = admission_changes(state, run, decisions(closure), closure['completed_at'])
         except (KeyError, TypeError, AttributeError, IndexError, ValueError) as error:
             raise Invalid(f'{run}: cannot replay admission decisions: {error}') from error
         state.update(made)
         written.update(made)
+    check_maintenance_writes(old, current, changed - written)
     for path in sorted(written):
         expected, actual = state[path], current.get(path)
-        if expected != actual:
+        if digest(expected, stream=True) != digest(actual, stream=True):
             raise Invalid(f'{path} differs from admission at {difference(expected, actual) or "/"}')
+
+
+def check_maintenance_writes(old: dict, current: dict, outside: set[str]) -> None:
+    """Protect edition records even when a change has no new admission to replay."""
+    def fixed(record):
+        return {k: v for k, v in record.items() if k not in ('uncertainty', 'answers')}
+
+    support = {path for path in outside if family(path) in ('sources', 'evidence')}
+    if support:
+        for path, receipt in old.items():
+            if family(path) == 'edition_closure':
+                fail(support.isdisjoint(receipt['touched_files']), 'Only admission can change an edition’s support')
+    for path in outside:
+        kind = family(path)
+        fail(kind != 'edition_closure', f'{path}: only admission can archive a closure')
+        fail(kind != 'studies', f'{path}: only admission can write study records')
+        if kind == 'claims':
+            before, after = old.get(path, {}), current[path]
+            fields = {'envelope', 'edition', 'history', 'replaces', 'replaced_by', 'admission_uncertainty'}
+            if fields.intersection(before) or fields.intersection(after):
+                fail(digest(fixed(before)) == digest(fixed(after)),
+                     f'{path}: only admission can change an edition’s claim beyond its grade and answers')

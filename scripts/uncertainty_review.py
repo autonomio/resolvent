@@ -128,7 +128,7 @@ def horizon(value):
     return result
 
 
-def report(run, claims):
+def report(run: dict, claims: dict, targets: dict | None = None) -> dict:
     """Writer grade, auditor review, prior check and review horizon per admitted candidate.
 
     `claims` are the canonical claims of the destination revision being read. The
@@ -139,7 +139,8 @@ def report(run, claims):
     entries = meta.get('claim_metadata')
     if not isinstance(entries, dict):
         return {}
-    from scripts.world_control import canonical_id  # Deferred: the writer loads this module through model operations.
+    from scripts.editions import support_ids
+    mapped = support_ids(run, targets or {})['evidence']
     rows, audit = audit_rows(meta)
     names = meta['id_map'].get('claims') if isinstance(meta.get('id_map'), dict) else None
     originals = {}
@@ -183,7 +184,7 @@ def report(run, claims):
             verdict = clip(text(checks[0], 'assessment')) or None
         found = {'status': 'assessed' if recommended else 'not_assessed', 'recommended_uncertainty': recommended,
                  'reason_preview': clip(text(raw, 'reason')),
-                 'evidence_ids': strings([canonical_id(run['id'], 'evidence', e) for e in basis], notes) if recommended else [],
+                 'evidence_ids': strings([mapped[e] for e in basis], notes) if recommended else [],
                  'original_evidence_ids': strings(raw.get('original_evidence_ids'), notes),
                  'producer_audit': audit, 'audit_verdict': verdict, 'prior': None}
         identity = text(raw, 'prior_claim_id')
@@ -220,7 +221,8 @@ def supplied_assessments(provenance, claims, read=lambda run: run):
             run = read(provenance[admitted_input_path(receipt)])
             ref = run['id'] + (f"/{receipt['edition']}" if 'edition' in receipt else '')
             candidates = {r['id']: r for r in run['claims']}
-            reported = report(run, claims)
+            targets = {d['candidate_id']: d['claim_id'] for d in receipt['claim_dispositions']}
+            reported = report(run, claims, targets)
             for disposition in receipt['claim_dispositions']:
                 cid = disposition['claim_id']
                 if cid is not None:

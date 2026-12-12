@@ -12,11 +12,12 @@ from test_worth import two_studies
 from test_model import PROTOCOL_1_4 as ROOT, contribution, decisions, state_for, write_state
 from test_temporal import valid
 
+from scripts.editions import support_ids
 from scripts.gap_finder import awaiting_recheck
 from scripts.studies import canonical_worth
 from scripts.model import Invalid, digest, edition_number, edition_path, validate_delta, validate_state
 from scripts.model_operations import model_digest
-from scripts.world_control import canonical_id, plan_admission, plan_maintenance
+from scripts.world_control import admission_changes, canonical_id, plan_admission, plan_maintenance
 
 RUN = 'RUN-' + '1' * 32
 CLOSURE = 'briefs/closed/BC-' + '1' * 32 + '.yaml'
@@ -105,7 +106,7 @@ class EditionAdmissionTests(unittest.TestCase):
         self.assertEqual(s[edition_path('edition_closure', closure['id'], 2)], closure)
         self.assertEqual(s[edition_path('edition_closure', closure['id'], 1)]['edition'], 1)
         updated = claim(s, RUN, 'c1')
-        self.assertEqual((updated['state'], updated['evidence_ids']), ('active', [canonical_id(RUN, 'evidence', 'e4')]))
+        self.assertEqual((updated['state'], updated['evidence_ids']), ('active', [support_ids(ed2, {})['evidence']['e4']]))
         self.assertEqual(updated['edition'], {'submission_id': RUN, 'number': 2})
         self.assertEqual(updated['history'], [{'submission_id': RUN, 'edition': 1,
                                                'evidence_ids': before['c1']['evidence_ids']}])
@@ -137,7 +138,7 @@ class EditionAdmissionTests(unittest.TestCase):
         self.assertEqual({k: closure['counts'][k] for k in ('updated_claims', 'withdrawn_claims', 'released_claims')},
                          {'updated_claims': 1, 'withdrawn_claims': 2, 'released_claims': 0})
         self.assertTrue(any(dependent in gap for gap in closure['follow_up_gaps']))
-        dropped = s[f"evidence/{canonical_id(RUN, 'evidence', 'e1')}.yaml"]
+        dropped = s[f"evidence/{before['c1']['evidence_ids'][0]}.yaml"]
         self.assertEqual(dropped['claim_ids'], [])
 
     def test_a_claim_another_run_supports_stays_active_when_an_edition_drops_it(self):
@@ -172,6 +173,18 @@ class EditionAdmissionTests(unittest.TestCase):
         [release] = s[CLOSURE]['releases']
         self.assertEqual((release['reason'], release['withdrawn'], release['replaced_by']), ('statement_changed', False, None))
 
+    def test_a_transfer_to_an_existing_claim_needs_review_even_when_neither_is_released(self):
+        p = first()
+        p['claims'][1]['statement'] = p['claims'][0]['statement']
+        base = admit({}, p)
+        next_run = following(p, lambda q: q['claims'][1].update(statement=p['claims'][2]['statement']))
+        state = admit(base.copy(), next_run)
+        delta(base, state)
+        destination = claim(state, RUN, 'c3')['id']
+        self.assertNotIn('releases', state[CLOSURE])
+        self.assertIn(destination, awaiting_recheck(state))
+        self.assertTrue(any(gap.startswith(destination) for gap in state[CLOSURE]['follow_up_gaps']))
+
     def test_a_changed_candidate_joining_an_existing_claim_makes_it_the_replacement_and_queues_it(self):
         s = admit({}, first())
         other = contribution(token='3' * 32)
@@ -197,6 +210,35 @@ class EditionAdmissionTests(unittest.TestCase):
         self.assertIn(theirs['id'], awaiting_recheck(s))
         self.assertIn('reassess its grade', awaiting_recheck(s)[theirs['id']])
         self.assertTrue(any(gap.startswith(f"{theirs['id']}: replaces ") for gap in s[CLOSURE]['follow_up_gaps']))
+
+    def test_changed_support_cannot_rewrite_a_withdrawn_claim_or_a_history_entry(self):
+        p = first()
+        base = admit({}, p)
+        original = claim(base, RUN, 'c1')['evidence_ids'][0]
+
+        def revise(q):
+            q['claims'][0]['statement'] = 'The synthetic value is 47.'
+            q['evidence'][0]['summary'] = 'Evidence for 47.'
+            q['sources'][0]['title'] = 'Corrected source'
+
+        revised = following(p, revise)
+        after = admit(copy.deepcopy(base), revised)
+        delta(base, after)
+        old = claim(after, RUN, 'c1')
+        self.assertEqual(old['state'], 'withdrawn')
+        self.assertEqual(old['evidence_ids'], [original])
+        evidence = after[f'evidence/{original}.yaml']
+        self.assertEqual(evidence['summary'], p['evidence'][0]['summary'])
+        source = evidence['source_ids'][0]
+        self.assertEqual(after[f'sources/{source}.yaml'], base[f'sources/{source}.yaml'])
+        new = after[f"claims/{old['replaced_by']}.yaml"]
+        self.assertEqual(after[f"evidence/{new['evidence_ids'][0]}.yaml"]['summary'], 'Evidence for 47.')
+        kept = claim(after, RUN, 'c2')
+        self.assertEqual(kept['history'][0]['evidence_ids'], claim(base, RUN, 'c2')['evidence_ids'])
+        self.assertNotEqual(kept['evidence_ids'], kept['history'][0]['evidence_ids'])
+        third = admit(copy.deepcopy(after), following(revised, lambda q: None))
+        delta(after, third)
+        self.assertEqual(claim(third, RUN, 'c2')['history'], kept['history'])
 
     def test_an_unchanged_edition_updates_each_claim_without_history(self):
         s = admit({}, first())
@@ -330,7 +372,18 @@ class EditionAdmissionTests(unittest.TestCase):
         validate_state(s, ROOT, True)
         joined = claim(s, 'RUN-' + '1' * 32, 'c1')
         self.assertEqual(joined['envelope']['provenance']['evidence_ids'], joined['evidence_ids'])
-        self.assertNotIn(canonical_id(other['id'], 'evidence', 'e1'), joined['evidence_ids'])
+        self.assertNotIn(support_ids(other, {})['evidence']['e1'], joined['evidence_ids'])
+
+    def test_a_replaced_premise_keeps_the_earlier_evidence_intact(self):
+        p = first()
+        p['evidence'][1]['premise_claim_ids'] = ['c1']
+        before = admit({}, p)
+        after = admit(before.copy(), following(p, lambda q: q['claims'][0].update(statement='The synthetic value is 11.')))
+        delta(before, after)
+        [old] = claim(before, RUN, 'c2')['evidence_ids']
+        [new] = claim(after, RUN, 'c2')['evidence_ids']
+        self.assertEqual(after[f'evidence/{old}.yaml']['premise_claim_ids'], [claim(before, RUN, 'c1')['id']])
+        self.assertEqual(after[f'evidence/{new}.yaml']['premise_claim_ids'], [claim(after, RUN, 'c1')['replaced_by']])
 
     def test_a_resend_keeps_the_order_in_which_main_reports_arrived(self):
         a, b = 'doi:10.1000/a', 'doi:10.1000/b'
@@ -411,7 +464,7 @@ class EditionAdmissionTests(unittest.TestCase):
                     delta(state, after)
                     kept = after[f'claims/{old}.yaml']
                     self.assertEqual(kept['envelope']['outcome']['metric'], 'mean difference')
-                    self.assertEqual(kept['evidence_ids'], [canonical_id(staying['id'], 'evidence', 'e1')])
+                    self.assertEqual(kept['evidence_ids'], [support_ids(staying, {})['evidence']['e1']])
                     self.assertEqual(kept['envelope']['provenance']['evidence_ids'], kept['evidence_ids'])
                     self.assertIn(old, awaiting_recheck(after))
                     [new] = [c for c in records(after, 'claims') if c['id'] != old]
@@ -499,6 +552,24 @@ class EditionAdmissionTests(unittest.TestCase):
         self.assertEqual(joined['history'][-1]['moved_from'], old['id'])
         self.assertEqual(joined['history'][-1]['evidence_ids'], claim(base, r['id'], 'c1')['evidence_ids'])
 
+    def test_rewording_can_join_a_legacy_claim_when_the_envelope_still_fits(self):
+        p, legacy = enveloped(), contribution(token='2' * 32)
+        statement = p['claims'][0]['statement'] + ' Revised.'
+        legacy['claims'][0]['statement'] = statement
+        base = admit(admit({}, legacy), p)
+        target = claim(base, legacy['id'], 'c1')['id']
+        q = following(p, lambda r: r['claims'][0].update(statement=statement))
+        for explicit in (True, False):
+            with self.subTest(explicit=explicit):
+                plan = decisions(q)
+                if explicit:
+                    plan['claims']['c1'].update(action='merge', target=target)
+                state = sent(copy.deepcopy(base), q)
+                state.update(plan_admission(state, q['id'], plan, ROOT))
+                delta(base, state)
+                self.assertEqual(claim(state, RUN, 'c1')['replaced_by'], target)
+                self.assertIn('envelope', state[f'claims/{target}.yaml'])
+
     def test_a_transfer_into_a_legacy_claim_keeps_its_prior_evidence(self):
         legacy = contribution(token='4' * 32)
         legacy['claims'][0]['statement'] = 'An earlier finding.'
@@ -515,7 +586,7 @@ class EditionAdmissionTests(unittest.TestCase):
         self.assertEqual(entry['moved_from'], claim(base, RUN, 'c1')['id'])
         self.assertEqual(entry['evidence_ids'], original['evidence_ids'])
         entry['evidence_ids'] = updated['evidence_ids']
-        with self.assertRaisesRegex(Invalid, 'as it stood before'):
+        with self.assertRaisesRegex(Invalid, 'differs from admission at /history'):
             delta(base, state)
 
     def test_history_cannot_name_an_unrelated_closed_run(self):
@@ -697,6 +768,38 @@ class EditionAdmissionTests(unittest.TestCase):
                 with self.assertRaisesRegex(Invalid, message):
                     validate_state(changed, ROOT, True)
 
+    def test_corrections_can_only_target_an_edition_already_admitted_on_the_base(self):
+        p = first()
+        parent = following(p, second)
+        correction = contribution('source_material', '3' * 32)
+        correction.update(schema_version='1.4', parent_run_id=RUN, sources=[], evidence=[], claims=[],
+                          report_passage_target={'submission_sha256': digest(p), 'report_id': 'report',
+                                                 'passage_id': 'limitation-0'})
+        correction['handoff']['no_claims_reason'] = 'The correction supplies no replacement claim.'
+        for advance in (False, True):
+            with self.subTest(advance=advance):
+                base = admit({}, p)
+                if advance:
+                    admit(base, correction)
+                child = following(correction, lambda q: None) if advance else copy.deepcopy(correction)
+                child['report_passage_target']['submission_sha256'] = digest(parent)
+                updated = admit(base.copy(), parent)
+                state = admit(updated.copy(), child)
+                delta(updated, state)
+                with self.assertRaisesRegex(Invalid, 'closed on the accepted base at the cited digest'):
+                    delta(base, state)
+
+    def test_a_past_editions_report_target_still_has_to_match_its_parent(self):
+        parent = contribution(token='2' * 32)
+        correction = first()
+        correction.update(parent_run_id=parent['id'], report_passage_target={
+            'submission_sha256': digest(parent), 'report_id': 'report', 'passage_id': 'limitation-0'})
+        state = admit(admit({}, parent), correction)
+        admit(state, following(correction, lambda q: q.pop('report_passage_target')))
+        altered = rechained(state, lambda q: q['report_passage_target'].update(submission_sha256='0' * 64))
+        with self.assertRaisesRegex(Invalid, 'differs from every admitted edition'):
+            validate_state(altered, ROOT, True)
+
     def test_a_correction_to_an_earlier_edition_survives_later_editions(self):
         s = admit({}, first())
         parent = s[f'input-artefacts/{RUN}.json']
@@ -789,6 +892,68 @@ class EditionAdmissionTests(unittest.TestCase):
         admit(s, two_studies(10, token='6' * 32))
         validate_state(s, ROOT, True)
         self.assertEqual(claim(s, 'RUN-' + '6' * 32, 'c1')['uncertainty'], 'low')
+
+    def test_maintenance_cannot_change_edition_records_or_invent_an_envelope(self):
+        for field in ('envelope', 'edition', 'history', 'evidence', 'sources', 'legacy'):
+            with self.subTest(field):
+                base = admit({}, contribution() if field == 'legacy' else enveloped())
+                state = copy.deepcopy(base)
+                kind = field if field in ('sources', 'evidence') else 'claims'
+                record, = records(state, kind)
+                path = f"{kind}/{record['id']}.yaml"
+                if field == 'legacy':
+                    record['envelope'] = {'outcome': {'name': 'Invented.'}}
+                elif field == 'history':
+                    record['history'] = [dict(submission_id=RUN, edition=1, evidence_ids=record['evidence_ids'])]
+                elif field in ('sources', 'evidence'):
+                    record['title' if field == 'sources' else 'summary'] = 'A different record.'
+                else:
+                    del record[field]
+                mid = 'M-' + 'a' * 32
+                state[f'maintenance/{mid}.yaml'] = dict(id=mid, schema_version='1.0', status='completed',
+                    created_at='2026-06-01T00:00:00Z', base_commit='a' * 40, claim_ids=[], reviewed_claim_ids=[],
+                    touched_files=[path], findings=['Changed a record.'], deferred=[], no_change_reason=None)
+                validate_state(state, ROOT, True)
+                with self.assertRaisesRegex(Invalid, '[Oo]nly admission'):
+                    delta(base, state)
+
+    def test_replay_orders_closures_by_instant(self):
+        for earlier in ('2026-06-01T00:00:00Z', '2026-06-01T02:00:00+02:00'):
+            with self.subTest(earlier=earlier):
+                state = {}
+                for p, stamp in ((enveloped(), earlier), (enveloped('2' * 32), '2026-06-01T00:00:00.200000Z')):
+                    sent(state, p)
+                    state.update(admission_changes(state, p['id'], decisions(p), stamp))
+                validate_state(state, ROOT, True)
+                delta({}, state)
+
+    def test_two_runs_may_each_update_a_shared_claim_in_one_delta(self):
+        p, q = first(), first()
+        q['id'] = 'RUN-' + '2' * 32
+        base = admit(admit({}, p), q)
+        state = copy.deepcopy(base)
+        for run in (p, q):
+            admit(state, following(run, lambda r: r['claims'][0].update(evidence_ids=['e4'])))
+        validate_state(state, ROOT, True)
+        delta(base, state)
+        history = claim(state, RUN, 'c1')['history']
+        self.assertEqual(len(history), 2)
+        history[1]['evidence_ids'] = history[0]['evidence_ids']
+        with self.assertRaisesRegex(Invalid, 'differs from admission at /history'):
+            delta(base, state)
+
+    def test_maintenance_cannot_erase_a_study_match(self):
+        base = admit(admit({}, enveloped()), enveloped('2' * 32))
+        state = copy.deepcopy(base)
+        study, = records(state, 'studies')
+        self.assertTrue(study['matches'])
+        study['matches'].clear()
+        mid = 'M-' + 'a' * 32
+        state[f'maintenance/{mid}.yaml'] = dict(id=mid, schema_version='1.0', status='completed',
+            created_at='2026-06-01T00:00:00Z', base_commit='a' * 40, claim_ids=[], reviewed_claim_ids=[],
+            touched_files=[f"studies/{study['id']}.yaml"], findings=['Removed a match.'], deferred=[], no_change_reason=None)
+        with self.assertRaisesRegex(Invalid, 'only admission can write study records'):
+            delta(base, state)
 
     def test_backdating_an_edition_cannot_turn_an_earlier_review_into_a_recheck(self):
         def review(base, token, created):
@@ -1036,7 +1201,7 @@ class EditionDeltaTests(unittest.TestCase):
         admit(s, following(s[f'input-artefacts/{RUN}.json'], lambda q: q['claims'].pop(0) and q['claims'].pop(1)))
         delta(base, s)
         kept, gone = claim(s, RUN, 'c1')['id'], claim(s, RUN, 'c3')['id']
-        own = canonical_id(RUN, 'evidence', 'e1')
+        own = support_ids(first(), {})['evidence']['e1']
 
         def released(t, target, change):
             change(next(r for r in t[CLOSURE]['releases'] if r['claim_id'] == target))
@@ -1071,10 +1236,10 @@ class EditionDeltaTests(unittest.TestCase):
             t[f'claims/{gone}.yaml']['state'] = 'active'
 
         for change, message in (
-                (lambda t: t[f'claims/{updated}.yaml']['history'][-1].update(evidence_ids=[canonical_id(RUN, 'evidence', 'e4')]),
-                 'its new history entry is not the claim as it stood before this change'),
+                (lambda t: t[f'claims/{updated}.yaml']['history'][-1].update(evidence_ids=[support_ids(self.ed2, {})['evidence']['e4']]),
+                 'differs from admission at /history'),
                 (lambda t: t[f'claims/{updated}.yaml'].update(history=t[f'claims/{updated}.yaml']['history'] * 2),
-                 'its history changes other than by one new entry'),
+                 'differs from admission at /history'),
                 (active, 'differs from admission at /counts/released_claims'),
                 (lambda t: t[f'claims/{gone}.yaml'].update(evidence_ids=list(t[f'claims/{other}.yaml']['evidence_ids'])),
                  'differs from admission at /evidence_ids')):
@@ -1124,6 +1289,140 @@ class EditionDeltaTests(unittest.TestCase):
                 change(changed)
                 with self.assertRaisesRegex(Invalid, message.format(what)):
                     delta(before, changed)
+
+    def test_only_answers_that_lost_cited_evidence_leave_the_active_claim(self):
+        p = first()
+        p['claims'][0]['evidence_ids'].append('e4')
+        p['questions'] = [dict(id=f'q{i}', question=f'Was value {i} reported?', claim_ids=['c1']) for i in (1, 2)]
+        base = admit({}, p)
+        c = claim(base, RUN, 'c1')
+        c['answers'] = []
+        for q, evidence in zip(records(base, 'questions'), c['evidence_ids']):
+            q['space'] = {'kind': 'categorical', 'values': ['yes', 'no']}
+            c['answers'].append(dict(question_id=q['id'], evidence_ids=[evidence], values=['yes']))
+        previous = copy.deepcopy(c['answers'])
+        changed = support_ids(p, {})['evidence']['e1']
+        kept = [a for a in previous if changed not in a['evidence_ids']]
+        next_run = following(p, lambda r: r['evidence'][0].update(summary='Corrected summary.'))
+        after = admit(base.copy(), next_run)
+        delta(base, after)
+        updated = claim(after, RUN, 'c1')
+        self.assertEqual(updated['answers'], kept)
+        self.assertEqual(updated['history'][-1]['answers'], previous)
+        self.assertEqual(c['answers'], previous)
+        self.assertEqual(after[CLOSURE]['answer_rechecks'], [c['id']])
+        self.assertIn(c['id'], awaiting_recheck(after))
+        third = admit(after.copy(), following(next_run, lambda r: None))
+        delta(after, third)
+        self.assertNotIn('answer_rechecks', third[CLOSURE])
+        self.assertIn(c['id'], awaiting_recheck(third))
+        forged = copy.deepcopy(after)
+        forged[CLOSURE].pop('answer_rechecks')
+        with self.assertRaisesRegex(Invalid, 'answer_rechecks'):
+            delta(base, forged)
+
+    def test_a_shared_claim_does_not_reassign_an_answer_to_the_other_runs_evidence(self):
+        p = first()
+        other = first()
+        other['id'] = 'RUN-' + '2' * 32
+        other['questions'] = [dict(id='q1', question='Was a value reported?', claim_ids=['c1'])]
+        base = admit(admit({}, p), other)
+        question, = records(base, 'questions')
+        question['space'] = {'kind': 'categorical', 'values': ['yes', 'no']}
+        c = claim(base, RUN, 'c1')
+        c['answers'] = [dict(question_id=question['id'], evidence_ids=[support_ids(p, {})['evidence']['e1']],
+                             values=['yes'])]
+        after = admit(base.copy(), following(p, lambda r: r['claims'].pop(0)))
+        delta(base, after)
+        held = claim(after, RUN, 'c1')
+        self.assertNotIn('answers', held)
+        self.assertEqual(held['history'][-1]['answers'], c['answers'])
+        self.assertEqual(after[CLOSURE]['answer_rechecks'], [c['id']])
+
+    def test_resending_a_connector_cannot_reverse_a_reviewers_retirement(self):
+        p = first()
+        connector = {'id': 'r1', 'from': 'c1', 'to': 'c2', 'type': 'coupling', 'spec': 'structural:weak:balanced',
+                     'uncertainty': 'high', 'reason': 'Supplied relation.', 'evidence_ids': ['e1']}
+        p['connectors'] = [connector]
+        base = state_for(p)
+        ends = [canonical_id(RUN, 'claims', cid) for cid in ('c1', 'c2')]
+        retired = {**connector, 'id': canonical_id(RUN, 'graph', 'r1'), 'from': ends[0], 'to': ends[1],
+                   'evidence_ids': [support_ids(p, {})['evidence']['e1']], 'state': 'retired',
+                   'reason': 'Review withdrew the relationship.'}
+        op = dict(id='link1', kind='linkage', subject_ids=ends, basis_ids=[RUN], reason=retired['reason'],
+                  record=retired, previous_sha256=None)
+        choices = dict(decisions(p), expected_model_sha256=model_digest(base), model_operations=[op])
+        base.update(plan_admission(base, RUN, choices, ROOT))
+        delta({}, base)
+        for connectors in ([connector], [], [connector]):
+            p = following(p, lambda q: q.update(connectors=connectors))
+            after = admit(base.copy(), p)
+            delta(base, after)
+            self.assertEqual(records(after, 'graph'), [retired])
+            base = after
+
+    def test_a_corrected_research_result_can_be_admitted_after_submission(self):
+        p = dict(contribution(), schema_version='1.4', edition={'number': 1, 'replaces_sha256': None})
+        base = admit({}, p)
+        q = following(p, lambda r: r['result'].update(summary='Revised result.'))
+        pending = sent(base.copy(), q)
+        after = admit(pending.copy(), q)
+        delta(base, pending)
+        delta(pending, after)
+        delta(base, after)
+        self.assertEqual(records(after, 'briefs/ready')[0]['result'], q['result'])
+
+    def test_only_questions_retired_by_omission_reopen_on_return(self):
+        p = first()
+        p['questions'] = [dict(id='q1', question='Was a value reported?', claim_ids=['c1'])]
+        for reviewed in (False, True):
+            with self.subTest(reviewed=reviewed):
+                state = admit({}, p)
+                question, = records(state, 'questions')
+                question.update(space={'kind': 'categorical', 'values': ['yes', 'no']}, focus=True)
+                if reviewed:
+                    question['state'] = 'retired'
+                omitted = following(p, lambda q: q['questions'].clear())
+                admit(state, omitted)
+                self.assertEqual(records(state, 'questions')[0]['state'], 'retired')
+                absent = following(omitted, lambda q: None)
+                admit(state, absent)
+                restored = admit(state.copy(), following(absent, lambda q: q.update(questions=p['questions'])))
+                delta(state, restored)
+                self.assertEqual(records(restored, 'questions'), [question])
+
+    def test_resending_a_question_keeps_its_reviewed_space_focus_resolution_and_answers(self):
+        p = first()
+        p['questions'] = [dict(id='q1', question='Was a value reported?', claim_ids=['c1'])]
+        base = admit({}, p)
+        state = copy.deepcopy(base)
+        question, = records(state, 'questions')
+        question.update(space={'kind': 'categorical', 'values': ['yes', 'no']}, focus=True, state='resolved')
+        c = claim(state, RUN, 'c1')
+        c['answers'] = [dict(question_id=question['id'], evidence_ids=c['evidence_ids'], values=['yes'])]
+        mid = 'M-' + 'a' * 32
+        state[f'maintenance/{mid}.yaml'] = dict(id=mid, schema_version='1.0', status='completed',
+            created_at='2026-06-01T00:00:00Z', base_commit='a' * 40, claim_ids=[c['id']], reviewed_claim_ids=[c['id']],
+            touched_files=[f"claims/{c['id']}.yaml", f"questions/{question['id']}.yaml"],
+            findings=['Recorded the answer.'], deferred=[], no_change_reason=None)
+        validate_state(state, ROOT, True)
+        delta(base, state)
+        after = admit(state.copy(), following(p, lambda q: None))
+        delta(state, after)
+        self.assertEqual(records(after, 'questions'), [question])
+        self.assertEqual(claim(after, RUN, 'c1')['answers'], c['answers'])
+        altered = copy.deepcopy(state)
+        del claim(altered, RUN, 'c1')['edition']
+        with self.assertRaisesRegex(Invalid, 'only admission'):
+            delta(base, altered)
+
+    def test_an_extra_closure_cannot_be_archived_under_another_runs_id(self):
+        extra = {**self.base[CLOSURE], 'id': 'BC-' + 'a' * 32, 'follow_up_gaps': ['Spurious follow-up.']}
+        state = {**self.base, edition_path('edition_closure', extra['id'], 1): extra}
+        with self.assertRaisesRegex(Invalid, 'archived closure names another run or route'):
+            validate_state(state, ROOT, True)
+        with self.assertRaisesRegex(Invalid, 'only admission can archive a closure'):
+            delta(self.base, state)
 
     def test_earlier_editions_and_their_closures_never_change(self):
         admitted = admit(sent(copy.deepcopy(self.base), self.ed2), self.ed2)

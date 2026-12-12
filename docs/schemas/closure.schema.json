@@ -432,6 +432,13 @@
       "type": "integer",
       "minimum": 1
     },
+    "answer_rechecks": {
+      "description": "Claims with answers that lost cited evidence in this edition.",
+      "type": "array",
+      "items": {"type": "string", "pattern": "^C-[0-9a-f]{32}$"},
+      "minItems": 1,
+      "uniqueItems": true
+    },
     "releases": {
       "description": "Claims an earlier edition of the run supported and this edition no longer does. A claim left with no other run's evidence is withdrawn; one that keeps other evidence stays active. Each lists the claims using it as a premise, which maintenance rechecks.",
       "type": "array",
@@ -610,7 +617,8 @@
               "required": [
                 "releases"
               ]
-            }
+            },
+            {"required": ["answer_rechecks"]}
           ]
         },
         "properties": {
