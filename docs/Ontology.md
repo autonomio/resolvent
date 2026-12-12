@@ -337,8 +337,7 @@ its `kind`. An uncertainty may keep its number when the source leaves its
 references must be complete when present. An empty envelope is valid.
 
 Schema 1.4 defines the envelope in `docs/schemas/submission.schema.json`, and
-earlier versions reject the field. Version 1.4 is not yet accepted by a world's
-governance, so no contribution carries it until a release accepts it. Admission checks what the schema cannot: each
+earlier versions reject the field. Core 1.18.0 accepts version 1.4. Admission checks what the schema cannot: each
 span holds its text at its position in the statement and writes the decimal, a
 binary group's events are no more than its total, `design.study_ids` names study records in the same contribution, the
 provenance names the claim's own evidence and the contribution's sources, and an

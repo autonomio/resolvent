@@ -116,7 +116,7 @@ The user authorized development/testing of a fixed client with future reviewed
 Autonomio workflow references on 2026-10-25. This does not establish public-directory
 acceptance or authorize unrelated repository access. The installed client fixes
 intent, destination, privacy and review boundaries. Its bundled contribution and
-1.0 through 1.3 schema references remain a compatibility baseline; the selected world's
+1.0 through 1.4 schema references remain a compatibility baseline; the selected world's
 approved current contracts and supported live guidance govern operational details.
 
 `workflows/resolvent/workflow.json` declares workflow version, entrypoint and client
@@ -494,3 +494,14 @@ contract and the public workflow MCP's world protocols list 1.0 through 1.3, and
 the submission schema accepts only those versions. Plugin 1.7.0 bundles the
 updated submission schema and rebuilds both host packages. The fixed client
 protocol and live workflow remain at 1.0 and 1.0.3.
+
+## Protocol 1.4 acceptance (core 1.18.0)
+
+Core 1.18.0 accepts contribution protocol 1.4. The submission schema, the contract
+registry's submission protocol versions and the public workflow MCP's world
+protocols list 1.0 through 1.4, and the ingestion contract records what a 1.4
+contribution adds. Admission, worth and editions are unchanged from core 1.17.1.
+Contributions under 1.0 through 1.3 validate and admit exactly as before. A world
+accepts 1.4 when it adopts this core. Plugin 1.8.0 bundles the updated schema,
+names 1.4 in its contribution guidance and rebuilds both host packages. The fixed
+client protocol and live workflow remain at 1.0 and 1.0.3.
