@@ -1,4 +1,4 @@
-# Contribution protocol 1.3 (legacy 1.0 through 1.2 supported)
+# Contribution protocol 1.4 (legacy 1.0 through 1.3 supported)
 
 Normalized input: `input-artefacts/RUN-<32 lowercase hexadecimal UUID>.json`.
 The authoritative machine schema is `docs/schemas/submission.schema.json` in the
@@ -8,7 +8,7 @@ admission under `ADMISSION.md`, producing the canonical YAML and required
 brief/result/closure artifacts. A proposal-only PR is unfinished authoring work
 when the invoking agent can perform that approved job.
 
-Required fields: schema_version="1.0", "1.1", "1.2" or "1.3", id, input_method, created_at (ISO datetime
+Required fields: schema_version="1.0", "1.1", "1.2", "1.3" or "1.4", id, input_method, created_at (ISO datetime
 with timezone), researcher, title, scope, origin, parent_run_id (null for first run),
 brief, result, sources, evidence, claims, connectors, questions, handoff,
 method_metadata. `researcher` is an attributed name/handle from known context;
@@ -33,7 +33,8 @@ of candidate claims and the relevant existing model; no fixed edge count is requ
 `method_metadata`: route-specific fields from ROUTES.md. Keep
 every ordinary route field. Use the selected world's approved protocol: optional
 `valid_time` requires 1.1 or later, source `ancestry` requires 1.2 or later,
-and `report_passage_target` requires 1.3 or later.
+and `report_passage_target` requires 1.3 or later. Claim envelopes, study
+records and editions require 1.4; the bundled schema defines their fields.
 Never silently omit a requested extension on an older world. Run the authoritative
 submission and canonical validators before publication. The plugin does not
 install or weaken repository governance.
