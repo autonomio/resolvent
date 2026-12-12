@@ -442,9 +442,13 @@ Each claim a 1.4 contribution creates or changes records that edition in
   kept in its `history`.
 - **Sent with a changed statement, class or uncertainty, or with an envelope or
   time scope that differs from another run's claim**: the earlier claim is
-  released and the candidate is admitted as a new claim with a new ID. The new
-  claim's `replaces` names the earlier one, and the earlier one's `replaced_by`
-  names the new one when it is withdrawn. No statement or grade changes in place.
+  released and the candidate is admitted as a new claim with a new ID, or joins
+  an existing claim that already says the same, as any candidate does. When the
+  earlier claim is withdrawn, its `replaced_by` names that claim, and that
+  claim's `replaces` lists it; several withdrawn claims can name one
+  replacement. An existing claim joined this way keeps its statement and grade,
+  gains the run's evidence, and goes to maintenance to reassess its grade. No
+  statement or grade changes in place.
 - **Missing, rejected or deferred**: the claim is released.
 
 A released claim left with no other run's evidence is withdrawn: its state becomes
