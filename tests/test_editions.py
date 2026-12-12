@@ -1578,6 +1578,36 @@ class EditionDeltaTests(unittest.TestCase):
             self.assertEqual(after[path]['state'], 'active' if connectors else 'retired')
             state = after
 
+    def test_only_an_unreviewed_omission_can_reopen_a_relationship(self):
+        p = first()
+        p['connectors'] = [{'id': 'r1', 'from': 'c1', 'to': 'c2', 'type': 'coupling', 'spec': 'structural:weak:balanced',
+                            'uncertainty': 'high', 'reason': 'Supplied relation.', 'evidence_ids': ['e1']}]
+        path = 'graph/' + canonical_id(RUN, 'graph', 'r1') + '.yaml'
+        for action in ('omit', 'keep', 'retire', 'later', 'maintenance'):
+            with self.subTest(action=action):
+                last, prior = admit({}, p), p
+                for number in (2, 3):
+                    q = following(prior, lambda r: r.update(connectors=[]))
+                    state = sent(last.copy(), q)
+                    given = decisions(q)
+                    if number == 2 and action in ('keep', 'retire') or number == 3 and action == 'later':
+                        old = last[path]
+                        record = old if action == 'keep' else dict(old, state='retired', reason='Reviewed retirement.')
+                        op = dict(id='link1', kind='linkage', subject_ids=[old['from'], old['to']], basis_ids=[RUN],
+                                  reason='Reviewed.', record=record, previous_sha256=digest(old))
+                        given.update(model_operations=[op], expected_model_sha256=model_digest(state))
+                    state.update(plan_admission(state, RUN, given, ROOT))
+                    delta(last, state)
+                    last, prior = state, q
+                    if action == 'maintenance' and number == 2:
+                        last = self.maintenance_edit(state, path, reason='Reviewed retirement.')
+                        validate_state(last, ROOT, True)
+                        delta(state, last)
+                restored = admit(last.copy(), following(prior, lambda r: r.update(connectors=p['connectors'])))
+                delta(last, restored)
+                expected = 'active' if action in ('omit', 'keep') else 'retired'
+                self.assertEqual(restored[path]['state'], expected)
+
     def test_resending_a_connector_cannot_reverse_a_reviewers_retirement(self):
         p = first()
         connector = {'id': 'r1', 'from': 'c1', 'to': 'c2', 'type': 'coupling', 'spec': 'structural:weak:balanced',

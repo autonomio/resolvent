@@ -432,6 +432,13 @@
       "type": "integer",
       "minimum": 1
     },
+    "omitted_connectors": {
+      "description": "Relationships retired only because they were omitted, with the number of reviews already recorded for each.",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {"pattern": "^R-[0-9a-f]{32}$"},
+      "additionalProperties": {"type": "integer", "minimum": 0}
+    },
     "answer_rechecks": {
       "description": "Claims with answers that lost cited evidence in this edition.",
       "type": "array",
@@ -618,6 +625,7 @@
                 "releases"
               ]
             },
+            {"required": ["omitted_connectors"]},
             {"required": ["answer_rechecks"]}
           ]
         },

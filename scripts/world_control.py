@@ -13,6 +13,7 @@ import copy
 import json
 import os
 import sys
+from collections import Counter
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
@@ -20,8 +21,8 @@ from pathlib import Path
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from scripts.model import (MAX_FILE_BYTES, Invalid, digest, edition_number, edition_path, fail, family, indexes, load_state,
-                           read_data, validate_state)
+from scripts.model import (MAX_FILE_BYTES, Invalid, admission_closures, digest, edition_number, edition_path, fail,
+                           family, indexes, linkage_ids, load_state, read_data, validate_state)
 from scripts.gap_finder import reviewed_editions
 from scripts.multipart import part_path
 from scripts.editions import Admission, canonical_id, dependents, local_ids, study_plan, transfers
@@ -50,7 +51,20 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
     return changes
 
 
-def _retired_by_omission(idx: dict, sent: dict, group: str, local: str, path: str) -> bool:
+def _connector_reviews(idx: dict) -> Counter[str]:
+    """Count each immutable review receipt once, including direct maintenance edits."""
+    reviews: Counter[str] = Counter()
+    for receipt in admission_closures(idx):
+        reviews.update(linkage_ids(receipt.get('model_operations', [])))
+    for review in idx.get('maintenance', {}).values():
+        if review['status'] == 'completed':
+            touched = {Path(path).stem for path in review['touched_files'] if family(path) == 'graph'}
+            touched.update(linkage_ids(review.get('model_operations', [])))
+            reviews.update(touched)
+    return reviews
+
+
+def _retired_by_omission(idx: dict, sent: dict, group: str, local: str, path: str, reviews: Counter[str]) -> bool:
     """Check whether an earlier omission retired it."""
     run = sent['id']
     closure = run.replace('RUN-', 'BC-')
@@ -58,8 +72,10 @@ def _retired_by_omission(idx: dict, sent: dict, group: str, local: str, path: st
         previous = idx['edition'][f'{run}/{number}']
         if any(item['id'] == local for item in previous[group]):
             return False
-        if path in idx['edition_closure'][f'{closure}/{number}']['updated'][path.split('/')[0]]:
-            return True
+        receipt = idx['edition_closure'][f'{closure}/{number}']
+        if path in receipt['updated'][path.split('/')[0]]:
+            rid = Path(path).stem
+            return group == 'questions' or receipt.get('omitted_connectors', {}).get(rid) == reviews[rid]
     return False
 
 
@@ -69,15 +85,16 @@ def _claim_ids(values: list[str], claim_ref: Callable[[str], str]) -> list[str]:
     return list(dict.fromkeys(map(claim_ref, values)))
 
 
-def _reviewed_records(state, idx, p, previous, maps, claim_ref):
+def _reviewed_records(state, idx, p, previous, maps, claim_ref, omitted):
     """A resend may change producer records, but never overrides an explicit review."""
-    reviewed = {op['record']['id'] for op in operation_records(state).values() if op['kind'] == 'linkage'}
-    reviewed.update(Path(path).stem for review in idx.get('maintenance', {}).values() if review['status'] == 'completed'
-                    for path in review['touched_files'] if family(path) == 'graph')
+    reviews = _connector_reviews(idx)
     for group, folder, initial in (('connectors', 'graph', 'active'), ('questions', 'questions', 'open')):
         old = {item['id']: item for item in previous.get(group, [])}
         for local in old.keys() - maps[folder].keys():
             path = f"{folder}/{canonical_id(p['id'], folder, local)}.yaml"
+            if folder == 'graph' and state[path]['state'] != 'retired':
+                rid = state[path]['id']
+                omitted[rid] = reviews[rid]
             yield path, dict(state[path], state='retired')
         for item in p[group]:
             local = item['id']
@@ -85,7 +102,7 @@ def _reviewed_records(state, idx, p, previous, maps, claim_ref):
             path = f'{folder}/{rid}.yaml'
             prior = state.get(path)
             retired = prior and prior['state'] == 'retired'
-            reopen = retired and _retired_by_omission(idx, p, group, local, path)
+            reopen = retired and _retired_by_omission(idx, p, group, local, path, reviews)
             rec = dict(item, id=rid, state=initial)
             if folder == 'questions':
                 rec['claim_ids'] = _claim_ids(item['claim_ids'], claim_ref)
@@ -95,7 +112,7 @@ def _reviewed_records(state, idx, p, previous, maps, claim_ref):
                 rec['from'], rec['to'] = claim_ref(item['from']), claim_ref(item['to'])
                 rec['evidence_ids'] = [maps['evidence'][v] for v in item['evidence_ids']]
                 fail(rec['from'] != rec['to'], 'Duplicate resolution collapses a connector onto itself; revise the handoff')
-                if prior and (rid in reviewed or (retired and not reopen)):
+                if prior and (rid in reviews or (retired and not reopen)):
                     rec = dict(prior)
             if reopen:
                 rec['state'] = initial
@@ -178,7 +195,8 @@ def admission_changes(state: dict[str, dict], submission_id: str, decisions: dic
     for eid, linked in backlinks.items():
         path = f'evidence/{eid}.yaml'
         set_record(path, {**after[path], 'claim_ids': sorted(linked)})
-    for path, record in _reviewed_records(state, idx, p, previous[0] if previous else {}, maps, claim_ref):
+    omitted: dict[str, int] = {}
+    for path, record in _reviewed_records(state, idx, p, previous[0] if previous else {}, maps, claim_ref, omitted):
         set_record(path, record)
     if p['input_method'] == 'research':
         bid = submission_id.replace('RUN-', 'BR-')
@@ -216,7 +234,8 @@ def admission_changes(state: dict[str, dict], submission_id: str, decisions: dic
     operations = []
     if worth_operations:
         operations, worth_changes = apply_operations(after, worth_operations, read_state=state)
-        changes.update({path: record for path, record in worth_changes.items() if state.get(path) != record})
+        for path, record in worth_changes.items():
+            set_record(path, record)
     if 'model_operations' in decisions:
         fail(isinstance(decisions['model_operations'],list), 'Model operations must be a list')
         selected = {v for mapping in maps.values() for v in mapping.values() if v is not None}
@@ -230,7 +249,8 @@ def admission_changes(state: dict[str, dict], submission_id: str, decisions: dic
                      'Reassess only admitted claims in the selected context')
         supplied, operation_changes = apply_operations(after, decisions['model_operations'], read_state=state)
         operations = operations + supplied
-        changes.update({path: record for path, record in operation_changes.items() if state.get(path) != record})
+        for path, record in operation_changes.items():
+            set_record(path, record)
     categorized = {mode: {g: [] for g in FAMILIES} for mode in ('created', 'updated')}
     for path in sorted(changes):
         categorized['updated' if path in state else 'created'][path.split('/')[0]].append(path)
@@ -260,6 +280,10 @@ def admission_changes(state: dict[str, dict], submission_id: str, decisions: dic
         releases = []
         moved = transfers(previous[1] if previous else {}, dispositions)
         closure['follow_up_gaps'] = list(closure['follow_up_gaps'])
+        for rid in linkage_ids(operations):
+            omitted.pop(rid, None)
+        if omitted:
+            closure['omitted_connectors'] = omitted
         if admission.answer_rechecks:
             closure['answer_rechecks'] = sorted(admission.answer_rechecks)
             closure['follow_up_gaps'].extend(

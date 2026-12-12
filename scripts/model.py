@@ -705,6 +705,18 @@ def check_closure(c: dict, p: dict, claims: dict[str, dict], state: dict[str, di
     fail(set(touched) == set(c['touched_files']), f"{sid}: closure touched-files mismatch")
 
 
+def linkage_ids(operations: list[dict]) -> set[str]:
+    """Identify relationships explicitly reviewed by a batch of operations."""
+    ids = set()
+    for op in operations:
+        if op.get('kind') == 'linkage':
+            record = op.get('record')
+            if not isinstance(record, dict) or not isinstance(record.get('id'), str):
+                raise Invalid('Linkage needs a relationship ID')
+            ids.add(record['id'])
+    return ids
+
+
 def check_edition_closure(record: dict, sent: dict, previous: tuple[dict, dict] | None) -> None:
     """An edition's closure creates claims under the run's own IDs; updates in place only a claim its candidate held in
     the previous edition, sent again with the same statement, class and uncertainty; and releases exactly the claims
@@ -718,6 +730,15 @@ def check_edition_closure(record: dict, sent: dict, previous: tuple[dict, dict] 
     if previous is not None:
         earlier = {d['candidate_id']: d['claim_id'] for d in previous[1]['claim_dispositions'] if d['claim_id']}
         sent_before = {c['id']: c for c in previous[0]['claims']}
+    if 'omitted_connectors' in record:
+        earlier_links = {c['id'] for c in previous[0]['connectors']} if previous else set()
+        missing = earlier_links - {c['id'] for c in sent['connectors']}
+        retired = {canonical_id(run, 'graph', local) for local in missing}
+        retired -= linkage_ids(record['model_operations'])
+        updated = set(record['updated']['graph'])
+        for rid in record['omitted_connectors']:
+            fail(rid in retired and f'graph/{rid}.yaml' in updated,
+                 f'{run}: {rid} was not retired by omission in edition {number}')
     now = {c['id']: c for c in sent['claims']}
     for d in record['claim_dispositions']:
         if d['disposition'] == 'created':

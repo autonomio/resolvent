@@ -512,7 +512,10 @@ Resending the same question preserves its reviewed answer space, focus and
 status. Omitting the question retires it. Sending it again reopens it only
 if the omission caused its retirement. The same rule applies to a relationship.
 If a reviewer has changed or retired it, resending the connector preserves that
-decision until a new review changes it.
+decision until a new review changes it. The closure lists relationships retired
+solely by omission in `omitted_connectors`. Each entry records how many reviews
+of that relationship were already complete. A later review takes precedence
+when the relationship returns.
 
 Each edition's closure keeps the original decisions in `admission_decisions`.
 Their digest covers the decisions as submitted, before admission resolves local
@@ -764,18 +767,20 @@ intact. Grouping checks connector self-links and dependency/evidential cycles to
 Different legacy lifecycle states remain visible as group states; grouping never
 reactivates a record or resolves a question.
 
-Supplied grades are addressed as `RUN-ID#candidate-id` through their immutable
-closure dispositions. Reassessment appends a reason, basis, new uncertainty,
-previous uncertainty and current predecessor per claim. The first predecessor is
-null: its previous grade is the actual base claim's legacy baseline, not a guessed
-historical assessment. Exactly one new reassessment per claim per PR is allowed;
-the current stored grade must equal the head result. `low` still requires that
-claim's own independent inspected evidence. Connector uncertainty remains ordinary
-relationship maintenance, outside claim assessment history.
+Look up the supplied grade for edition N at `RUN-ID/N#candidate-id`.
+Runs without editions use `RUN-ID#candidate-id`. Each reassessment
+records its reason, basis, previous and new grades, and predecessor for each
+claim. The first reassessment has no predecessor and starts with the grade on
+the base branch. A PR can reassess a claim once. Its stored grade must match
+the latest assessment. When a claim names its
+studies, low uncertainty requires a worth of at least 1.8. The [worth rules](#worth-schema-14)
+also cover claims that omit their design or mark it as unknown.
+Relationship maintenance handles connector uncertainty separately.
 
 Differing current member grades, or legacy merged supplied grades without a later
-explicit reassessment, appear as disputed. No averaging or automatic uncertainty
-change occurs. New exact claim reuse requires matching uncertainty as well as
+explicit reassessment, appear as disputed. Grouping never averages or changes
+grades. Admission changes low uncertainty to medium when the combined
+study records put worth below 1.8. Exact claim reuse requires the same grade,
 statement, class and temporal scope. Otherwise preserve a separate claim; an
 external comparison may group it. History remains retrievable after reassessment.
 
@@ -784,7 +789,8 @@ external comparison may group it. History remains retrievable after reassessment
 A contribution's `method_metadata.claim_metadata[candidate]` may preserve the
 writer's original `uncertainty`, an auditor's `uncertainty_review` and a
 `freshness` review horizon. Admission uses the candidate's exported `uncertainty`
-as supplied and records no decision about this metadata. It stays in the immutable
+as the requested grade. The worth rules determine whether the claim can keep
+a low grade. Admission records no decision about the producer's review. It stays in the immutable
 contribution as separate model judgments, not independent observations. Labels are
 ordinal, never probabilities; `moderate` means `medium`.
 
@@ -797,9 +803,9 @@ the basis cites the evidence and every run whose review covers a merged claim, a
 each new grade is the outcome. No merged claim may end more confident than the most
 confident merged grade, and lower uncertainty needs cited independent inspected
 evidence of the merged claims, so repeated publications and model agreement never
-promote confidence. `low` still needs that claim's own independent evidence; a
-member that cannot hold the outcome keeps its own recorded grade and the group reads
-disputed. Merges without producer reviews keep the behaviour above.
+promote confidence. This evidence requirement for a reviewed merge applies
+in addition to each claim's own eligibility for low uncertainty. A member that
+cannot hold the outcome keeps its own grade and the group reads disputed. Merges without producer reviews keep the behaviour above.
 
 Assessment reads show each supplied grade beside the writer's label, the auditor's
 recommendation and evidence, and the review horizon. A proposed prior is a
