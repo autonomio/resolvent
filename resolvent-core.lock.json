@@ -1,5 +1,5 @@
 {
-  "core_version": "1.17.0",
+  "core_version": "1.17.1",
   "files": {
     ".agents/plugins/marketplace.json": {
       "bytes": 370,
@@ -806,10 +806,10 @@
       "sha256": "95d1c141aa41ee5d8ff62b959bd65d398706c454a3249c52f60966d9caa7eba5"
     },
     "scripts/model.py": {
-      "bytes": 61487,
-      "git_blob": "dd3ffd42b7e53a9aa1f87080b0c57f185c501090",
+      "bytes": 61546,
+      "git_blob": "5a22ebbb0b4ba2460ad2952e34c5581239dae17d",
       "mode": "100644",
-      "sha256": "a161af562922fde7858b8cc0169af5cf577c85c8bafe0edf488732327e547745"
+      "sha256": "5d802f9c62e543064b2e0f72980967a4710938b386c86220ebe07297386a1860"
     },
     "scripts/model_context.py": {
       "bytes": 11112,
@@ -818,10 +818,10 @@
       "sha256": "fb652cc9c43280d364b5c7ad642130794a55aa7af1351b9dc3cc5175a99864ae"
     },
     "scripts/model_operations.py": {
-      "bytes": 20291,
-      "git_blob": "59c8b9ad12e42d3a4fb01b231343a114657cdfd0",
+      "bytes": 20300,
+      "git_blob": "4bb265264b814cada8308c9f4aa10a5a0a6e13ad",
       "mode": "100644",
-      "sha256": "8869d338513ff7de5030172dde52f6470a4037883502651a7630cf891e9eb8f5"
+      "sha256": "ea5728c02b64aec6e3b9e45b4c6993bccdf4996a5ae8956cb32f922f2d08769e"
     },
     "scripts/multipart.py": {
       "bytes": 3468,
@@ -1292,16 +1292,16 @@
       "sha256": "440190bb60ac2a94901a1c59205cb8a40156f32fe06e9a3ca941cdd2f7d1bc1a"
     },
     "tests/test_model.py": {
-      "bytes": 22298,
-      "git_blob": "79346a2e5a97b9a9200dc63f333bcc76f8d2d729",
+      "bytes": 22957,
+      "git_blob": "e6747245df933d6247f99031e6e960a3f10c6cbf",
       "mode": "100644",
-      "sha256": "901dcdd1ffd2dfc9f75e0c1aeaf9f58b014b34e913745fd167fa9828e15e0e38"
+      "sha256": "a1e2000a1ee21d53ae6299d03eb1a5036c83ac6b56f92098ee5eeedc466efd1c"
     },
     "tests/test_model_operations.py": {
-      "bytes": 27767,
-      "git_blob": "16b0358f10f01fb752833e2d3c7cc7e4f0b47bf6",
+      "bytes": 28527,
+      "git_blob": "faf95af04262bb5cbd6923265d87446dfc18f532",
       "mode": "100644",
-      "sha256": "447afa1263221b9547faf1ec52a6c92bd46b729cc2ad6a6ebf0a772cdcb79115"
+      "sha256": "ce02489963462406abf579330ecc73fa926bf2abb7ce03ca7da5eaca138edd39"
     },
     "tests/test_multipart_admission.py": {
       "bytes": 16651,

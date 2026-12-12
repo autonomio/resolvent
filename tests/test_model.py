@@ -98,6 +98,26 @@ class ModelTests(unittest.TestCase):
   with self.assertRaises(SchemaError):
    checked_validator({'type':5})
 
+ def test_model_reference_checks_do_not_copy_the_indexes_per_record(self):
+  class Index(dict):
+   scans = 0
+
+   def __iter__(self):
+    self.scans += 1
+    return super().__iter__()
+
+  state = admitted()
+  index = model.indexes(state)
+  kinds = ('claims', 'evidence', 'sources')
+  for kind in kinds:
+   index[kind] = Index(index[kind])
+  with mock.patch.object(model, 'indexes', return_value=index):
+   validate_state(state, ROOT, True)
+  # A submission can build its local/global union once, independently of its canonical records.
+  for kind in kinds:
+   with self.subTest(kind=kind):
+    self.assertLessEqual(index[kind].scans, len(index['submission']))
+
  def test_empty(self):self.assertEqual(validate_state({},ROOT,True),{})
  def test_schema_1_4_is_not_yet_accepted(self):
   p=contribution()

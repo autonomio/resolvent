@@ -8,10 +8,11 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from scripts.build_knowledge import compile_revision, json_bytes
 from scripts.model import Invalid, digest, load_state, validate_delta, validate_state
-from scripts.model_operations import current_assessments, model_digest, operation_records
+from scripts.model_operations import current_assessments, model_digest, operation_records, validate_operations
 from scripts.query_knowledge import Knowledge
 from scripts.world_control import canonical_id, plan_admission, plan_maintenance
 from test_model import ROOT, admitted, contribution, decisions, state_for, write_state
@@ -397,6 +398,19 @@ class ModelOperationTests(unittest.TestCase):
         operation=link('2',subjects);operation['record']['type']='contradiction'
         with self.assertRaises(Invalid):
             maintain(state,[operation],token='b')
+
+    def test_operation_read_checks_use_the_operation_index(self):
+        class Index(dict):
+            def __iter__(self):
+                raise AssertionError('Do not copy the full operation index to validate a read')
+
+        subjects = ids(self.state, 'claims')
+        state, _, _ = maintain(self.state, [comparison(subjects, 'overlap')])
+        first = next(iter(operation_records(state)))
+        followup = comparison(subjects, 'distinct', identity='compare2', supersedes=first)
+        state, _, _ = maintain(state, [followup], token='b')
+        with mock.patch('scripts.model_operations.operation_records', return_value=Index(operation_records(state))):
+            validate_operations(state, ROOT)
 
     def test_bad_fields_unknown_ids_and_forged_history_fail(self):
         operation=comparison(ids(self.state,'claims'))
