@@ -747,6 +747,12 @@ reference under `method_metadata.portal_context.question_ref` can select
 consulted. An absent reference fails instead of inventing a question binding.
 Each preserved brief's question text remains separately attributed.
 
+When a run has several editions, an external reference selects the claims
+and question links admitted in the editions that name it. A later edition
+can change a question’s links or omit the question without changing those
+earlier links. The latest matching edition supplies the run’s research
+materials. Looking up a canonical question ID still follows its current links.
+
 `--source-repo` (Python `source_repo=Path(...)`) optionally reads the original RUN
 JSON from the package's exact Git commit using the existing local object reader.
 It disables replacement objects and lazy fetching, verifies each original blob

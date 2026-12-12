@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from scripts.build_knowledge import git, input_key, json_bytes, sha256
+from scripts.editions import canonical_id
 from scripts.model import (CANONICAL_ROOTS, CLOSURES, MAX_FILE_BYTES, Invalid, admitted_input_path,
                            digest, family, parse_data, provenance_items, unique_pairs)
 from scripts.studies import claim_worth_report, named_studies
@@ -261,14 +262,16 @@ def add_run_lineage(history, runs, scope):
             pending.append(parent)
 
 
-def _select_editions(scope, matches, selected):
+def _select_editions(knowledge, scope, matches, selected, source_repo):
     """Use the latest matching input per run and keep all decisions made for this question."""
     if not matches:
         raise Invalid('No preserved submission matches this exact external question reference')
     direct, receipts = {}, set()
+    questions: dict[str, set[str]] = {}
     for rid in {key.partition('/')[0] for key in matches}:
         inputs = {}
-        for path, receipt in scope.run_provenance(rid).items():
+        history = scope.run_provenance(rid)
+        for path, receipt in history.items():
             if family(path) not in CLOSURES:
                 continue
             source = admitted_input_path(receipt)
@@ -276,12 +279,22 @@ def _select_editions(scope, matches, selected):
                 continue
             receipts.add(path)
             inputs[receipt.get('edition', 1)] = source
-            selected.update(d['claim_id'] for d in receipt['claim_dispositions'] if d['claim_id'])
-            selected.update(Path(p).stem for p in receipt['touched_files'] if family(p) == 'questions')
+            targets = {d['candidate_id']: d['claim_id'] for d in receipt['claim_dispositions'] if d['claim_id']}
+            selected.update(targets.values())
+            if 'edition' not in receipt:
+                selected.update(Path(p).stem for p in receipt['touched_files'] if family(p) == 'questions')
+                continue
+            run = history[source]
+            if knowledge.pinned:
+                run = producer_submission(knowledge, scope.submission_inputs(source), source, source_repo)
+            for question in run['questions']:
+                qid = canonical_id(rid, 'questions', question['id'])
+                links = questions.setdefault(qid, set())
+                links.update(targets.get(cid, cid) for cid in question['claim_ids'])
         if not inputs:
             raise Invalid(f'{rid}: question reference has no matching admission')
         direct[rid] = inputs[max(inputs)]
-    return direct, receipts
+    return direct, receipts, questions
 
 
 def export_state(knowledge, reference, *, repository, reference_pointer=None, source_repo=None):
@@ -311,12 +324,17 @@ def export_state(knowledge, reference, *, repository, reference_pointer=None, so
             raise Invalid('Invalid external question reference pointer') from error
         selection_kind = 'persisted_external_reference'
     matches = scope.matching_inputs(reference, reference_pointer, question_paths, source_repo)
+    edition_questions: dict[str, set[str]] = {}
     if reference_pointer is None:
         direct_runs = {rid: submission_path(rid) for rid in matches}
     else:
-        direct_runs, selected_receipts = _select_editions(scope, matches, selected)
+        direct_runs, selected_receipts, edition_questions = _select_editions(
+            knowledge, scope, matches, selected, source_repo)
     for qid in sorted(identity for identity in selected if knowledge.by_id[identity][0] == 'questions'):
         selected.update(context_record_ids(knowledge, qid))
+    selected.update(edition_questions)
+    for links in edition_questions.values():
+        selected.update(links)
     # Retain relationships within the question's claims, rather than importing
     # other questions through graph neighbours. Premise support still closes below.
     seed_claims = {identity for identity in selected if knowledge.by_id[identity][0] == 'claims'}
@@ -331,6 +349,8 @@ def export_state(knowledge, reference, *, repository, reference_pointer=None, so
     pending = list(selected)
     while pending:
         identity = pending.pop()
+        if identity in edition_questions:
+            continue
         kind, record = knowledge.by_id[identity]
         linked = set(knowledge.groups[identity])
         if kind == 'questions':
@@ -428,9 +448,13 @@ def export_state(knowledge, reference, *, repository, reference_pointer=None, so
         except (ValueError, Invalid, KeyError, IndexError, TypeError, RecursionError, OverflowError):
             coverage.append({'submission_id': rid, 'status': 'unknown',
                              'reason': 'Missing, unsupported or invalid preserved research artifact; original is available at the pinned provenance path.'})
-    return continuation_view(knowledge, scope, reference, repository, reference_pointer, source_repo,
-                             selection_kind, direct_runs, grouped, history, contributing,
-                             question_texts, papers, coverage, findings)
+    result = continuation_view(knowledge, scope, reference, repository, reference_pointer, source_repo,
+                               selection_kind, direct_runs, grouped, history, contributing,
+                               question_texts, papers, coverage, findings)
+    for question in result['questions']:
+        if question['id'] in edition_questions:
+            question['claim_ids'] = sorted(edition_questions[question['id']])
+    return result
 
 
 def aggregate(store, record, origin):

@@ -446,6 +446,38 @@ class PinnedPackageTests(unittest.TestCase):
 
     @mock.patch.object(build_knowledge, 'ROOT', PROTOCOL_1_4)
     @mock.patch('scripts.query_knowledge.ROOT', PROTOCOL_1_4)
+    def test_external_question_links_follow_the_matching_editions(self):
+        claims = first()['claims']
+        state = {}
+        sent = first()
+        for i, ref in enumerate(('earlier', 'later', 'omitted'), 1):
+            if i > 1:
+                sent = following(sent, lambda q: None)
+            sent['method_metadata']['external'] = {'question': ref}
+            sent['claims'] = [claims[i - 1]]
+            sent['questions'] = [] if i == 3 else [
+                dict(id='q1', question='What changed?', claim_ids=[f'c{i}'])]
+            admit_edition(state, sent)
+
+        packages = self.packages(state, scoped=True)
+        pin = hashlib.sha256((packages.pinned_dir / HEADER).read_bytes()).hexdigest()
+        scoped = ScopedResearch(packages.pinned_dir, packages.pin, pin)
+        for view in (packages.inline, packages.pinned, scoped):
+            for i, ref in enumerate(('earlier', 'later', 'omitted'), 1):
+                with self.subTest(view=type(view).__name__, ref=ref):
+                    result = view.research_state(ref, repository='example/world', reference_pointer=POINTER,
+                                                 source_repo=packages.repo, complete=True)
+                    cid = world_control.canonical_id(RUN, 'claims', f'c{i}')
+                    self.assertEqual([c['id'] for c in result['claims']], [cid])
+                    self.assertEqual([q['claim_ids'] for q in result['questions']], [] if i == 3 else [[cid]])
+                    self.assertEqual([r['path'].split('/')[-1] for r in result['provenance']['receipts']],
+                                     [f'{i}.yaml'])
+            qid = world_control.canonical_id(RUN, 'questions', 'q1')
+            current = view.research_state(qid, repository='example/world', source_repo=packages.repo, complete=True)
+            self.assertEqual([c['id'] for c in current['claims']], [world_control.canonical_id(RUN, 'claims', 'c2')])
+
+    @mock.patch.object(build_knowledge, 'ROOT', PROTOCOL_1_4)
+    @mock.patch('scripts.query_knowledge.ROOT', PROTOCOL_1_4)
     def test_every_edition_of_a_run_is_pinned_by_its_input_hash(self):
         state = admit_edition({}, first())
         admit_edition(state, following(state[f'input-artefacts/{RUN}.json'], second))
