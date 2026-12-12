@@ -451,6 +451,13 @@ Each claim a 1.4 contribution creates or changes records that edition in
   replacement. An existing claim joined this way keeps its statement and grade,
   gains the run's evidence, and goes to maintenance to reassess its grade. No
   statement or grade changes in place.
+  When the earlier claim stays active because other runs still support it, it
+  carries no `replaced_by`; instead its `history` gains the claim as it stood,
+  with `moved_to` naming the claim this run's support went to, the run's
+  submission ID and this edition, and `statement_changed` saying whether the
+  run's statement changed. The claim the support went to gains a history entry
+  with `moved_from` naming the earlier claim, holding what it was before if it
+  already existed, so the move can be followed either way.
 - **Missing, rejected or deferred**: the claim is released.
 
 A released claim left with no other run's evidence is withdrawn: its state becomes
