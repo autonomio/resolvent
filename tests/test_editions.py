@@ -856,6 +856,14 @@ class EditionStateTests(unittest.TestCase):
         with self.assertRaisesRegex(Invalid, 'Awaiting admission'):
             validate_state(s, ROOT, True)
 
+    def test_a_new_run_cannot_submit_two_pending_editions_together(self):
+        p = first()
+        state = sent(sent({}, p), following(p, second))
+        with self.assertRaisesRegex(Invalid, 'edition 1 must be admitted before edition 2'):
+            validate_state(state, ROOT)
+        with self.assertRaisesRegex(Invalid, 'edition 1 must be admitted before edition 2'):
+            delta({}, state)
+
     def test_an_edition_cannot_supersede_one_still_awaiting_admission(self):
         p = first()
         for base in ({}, admit({}, p)):

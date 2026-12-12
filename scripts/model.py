@@ -915,7 +915,11 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict], policy_root
                      (kind == "closure" and closes_next_edition(old[path], current.get(path), current)))
             fail(moved or old[path] == current.get(path), f"Merged provenance is immutable; use a new run: {path}")
     for path in (data_changes & current.keys()) - old.keys():
-        if family(path) == "submission" and "report_passage_target" in current[path]:
+        if family(path) != "submission":
+            continue
+        number = edition_number(current[path])
+        fail(number == 1, f"{current[path]['id']}: edition {number - 1} must be admitted before edition {number}")
+        if "report_passage_target" in current[path]:
             parent_closure = current[path]["parent_run_id"].replace("RUN-", "BC-")
             fail(f"briefs/closed/{parent_closure}.yaml" in old,
                  f"{current[path]['id']}: report passage target parent must be closed on the accepted base")
