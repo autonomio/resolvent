@@ -1219,6 +1219,12 @@
       "mode": "100644",
       "sha256": "a72f90b7cb783001b1eca617894a35bd72517ef6e88ae748bac35d124da3f4ba"
     },
+    "tests/fixtures/synbiotic-rerun/canary-prepared-3.json": {
+      "bytes": 42523,
+      "git_blob": "821970c4c3172522db07be960498ece25fc6cc3f",
+      "mode": "100644",
+      "sha256": "7873e6a2d5b9a94e1b3dbaca426aa1b69f51c4817847db6c64b5e9994b8ba687"
+    },
     "tests/fixtures/synbiotic-rerun/claim-envelopes-3.json": {
       "bytes": 103786,
       "git_blob": "5022f41cafe49c3aa86ea61174d2b5f47169edf1",
@@ -1388,10 +1394,10 @@
       "sha256": "3fa04bc43d760482885cea2d69662951f8c2ba40a1662f11c82bdd96880f064c"
     },
     "tests/test_synbiotic_rerun.py": {
-      "bytes": 6111,
-      "git_blob": "e1f9878e58adb5ef886c8288c59af269b5adffab",
+      "bytes": 9411,
+      "git_blob": "5ebf76673747f08f7928dcb199a70b40ce72b8da",
       "mode": "100644",
-      "sha256": "a539c559a4df18f276d4559beeb77ce6f0421fa953a8e4a84d9e36df01b45069"
+      "sha256": "0d3d126e9e7597f253866bf446a313efd5353afaaff060482508eadf14daed98"
     },
     "tests/test_temporal.py": {
       "bytes": 17128,
