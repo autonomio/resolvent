@@ -819,6 +819,18 @@ class EditionStateTests(unittest.TestCase):
         with self.assertRaisesRegex(Invalid, 'Awaiting admission'):
             validate_state(s, ROOT, True)
 
+    def test_an_edition_cannot_supersede_one_still_awaiting_admission(self):
+        p = first()
+        for base in ({}, admit({}, p)):
+            pending = p if not base else following(p, second)
+            before = sent(base, pending)
+            validate_state(before, ROOT)
+            after = sent(copy.deepcopy(before), following(pending, lambda q: None))
+            with self.assertRaisesRegex(Invalid, 'must be admitted before'):
+                validate_state(after, ROOT)
+            with self.assertRaisesRegex(Invalid, 'must be admitted before'):
+                delta(before, after)
+
     def test_every_edition_is_kept_and_chained_by_digest(self):
         s = admit({}, first())
         ed2 = following(s[f'input-artefacts/{RUN}.json'], second)

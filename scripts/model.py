@@ -789,6 +789,7 @@ def check_editions(idx: dict[str, dict[str, dict]], submissions: dict[str, dict]
              f"{run}: an edition is newer than the contribution")
         closure = closures.get(run.replace("RUN-", "BC-"))
         admitted = edition_number(closure) if closure else 0
+        fail(latest <= admitted + 1, f"{run}: edition {latest - 1} must be admitted before edition {latest}")
         fail(admitted <= latest, f"{run}: its closure is of edition {admitted}, newer than the contribution's {latest}")
         for number in range(1, admitted + 1):
             record = kept.get(f"{run.replace('RUN-', 'BC-')}/{number}")
@@ -886,6 +887,11 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict], policy_root
     fail(not (set(old) - set(current)), "Do not delete model history")
     advanced = {path: record for path, record in current.items() if path in old and family(path) == "submission"
                 and record != old[path] and later_edition(old[path], record)}
+    for path, record in advanced.items():
+        prior = old[path]
+        closure = old.get(f"briefs/closed/{record['id'].replace('RUN-', 'BC-')}.yaml")
+        fail(closure and closure["submission_sha256"] == record["edition"]["replaces_sha256"],
+             f"{record['id']}: edition {edition_number(prior)} must be admitted before edition {edition_number(record)}")
     advanced_runs = {record["id"] for record in advanced.values()}
     for path in data_changes & old.keys():
         kind = family(path)
