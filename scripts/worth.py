@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import json
+from collections import defaultdict
 from dataclasses import dataclass
+from itertools import combinations
 from fractions import Fraction
 from math import isqrt
 from typing import Any
@@ -21,10 +23,6 @@ def _correlation(shared: Any, size: Any, other_size: Any) -> tuple[Fraction, int
     return Fraction(shared), size * other_size
 
 
-def _higher(a: tuple[Fraction, int], b: tuple[Fraction, int]) -> bool:
-    return a[0] * a[0] * b[1] > b[0] * b[0] * a[1]
-
-
 def _bounds(term: tuple[Fraction, int], digits: int) -> tuple[Fraction, Fraction]:
     value, root = term
     exact = isqrt(root)
@@ -40,11 +38,20 @@ class Worth:
     """How many independent studies a claim's evidence amounts to, kept exact: each pair's correlation is a numerator
     over the square root of an integer."""
 
-    studies: int
-    correlations: tuple[tuple[Fraction, int], ...]
-    flagged: tuple[tuple[str, str], ...]
-    pairs: tuple[dict, ...] = ()
-    study_ids: tuple[str, ...] = ()
+    study_ids: tuple[str, ...]
+    pairs: tuple[dict, ...]
+
+    @property
+    def studies(self) -> int:
+        return len(self.study_ids)
+
+    @property
+    def correlations(self) -> tuple:
+        return tuple(pair['correlation'] for pair in self.pairs)
+
+    @property
+    def flagged(self) -> tuple:
+        return tuple(tuple(pair['study_ids']) for pair in self.pairs if pair['flagged'])
 
     def _sums(self, digits: int) -> tuple[Fraction, Fraction]:
         bounds = [_bounds(term, digits) for term in self.correlations]
@@ -99,75 +106,59 @@ def matches_outcome(entry: dict, outcome: dict) -> bool:
             and (not isinstance(measurement, str) or measurement == outcome.get('measurement')))
 
 
-def _population(entry: dict) -> str:
-    """An entry's analysis population as a key: the term, the other population's name, or its unstated state."""
-    return json.dumps(entry.get('analysis_population', {'state': 'unreported'}), sort_keys=True)
-
-
-def _chosen(found: dict[str, set[str]], ids: tuple[str, str]) -> str | None:
-    """The analysis population a pair's worth uses: intention to treat when an entry gives it, otherwise the one
-    population both studies' records give, otherwise the only one given; None when none of these settles it."""
+def _population(reports: dict) -> str | None:
     itt = json.dumps('intention_to_treat')
-    if itt in found:
+    if itt in reports:
         return itt
-    shared = [key for key, sides in found.items() if set(ids) <= sides]
-    if len(shared) == 1:
-        return shared[0]
-    return next(iter(found)) if len(found) == 1 else None
+    if len(reports) == 1:
+        return next(iter(reports))
+    agreed = [name for name, entries in reports.items() if len({side for side, _ in entries}) == 2]
+    return agreed[0] if len(agreed) == 1 else None
+
+
+def _pair(ids: tuple, reports: dict | None, stated: bool) -> dict:
+    """Use the largest overlap reported for the selected population. Flag conflicting counts."""
+    independent = stated and reports is None
+    selected = _population(reports or {})
+    counts = {entry for population, entries in (reports or {}).items() if selected is None or population == selected
+              for _, entry in entries}
+    chosen = (0, None, None) if independent else (None, None, None)
+    correlation = NONE if independent else UNKNOWN
+    if counts:
+        def squared(entry):
+            value, root = _correlation(*entry)
+            return value * value / root
+        chosen = max(sorted(counts, key=repr), key=squared)
+        correlation = _correlation(*chosen)
+    return {'study_ids': list(ids), 'linked': reports is not None, 'shared': chosen[0], 'size': chosen[1],
+            'other_size': chosen[2], 'correlation': correlation,
+            'flagged': len(counts) > 1 or (selected is None and len(reports or {}) > 1),
+            'analysis_population': json.loads(selected) if selected is not None else None,
+            'unknown': not independent and None in chosen}
 
 
 def worth(study_ids: list[str], outcome: Any, records: dict[str, list[dict]], resolve: dict[str, str]) -> Worth:
-    """The worth of the studies named that have a record, from every record of each, using the sharing entries for the
-    outcome; a study every run has withdrawn counts for nothing. A pair
-    judges duplicates and disagreements within one analysis population: intention to treat if an entry gives it,
-    otherwise the one both studies' records give. When neither settles it, every entry counts and the pair is
-    flagged."""
-    ids = [i for i in dict.fromkeys(study_ids) if records.get(i)]
+    """Count each study once. A known link with no count for this outcome implies complete overlap."""
+    ids = tuple(i for i in dict.fromkeys(study_ids) if records.get(i))
     outcome = outcome if isinstance(outcome, dict) else {}
     stated = isinstance(outcome.get('name'), str) and stated_time_point(outcome.get('time_point'))
-    linked: set[frozenset] = set()
-    entries: dict[frozenset, dict[str, set]] = {}
-    sides: dict[frozenset, dict[str, set[str]]] = {}
+    reports = defaultdict(lambda: defaultdict(set))
     for study_id in ids:
-        for study in records.get(study_id, []):
+        for study in records[study_id]:
             for link in study.get('sharing', []):
                 other = resolve.get(link['study_id'])
                 if other not in ids or other == study_id:
                     continue
-                pair = frozenset((study_id, other))
-                linked.add(pair)
+                pair = tuple(sorted((study_id, other)))
+                observations = reports[pair]
                 for entry in link['outcomes']:
                     if stated and matches_outcome(entry, outcome):
                         sizes = {study_id: entry['size'], other: entry['other_size']}
-                        first, second = sorted(pair)
-                        population = _population(entry)
-                        entries.setdefault(pair, {}).setdefault(population, set()).add(
-                            tuple(v if isinstance(v, int) else None for v in (entry['shared'], sizes[first], sizes[second])))
-                        sides.setdefault(pair, {}).setdefault(population, set()).add(study_id)
-    correlations, flagged, pairs = [], [], []
-    for i, a in enumerate(ids):
-        for b in ids[i + 1:]:
-            pair = frozenset((a, b))
-            by_population = entries.get(pair, {})
-            population = _chosen(sides.get(pair, {}), (a, b)) if by_population else None
-            unsettled = len(by_population) > 1 and population is None
-            listed = sorted(by_population[population] if population is not None else
-                            {e for found in by_population.values() for e in found}, key=repr)
-            independent = stated and pair not in linked
-            chosen = (0, None, None) if independent else (None, None, None)
-            highest = NONE if independent else UNKNOWN
-            for index, entry in enumerate(listed):
-                found = _correlation(*entry)
-                if index == 0 or _higher(found, highest):
-                    highest, chosen = found, entry
-            correlations.append(highest)
-            if len(listed) > 1 or unsettled:
-                flagged.append(tuple(sorted(pair)))
-            pairs.append({'study_ids': sorted(pair), 'linked': pair in linked, 'shared': chosen[0], 'size': chosen[1],
-                          'other_size': chosen[2], 'correlation': highest, 'flagged': len(listed) > 1 or unsettled,
-                          'analysis_population': json.loads(population) if population is not None else None,
-                          'unknown': not independent and highest == UNKNOWN and None in chosen})
-    return Worth(len(ids), tuple(correlations), tuple(flagged), tuple(pairs), tuple(ids))
+                        counts = (entry['shared'], sizes[pair[0]], sizes[pair[1]])
+                        population = json.dumps(entry.get('analysis_population', {'state': 'unreported'}), sort_keys=True)
+                        observations[population].add((study_id, tuple(v if type(v) is int else None for v in counts)))
+    pairs = (tuple(sorted(pair)) for pair in combinations(ids, 2))
+    return Worth(ids, tuple(_pair(pair, reports.get(pair), stated) for pair in pairs))
 
 
 def _decimal(value: Fraction, places: int = 4) -> str:
