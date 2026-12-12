@@ -7,11 +7,12 @@ import subprocess
 import sys
 import uuid
 from collections.abc import Iterator
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from scripts.editions import transfers
+from scripts.signal_contract import metadata_instant
 from scripts.model import DATA_ROOTS, Invalid, admission_closures, indexes, load_state, receipt_ref
 
 
@@ -44,7 +45,7 @@ def awaiting_reassessment(state: dict) -> dict[str, str]:
     current = current_assessments(operation_records(state))
     idx = indexes(state)
     maintenance = [m for m in idx.get('maintenance', {}).values() if m['status'] == 'completed']
-    waiting = {}
+    waiting: dict[str, str] = {}
     for closure in admission_closures(idx):
         for item in closure.get('worth_reassessments', []):
             claim_id = item['claim_id']
@@ -74,11 +75,14 @@ def created_after(record: dict, closure: dict) -> bool:
 def instant(value: str) -> datetime | None:
     """An RFC 3339 time as an instant; one without an offset is read as UTC, as Resolvent writes its times. A value
     that is not a time gives None, so nothing is cleared on it."""
-    try:
-        found = datetime.fromisoformat(value)
-    except (TypeError, ValueError):
+    if not isinstance(value, str):
         return None
-    return found if found.tzinfo is not None else found.replace(tzinfo=timezone.utc)
+    for candidate in (value, value + 'Z'):
+        try:
+            return metadata_instant(candidate)
+        except ValueError:
+            continue
+    return None
 
 
 def awaiting_recheck(state: dict) -> dict[str, str]:
@@ -87,7 +91,7 @@ def awaiting_recheck(state: dict) -> dict[str, str]:
     completed maintenance pass created after that edition reviews them."""
     idx = indexes(state)
     maintenance = [m for m in idx.get('maintenance', {}).values() if m['status'] == 'completed']
-    waiting = {}
+    waiting: dict[str, str] = {}
     for closure, cid, why in rechecks(idx):
         if not reviewed_after(maintenance, cid, closure):
             waiting.setdefault(cid, why)

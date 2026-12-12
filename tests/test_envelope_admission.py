@@ -209,7 +209,9 @@ class EnvelopeAdmissionTests(unittest.TestCase):
                                         ('1.2,345', '1.2345', False), ('1,234\u2009567', '1234567', False),
                                         ('−4\u202f120', '-4120', True), ('4\u00a0120', '4120', True),
                                         ('4\u2009120', '4120', True), ('+3', '3', True), ('-0.50', '0.50', False), ('0.50', '-0.50', False),
-                                        ('15', '1.5', False), ('0.5', '0.50', False)):
+                                        ('+-0.50', '-0.50', False), ('+−0.50', '-0.50', False),
+                                        ('++3', '3', False), ('+-1,000', '-1000', False), ('+1,000', '1000', True),
+                                        ('+-5e2', '-500', False), ('15', '1.5', False), ('0.5', '0.50', False)):
             with self.subTest(written=written, decimal=decimal):
                 p = enveloped()
                 statement = f'The change was {written} units.'

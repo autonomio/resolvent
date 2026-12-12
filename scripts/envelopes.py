@@ -1,6 +1,7 @@
 """Check claim values and references before and after local IDs become canonical IDs."""
 from __future__ import annotations
 
+from collections.abc import Set
 import copy
 import re
 from decimal import Decimal, InvalidOperation
@@ -42,7 +43,7 @@ def states(text: str, decimal: str) -> bool:
     grouped = GROUPED.fullmatch(written)
     if grouped:
         written = written.replace(grouped['sep'], '')
-    return (written[1:] if written.startswith('+') else written) == decimal
+    return written == decimal or (not decimal.startswith('-') and written == '+' + decimal)
 
 
 def spans_fit(envelope: dict, statement: str) -> bool:
@@ -88,8 +89,9 @@ def _ordered(node: Any, claim_id: str) -> None:
         if a is not None and b is not None:
             model.fail(a <= b, f"{claim_id}: its {low} {node[low]['decimal']} is above its {high} {node[high]['decimal']}")
     kind = node.get('kind')
-    if kind in ('standard_deviation', 'standard_error') and _value(node.get('number')) is not None:
-        model.fail(_value(node['number']) >= 0, f"{claim_id}: a {kind.replace('_', ' ')} is negative")
+    if kind in ('standard_deviation', 'standard_error'):
+        number = _value(node.get('number'))
+        model.fail(number is None or number >= 0, f"{claim_id}: a {kind.replace('_', ' ')} is negative")
     if kind == 'confidence_interval' and isinstance(node.get('level'), str):
         model.fail(0 < Fraction(node['level']) <= 100, f"{claim_id}: a confidence level of {node['level']} is outside 0 to 100")
     if kind in ('dose', 'duration', 'age', 'sample_size'):
@@ -124,7 +126,7 @@ def check_numbers(claim: dict) -> None:
                        f"{claim['id']}: group {index} has {events} events of {total}")
 
 
-def check(claim: dict, studies: set, sources: set, *, canonical: bool = False) -> None:
+def check(claim: dict, studies: Set[str], sources: Set[str], *, canonical: bool = False) -> None:
     """Check the claim’s number spans, study links and provenance."""
     if 'envelope' not in claim:
         return

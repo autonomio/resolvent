@@ -989,6 +989,39 @@ class EditionAdmissionTests(unittest.TestCase):
         with self.assertRaisesRegex(Invalid, 'before maintenance'):
             delta(base, checked)
 
+    def test_maintenance_recognizes_every_admitted_timestamp(self):
+        from scripts.gap_finder import awaiting_reassessment, reviewed_editions
+        from scripts.model import indexes
+
+        for kind in ('release', 'worth'):
+            p = enveloped() if kind == 'release' else two_studies(0)
+            base = admit({}, p)
+            cid = claim(base, RUN, 'c1')['id']
+            if kind == 'release':
+                admit(base, enveloped('2' * 32))
+                next_input = following(p, lambda r: r['claims'][0]['envelope']['outcome'].update(metric='mean'))
+                waiting = awaiting_recheck
+            else:
+                next_input = two_studies(30, '2' * 32)
+                next_input['claims'][0]['uncertainty'] = 'high'
+                waiting = awaiting_reassessment
+            state = admit(base.copy(), next_input)
+            key = next_input['id'].replace('RUN-', 'BC-')
+            ref = f'{key}/{edition_number(next_input)}'
+            receipt = state[f'briefs/closed/{key}.yaml']
+            for stamp in ('2026-06-01t00:00:00z', '2026-06-01T00:00:00Z', '2026-06-01T05:30:00+05:30'):
+                with self.subTest(kind=kind, stamp=stamp):
+                    receipt['completed_at'] = stamp
+                    state[edition_path('edition_closure', key, edition_number(next_input))]['completed_at'] = stamp
+                    validate_state(state, ROOT, True)
+                    delta(base, state)
+                    record = dict(status='completed', created_at='2026-06-01t00:00:01z', reviewed_claim_ids=[cid])
+                    record['reviewed_editions'] = reviewed_editions(indexes(state), record)
+                    self.assertEqual(record['reviewed_editions'], [ref])
+                    self.assertIn(cid, waiting(state))
+                    mid = 'M-' + 'b' * 32
+                    self.assertNotIn(cid, waiting(state | {f'maintenance/{mid}.yaml': dict(record, id=mid)}))
+
     def test_a_recheck_clears_only_for_a_pass_created_after_the_edition_as_an_instant(self):
         s = admit({}, first())
         other = contribution(token='3' * 32)
