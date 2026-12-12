@@ -524,9 +524,11 @@ Each edition's closure keeps the original decisions in `admission_decisions`.
 Their digest covers the decisions as submitted, before admission resolves local
 IDs, merges matching claims or adds follow-up work. The compiler checks the
 digest and repeats admission on the accepted base, using the recorded completion
-time. When a PR admits several runs, the compiler checks each admission against
-the records left by the preceding one. A claim can be reassessed while active
-and withdrawn by a later admission in the same PR. A first reassessment needs
+time. An input can cite an existing claim only if that claim already exists
+when admission begins. When a PR admits several runs, the compiler checks
+each resulting state before admitting the next run. A claim can be reassessed
+while active and withdrawn later in the same PR. The withdrawal cannot excuse
+an unsupported grade at the earlier step. A first reassessment needs
 the claim's grade on the base branch. If one run creates a claim and another
 would reassess it, merge the first run before submitting the second PR.
 

@@ -1,7 +1,10 @@
 """Replay the admission writer on the trusted base and compare its outputs with the proposed records."""
 from __future__ import annotations
 
-from scripts.model import Invalid, admitted_input_path, digest, fail, family
+from pathlib import Path
+
+from scripts.model import (Invalid, admitted_input_path, digest, fail, family, indexes, validate_state,
+                           validate_submission)
 from scripts.signal_contract import metadata_instant
 from scripts.world_control import admission_changes
 
@@ -43,8 +46,10 @@ def difference(expected: object, actual: object) -> str:
     return ''
 
 
-def check_admissions(old: dict, current: dict, changed: set[str]) -> None:
-    """Replay new closures in order and check the final value of every write."""
+def check_admissions(old: dict, current: dict, changed: set[str], policy_root: Path | None = None) -> None:
+    """Check each input against its predecessors and validate intermediate states before later writes replace them.
+    The compiler already validates the final state.
+    """
     closures = [current[path] for path in changed if family(path) == 'closure' and current[path] != old.get(path)]
     state = dict(old)
     written: set[str] = set()
@@ -52,17 +57,22 @@ def check_admissions(old: dict, current: dict, changed: set[str]) -> None:
         closures.sort(key=lambda c: (metadata_instant(c['completed_at']), c['id']))
     except ValueError as error:
         raise Invalid('Invalid admission completion time') from error
-    for closure in closures:
+    maintenance = any(family(path) == 'maintenance' for path in changed)
+    for index, closure in enumerate(closures):
         run = closure['submission_id']
         for path in {f'input-artefacts/{run}.json', admitted_input_path(closure)}:
             fail(path in current, f'{run}: missing input for admission')
             state[path] = current[path]
+        prior = indexes(state)
+        validate_submission(prior['submission'][run], prior.get('claims', {}), prior.get('sources', {}))
         try:
             made = admission_changes(state, run, decisions(closure), closure['completed_at'])
         except (KeyError, TypeError, AttributeError, IndexError, ValueError) as error:
             raise Invalid(f'{run}: cannot replay admission decisions: {error}') from error
         state.update(made)
         written.update(made)
+        if index + 1 < len(closures) or maintenance:
+            validate_state(state, policy_root or Path(__file__).resolve().parents[1])
     check_maintenance_writes(old, current, changed - written)
     for path in sorted(written):
         expected, actual = state[path], current.get(path)

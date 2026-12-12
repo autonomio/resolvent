@@ -1278,7 +1278,7 @@ def delta(old, new):
     with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
         write_state(Path(a), old)
         write_state(Path(b), new)
-        validate_delta(Path(b), Path(a), new)
+        validate_delta(Path(b), Path(a), new, ROOT)
 
 class EditionDeltaTests(unittest.TestCase):
     def setUp(self):
@@ -1291,6 +1291,51 @@ class EditionDeltaTests(unittest.TestCase):
         admitted = admit(copy.deepcopy(sent_only), self.ed2)
         delta(sent_only, admitted)
         delta(self.base, admitted)
+
+    def test_an_input_cannot_read_a_claim_from_its_own_or_a_later_admission(self):
+        for source in ('self', 'later', 'earlier'):
+            with self.subTest(source=source):
+                reader = contribution('intra_model')
+                reader['claims'][0]['statement'] = 'A separate synthetic result.'
+                other = contribution(token='2' * 32)
+                origin = reader if source == 'self' else other
+                reader['method_metadata'].update(source_claim_ids=[canonical_id(origin['id'], 'claims', 'c1')],
+                                                 source_commit='a' * 40)
+                runs = {'self': [reader], 'later': [reader, other], 'earlier': [other, reader]}
+                state = {}
+                for minute, run in enumerate(runs[source]):
+                    sent(state, run)
+                    state.update(admission_changes(state, run['id'], decisions(run), f'2026-01-01T00:0{minute}:00Z'))
+                validate_state(state, ROOT, True)
+                if source == 'earlier':
+                    delta({}, state)
+                else:
+                    with self.assertRaisesRegex(Invalid, 'source claims must already exist'):
+                        delta({}, state)
+
+    def test_withdrawal_does_not_excuse_an_invalid_earlier_grade(self):
+        from test_model_operations import reassessment
+
+        cid = claim(self.base, RUN, 'c3')['id']
+        run = first()
+        run['id'] = 'RUN-' + '2' * 32
+        run['claims'] = run['claims'][:1]
+        for grade in ('low', 'medium'):
+            with self.subTest(grade=grade):
+                state = sent(copy.deepcopy(self.base), run)
+                given = decisions(run)
+                given['connection_review']['c1']['considered_claim_ids'] = [cid]
+                given.update(expected_model_sha256=model_digest(state),
+                             model_operations=[reassessment(state, [cid], grade)])
+                state.update(admission_changes(state, run['id'], given, '2026-01-01T00:00:00Z'))
+                sent(state, self.ed2)
+                state.update(admission_changes(state, RUN, decisions(self.ed2), '2026-01-01T00:01:00Z'))
+                validate_state(state, ROOT, True)
+                if grade == 'medium':
+                    delta(self.base, state)
+                else:
+                    with self.assertRaisesRegex(Invalid, 'low uncertainty lacks independent evidence'):
+                        delta(self.base, state)
 
     def test_a_reassessment_precedes_a_withdrawal_in_the_same_pr(self):
         p = two_studies(0)

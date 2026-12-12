@@ -1042,7 +1042,7 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict], policy_root
     from scripts.verified_admission import validate_verified_delta
     if not validate_verified_delta(base, old, current, data_changes, new_parts, policy_root):
         from scripts.admission_replay import check_admissions
-        check_admissions(old, current, data_changes)
+        check_admissions(old, current, data_changes, policy_root)
     from scripts.recent_recovery import verify_replay
     for path in sorted((data_changes & current.keys()) - old.keys()):
         if family(path) == 'maintenance' and 'resume_pending' in current[path]:
