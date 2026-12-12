@@ -79,7 +79,7 @@ def _reviewed_records(state, idx, p, previous, maps, claim_ref):
             rec = dict(item, id=rid, state=initial)
             if folder == 'questions':
                 rec['claim_ids'] = [claim_ref(v) for v in item['claim_ids']]
-                if prior and prior['question'] == rec['question']:
+                if prior:
                     rec = dict(prior, claim_ids=rec['claim_ids'])
             else:
                 rec['from'], rec['to'] = claim_ref(item['from']), claim_ref(item['to'])
@@ -158,7 +158,7 @@ def admission_changes(state: dict[str, dict], submission_id: str, decisions: dic
         rec['premise_claim_ids'] = [claim_ref(v) for v in evidence['premise_claim_ids']]
         rec['claim_ids'] = []
         set_record(f"evidence/{rec['id']}.yaml", rec)
-    backlinks = {eid: [] for eid in admission.evidence}
+    backlinks: dict[str, list[str]] = {eid: [] for eid in admission.evidence}
     for cid, claim in current_claims.items():
         if cid in admission.touched:
             set_record(f'claims/{cid}.yaml', claim)

@@ -1372,6 +1372,58 @@ class EditionDeltaTests(unittest.TestCase):
         delta(base, after)
         self.assertEqual(records(after, 'briefs/ready')[0]['result'], q['result'])
 
+    def test_a_question_id_keeps_its_meaning_across_editions(self):
+        p = first()
+        p['questions'] = [dict(id='q1', question='Was a value reported?', claim_ids=['c1'])]
+        for status in ('open', 'resolved', 'retired'):
+            for stage in ('unanswered', 'answered', 'archived', 'omitted'):
+                with self.subTest(status=status, stage=stage):
+                    state = admit({}, p)
+                    question, = records(state, 'questions')
+                    question.update(state=status, space=dict(kind='categorical', values=['yes', 'no']), focus=True)
+                    c = claim(state, RUN, 'c1')
+                    if stage != 'unanswered':
+                        c['answers'] = [dict(question_id=question['id'], values=['yes'], evidence_ids=c['evidence_ids'])]
+                    prior = p
+                    if stage == 'archived':
+                        prior = following(p, lambda r: r['evidence'][0].update(summary='Corrected evidence.'))
+                    if stage == 'omitted':
+                        prior = following(p, lambda r: r['questions'].clear())
+                    if prior is not p:
+                        admit(state, prior)
+                    changed = dict(p['questions'][0], question='How was it measured?')
+                    next_input = following(prior, lambda r: r.update(questions=[changed]))
+                    with self.assertRaisesRegex(Invalid, 'new question ID'):
+                        admit(state.copy(), next_input)
+                    changed['id'] = 'q2'
+                    result = admit(state.copy(), next_input)
+                    delta(state, result)
+                    old = result[f"questions/{question['id']}.yaml"]
+                    self.assertEqual(old, dict(question, state='retired'))
+                    self.assertEqual(result[f"questions/{canonical_id(RUN, 'questions', 'q2')}.yaml"]['state'], 'open')
+
+    def test_withdrawn_sharing_is_checked_against_its_own_edition(self):
+        def reports(*names):
+            keys = ['doi:10.1000/' + name for name in names]
+            return dict(id=keys[0], identifiers=dict(registrations=[], reports=[
+                dict(main=i == 0, doi=key) for i, key in enumerate(keys)]))
+
+        for aliases, message in [('ab', 'share with itself'), ('bc', 'duplicate shared outcome')]:
+            with self.subTest(aliases=aliases):
+                p = first()
+                link = two_studies(10)['studies'][0]['sharing'][0]
+                p['studies'] = [dict(reports('a'), sharing=[dict(link, study_id=reports(i)['id']) for i in 'bc'])]
+                state = admit({}, p)
+                other = dict(first(), id='RUN-' + '2' * 32, studies=[reports(*aliases)])
+                with self.assertRaisesRegex(Invalid, message):
+                    admit(state.copy(), other)
+                omitted = following(p, lambda q: q.pop('studies'))
+                admit(state, omitted)
+                after = admit(state.copy(), other)
+                delta(state, after)
+                with self.assertRaisesRegex(Invalid, message):
+                    admit(after.copy(), following(omitted, lambda q: q.update(studies=p['studies'])))
+
     def test_only_questions_retired_by_omission_reopen_on_return(self):
         p = first()
         p['questions'] = [dict(id='q1', question='Was a value reported?', claim_ids=['c1'])]

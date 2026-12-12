@@ -500,6 +500,8 @@ that answer cites. If an edition removes or replaces any of it, the previous
 answer stays in the claim’s history with its original citations. The closure
 lists the claim in `answer_rechecks` so maintenance can review the answer.
 
+A question ID keeps its wording across editions, even when an edition omits it.
+Give a reworded question a new ID so earlier answers retain their meaning.
 Resending the same question preserves its reviewed answer space, focus and
 status. Omitting the question retires it. Sending it again reopens it only
 if the omission caused its retirement. The same rule applies to a relationship.
@@ -520,7 +522,9 @@ or in its history must have admitted or released that claim.
 A later edition's record of a study replaces the run's earlier record
 in the canonical study record. When a later edition no longer sends a study, the
 run's earlier record stays, marked with that edition in `withdrawn_in`, and no
-longer counts toward worth; it stays withdrawn only while no later edition of the
+longer counts toward worth. Its sharing links retain the identifiers of the
+edition that supplied them. Only active records resolve sharing against current
+aliases. A record stays withdrawn only while no later edition of the
 run sends the study again. A study every run has withdrawn counts for nothing: it
 adds no study to worth and is not listed in the worth report. A claim the run sends again after dropping or changing
 it gets a new ID, so a withdrawn claim never comes back.

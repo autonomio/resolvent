@@ -85,14 +85,16 @@ def check_canonical(claims: dict[str, dict], studies: dict[str, dict], sources: 
         model.fail([record['key'], *record['aliases']] == registry_order([kept['study'] for kept in record['records']]),
                    f"{record['id']}: its key and aliases are not its records' identifiers in registry order")
         for kept in record['records']:
-            check_study(kept['study'], resolved)
-            if 'withdrawn_in' in kept:
+            if 'withdrawn_in' not in kept:
+                check_study(kept['study'], resolved)
+            else:
                 model.fail(kept['withdrawn_in'] > kept['edition'],
                            f"{record['id']}: a record of edition {kept['edition']} is withdrawn in edition {kept['withdrawn_in']}")
         for entry in [*record['records'], *record['matches']]:
             edition = sent(entry['submission_id'], entry['edition'])
-            model.fail(edition is not None,
-                       f"{record['id']}: names edition {entry['edition']} of {entry['submission_id']}, which it has not reached")
+            if edition is None:
+                raise model.Invalid(f"{record['id']}: names edition {entry['edition']} of {entry['submission_id']}, "
+                                    'which it has not reached')
             model.fail(sent(entry['submission_id'], entry.get('withdrawn_in', 1)) is not None,
                        f"{record['id']}: a record is withdrawn in an edition {entry['submission_id']} has not reached")
             by_key = {study['id']: study for study in edition.get('studies', [])}

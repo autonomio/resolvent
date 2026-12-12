@@ -806,9 +806,15 @@ def check_editions(idx: dict[str, dict[str, dict]], submissions: dict[str, dict]
         p = submissions[run]
         fail(p["schema_version"] == "1.4", f"{run}: only a schema 1.4 contribution keeps editions")
         latest = edition_number(p)
+        questions: dict[str, str] = {}
         for number in range(1, latest + 1):
-            edition = editions.get(f"{run}/{number}")
-            fail(edition is not None, f"{run}: edition {number} is missing from input-artefacts/editions/{run}/")
+            edition = editions.get(f'{run}/{number}')
+            if edition is None:
+                raise Invalid(f'{run}: edition {number} is missing from input-artefacts/editions/{run}/')
+            for question in edition['questions']:
+                local, text = question['id'], question['question']
+                fail(questions.setdefault(local, text) == text,
+                     f'{run}: {local} changed wording. Give the changed question a new question ID.')
             replaced = edition.get("edition", {}).get("replaces_sha256")
             fail(replaced == (None if number == 1 else digest(editions[f'{run}/{number - 1}'])),
                  f"{run}: edition {number} does not replace edition {number - 1} by its digest")
