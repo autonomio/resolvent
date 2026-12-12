@@ -13,7 +13,7 @@ import sys
 if __package__ in (None, ''):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from scripts.build_knowledge import (
-    FORMAT_VERSION, MULTIPART_FORMAT_VERSION, PINNED, PINNED_FORMAT_VERSION, ROOT, git, json_bytes, projection,
+    EDITION_FORMATS, PINNED, PINNED_FORMAT_VERSION, ROOT, git, input_key, json_bytes, projection,
     sha256,
 )
 from scripts.model import (
@@ -80,11 +80,11 @@ class Knowledge:
         format_version = manifest['artifact_format_version']
         if manifest['artifact_format'] == 'resolvent.knowledge' and format_version == '1.1':
             raise Invalid('Rebuild format 1.1 packages to verify multipart input bytes')
-        self.pinned = format_version == PINNED_FORMAT_VERSION
+        self.pinned = format_version in (PINNED_FORMAT_VERSION, EDITION_FORMATS[PINNED_FORMAT_VERSION])
         if self.pinned and manifest_sha256 is None:
             raise Invalid('A pinned package is read only with its pinned manifest digest')
         if (manifest['artifact_format'] != 'resolvent.knowledge' or
-                format_version not in (FORMAT_VERSION, MULTIPART_FORMAT_VERSION, PINNED_FORMAT_VERSION) or
+                format_version not in (*EDITION_FORMATS, *EDITION_FORMATS.values()) or
                 manifest['schema_version'] != format_version or
                 manifest['derived'] is not True):
             raise Invalid('Unsupported compiled package format')
@@ -95,9 +95,13 @@ class Knowledge:
         if sha256(knowledge_bytes) != integrity['sha256'] or len(knowledge_bytes) != integrity['bytes']:
             raise Invalid('Knowledge artifact integrity check failed')
         self.knowledge = read_json(knowledge_bytes)
-        self.records = self.knowledge['records']
-        if set(self.records) != set(CANONICAL_ROOTS):
+        records = self.knowledge['records']
+        groups = set(CANONICAL_ROOTS)
+        if format_version in EDITION_FORMATS:
+            groups.remove('studies')
+        if set(records) != groups:
             raise Invalid('Unexpected canonical projection groups')
+        self.records = {'studies': {}, **records}
         state = {}
         for group, records in self.records.items():
             for record_id, record in records.items():
@@ -243,7 +247,7 @@ class Knowledge:
         if self.pinned and PINNED in run:
             known = self.references.get(reference_pointer)
             if known is not None:
-                return known.get(run['id'])
+                return known.get(input_key(path, run['id']))
             run = self.provenance_record(path, repo, cache=False)
         try:
             return pointer(run, reference_pointer)
@@ -630,7 +634,7 @@ def main() -> int:
     search.add_argument('text', nargs='?', default='')
     search.add_argument('--class', dest='claim_class')
     search.add_argument('--uncertainty', choices=('low', 'medium', 'high'))
-    search.add_argument('--state', choices=('active', 'retired'))
+    search.add_argument('--state', choices=('active', 'retired', 'withdrawn'))
     search.add_argument('--offset', type=int, default=0)
     search.add_argument('--kind',choices=CANONICAL_ROOTS,default='claims')
     temporal = sub.add_parser('valid-at')

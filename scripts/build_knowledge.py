@@ -17,7 +17,7 @@ if __package__ in (None, ''):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from scripts.model import (
     CANONICAL_ROOTS, DATA_ROOTS, MAX_FILE_BYTES, Invalid, digest, family,
-    indexes, load_state, safe_relative, validate_state,
+    CLOSURES, admitted_input_path, indexes, load_state, provenance_items, safe_relative, validate_state,
 )
 from scripts.multipart import multipart_parts
 from scripts.temporal import point
@@ -33,7 +33,8 @@ SUBMISSION_FIELDS = ('id', 'input_method', 'created_at', 'researcher', 'parent_r
 # Fields provenance selection reads from any record, kept whenever a submission holds them.
 SELECTION_FIELDS = ('model_operations', 'follow_up_gaps', 'deferred', 'submission_id',
                     'touched_files', 'claim_ids', 'status')
-COMPILER_VERSION = '1.11.0'
+COMPILER_VERSION = '1.12.0'
+EDITION_FORMATS = {FORMAT_VERSION: '1.4', MULTIPART_FORMAT_VERSION: '1.5', PINNED_FORMAT_VERSION: '1.6'}
 
 
 def json_bytes(value: object) -> bytes:
@@ -151,6 +152,11 @@ def submission_reference(record: dict, input_hash: str) -> dict:
     return stub
 
 
+def input_key(path: str, run_id: str) -> str:
+    """Keep legacy run keys and distinguish the inputs admitted under each edition."""
+    return f'{run_id}/{Path(path).stem}' if family(path) == 'edition' else run_id
+
+
 def pinned_index(state: dict[str, dict], claims: dict[str, dict], reference_pointers=()) -> dict:
     """Derived reads that need every full submission, worked out once while the build holds them.
 
@@ -167,15 +173,17 @@ def pinned_index(state: dict[str, dict], claims: dict[str, dict], reference_poin
     references = {}
     for path_pointer in reference_pointers:
         values = references[path_pointer] = {}
-        for path, record in provenance.items():
-            if family(path) != 'submission':
+        for receipt_path, receipt in provenance_items(provenance):
+            if family(receipt_path) not in CLOSURES:
                 continue
+            path = admitted_input_path(receipt)
+            record = provenance[path]
             try:
                 value = pointer(record, path_pointer)
             except (KeyError, IndexError, ValueError, TypeError):
                 continue
             if isinstance(value, str):
-                values[record['id']] = value
+                values[input_key(path, record['id'])] = value
     return {'supplied_assessments': supplied_assessments(provenance, canonical(claims), canonical),
             'reviewed_claims': {cid: sorted(runs) for cid, runs in reviewed_claims(indexes(state)).items()},
             'references': references}
@@ -190,6 +198,8 @@ def projection(state: dict[str, dict], multipart_files: dict[str, str] | None = 
     """
     idx = indexes(state)
     records = {group: idx.get(group, {}) for group in CANONICAL_ROOTS}
+    if 'edition' not in idx:
+        records.pop('studies')
     reverse = {
         'sources': {sid: {'evidence_ids': []} for sid in records['sources']},
         'evidence': {eid: {'claim_ids': [], 'connector_ids': []}
@@ -234,10 +244,11 @@ def projection(state: dict[str, dict], multipart_files: dict[str, str] | None = 
         result['provenance'] = {path: submission_reference(record, input_files[path])
                                 if family(path) in ('submission', 'edition') else record
                                 for path, record in result['provenance'].items()}
-        return result
-    if multipart_files:
+    elif multipart_files:
         result['format_version'] = MULTIPART_FORMAT_VERSION
         result['multipart_files'] = multipart_files
+    if 'edition' in idx:
+        result['format_version'] = EDITION_FORMATS[result['format_version']]
     return result
 
 
@@ -285,7 +296,8 @@ def compile_revision(repo: Path, revision: str, *, known_at: str | None = None,
     knowledge = json_bytes(projected)
     policy_paths = ['scripts/model.py', 'scripts/model_operations.py', 'scripts/temporal.py', 'scripts/answers.py',
                     'scripts/signal_contract.py', 'scripts/uncertainty_review.py', 'scripts/multipart.py',
-                    'scripts/verified_admission.py', 'scripts/build_knowledge.py', 'requirements.txt']
+                    'scripts/verified_admission.py', 'scripts/build_knowledge.py', 'scripts/editions.py',
+                    'scripts/envelopes.py', 'scripts/studies.py', 'scripts/worth.py', 'requirements.txt']
     policy_paths += sorted(path.relative_to(ROOT).as_posix()
                            for path in (ROOT / 'docs/schemas').glob('*.schema.json'))
     manifest = {

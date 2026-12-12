@@ -19,7 +19,7 @@ if __package__ in (None, ''):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from scripts.build_knowledge import ROOT, json_bytes
 from scripts.change_impact import compare_revisions, explanation_paths, impact_graph
-from scripts.model import DATA_ROOTS, Invalid, admission_closures, digest, indexes, load_state, read_data, validate_state
+from scripts.model import CANONICAL_ROOTS, DATA_ROOTS, Invalid, admission_closures, digest, indexes, load_state, read_data, validate_state
 from scripts.signal_contract import metadata_instant, signal_id, validate_signal
 
 
@@ -49,7 +49,7 @@ def plan(root: Path, signal: dict, *, limit=40, debounce_seconds=3600,
     sid = signal_id(signal)
     state = load_state(root)
     idx = indexes(state)
-    records = {group:idx.get(group,{}) for group in ('claims','evidence','sources','graph','questions')}
+    records = {group:idx.get(group,{}) for group in CANONICAL_ROOTS}
     maintenance = idx.get('maintenance',{})
     result = {'format_version':'1.0','signal_id':sid,'status':None,'workset':None,
               'candidate_total':0,'candidate_claim_ids':[], 'deferred_total':0,'deferred_claim_ids':[]}

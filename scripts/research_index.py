@@ -167,7 +167,7 @@ class ResearchReader:
         self.source_repo = source_repo
         self.build = dict(header['build'], manifest_sha256=header['manifest_sha256'])
         self.model_sha256 = header['model_sha256']
-        self.record_counts = header['counts']
+        self.record_counts = {'studies': 0, **header['counts']}
         self.pinned = True
         self.rows = {}
         self.ranges = {}
@@ -226,7 +226,7 @@ class ResearchReader:
     def research_scope(self):
         return self
 
-    def matching_runs(self, reference, reference_pointer, question_paths, source_repo):
+    def matching_inputs(self, reference, reference_pointer, question_paths, source_repo):
         if reference_pointer is not None:
             if reference_pointer not in self.header['pointers']:
                 raise Invalid('Question reference pointer was not indexed by the build')

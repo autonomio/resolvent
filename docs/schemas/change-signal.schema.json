@@ -42,7 +42,7 @@
       "type": "array",
       "items": {
         "type": "string",
-        "pattern": "^[CESRQM]-[0-9a-f]{32}$"
+        "pattern": "^[CESRQMT]-[0-9a-f]{32}$"
       },
       "uniqueItems": true,
       "maxItems": 200

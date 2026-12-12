@@ -14,14 +14,16 @@ if __package__ in (None, ''):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from scripts.build_knowledge import compile_revision, json_bytes, sha256
 from scripts.model import CANONICAL_ROOTS, Invalid
+from scripts.studies import named_studies
 
 
 def changes(before: dict, after: dict) -> list[dict]:
     result = []
     missing = object()
     for group in sorted(CANONICAL_ROOTS):
-        for record_id in sorted(before[group].keys() | after[group].keys()):
-            old, new = before[group].get(record_id), after[group].get(record_id)
+        previous, current = before.get(group, {}), after.get(group, {})
+        for record_id in sorted(previous.keys() | current.keys()):
+            old, new = previous.get(record_id), current.get(record_id)
             if old == new:
                 continue
             operation = 'added' if old is None else 'removed' if new is None else 'edited'
@@ -29,7 +31,7 @@ def changes(before: dict, after: dict) -> list[dict]:
                 operation = 'retired'
             fields = sorted(key for key in (old or {}).keys() | (new or {}).keys()
                             if (old or {}).get(key, missing) != (new or {}).get(key, missing))
-            support_changed = (group in ('sources', 'evidence') or
+            support_changed = (group in ('sources', 'evidence', 'studies') or
                                (group == 'claims' and 'evidence_ids' in fields) or
                                (group == 'graph' and 'evidence_ids' in fields))
             result.append({'group': group, 'id': record_id, 'operation': operation,
@@ -53,6 +55,8 @@ def impact_graph(records: dict) -> tuple[dict, dict]:
             edge(hard, premise, eid, 'evidence_premise', eid,
                  premise_claim_ids=evidence['premise_claim_ids'])
     for cid, claim in records['claims'].items():
+        for study in named_studies(claim) or ():
+            edge(hard, study, cid, 'study_claim', study)
         for eid in claim['evidence_ids']:
             edge(hard, eid, cid, 'evidence_claim', eid)
     for rid, connector in records['graph'].items():
@@ -123,7 +127,7 @@ def analyze(before: dict, after: dict) -> dict:
         hard, contextual = impact_graph(records)
         for change in delta:
             seed = change['id']
-            if seed not in records[change['group']]:
+            if seed not in records.get(change['group'], {}):
                 continue
             paths = explanation_paths(seed, records, hard, contextual)
             for group, explanations in zip(impacts, paths):

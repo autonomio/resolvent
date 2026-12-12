@@ -34,7 +34,8 @@ def bounded_page(knowledge, operation, items, *, offset=0, limit=20, max_bytes=M
 
 
 def card(kind, record):
-    text = next((record[k] for k in ('statement', 'question', 'title', 'summary', 'reason') if record.get(k)), '')
+    fields = ('key',) if kind == 'studies' else ('statement', 'question', 'title', 'summary', 'reason')
+    text = next((record[k] for k in fields if record.get(k)), '')
     return {'id':record['id'], 'kind':kind, 'preview':text[:240], 'preview_truncated':len(text)>240,
             **{k:record[k] for k in ('class','uncertainty','state','date','access','independent','type','from','to','spec') if k in record}}
 
@@ -50,6 +51,8 @@ def candidates(knowledge, text='', *, kind='claims', offset=0, limit=20, max_byt
         corpus = ' '.join(record[k] for k in fields if isinstance(record.get(k), str))
         if kind == 'sources':
             corpus += ' ' + json.dumps(record.get('ancestry',{}),ensure_ascii=False,sort_keys=True)
+        if kind == 'studies':
+            corpus = ' '.join((identity, record['key'], *record['aliases']))
         overlap = words.intersection(tokens(corpus))
         if words and not overlap:
             continue

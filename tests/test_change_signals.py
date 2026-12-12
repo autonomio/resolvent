@@ -46,6 +46,28 @@ class SignalTests(unittest.TestCase):
                 for folder in ('claims','evidence','sources','graph','questions','input-artefacts','briefs')
                 for path in (self.root/folder).rglob('*') if path.is_file()}
 
+    def test_a_study_change_reaches_the_claim_that_uses_it(self):
+        from scripts.change_impact import analyze
+        from scripts.model import CANONICAL_ROOTS, indexes
+        from test_editions import ROOT as policy, admit, following
+        from test_worth import two_studies
+
+        p = two_studies(10, '6' * 32)
+        before = admit({}, p)
+        after = admit(copy.deepcopy(before), following(p, lambda q: q['studies'][0]['sharing'][0]['outcomes'][0].update(shared=9)))
+        views = [{kind: indexes(state).get(kind, {}) for kind in CANONICAL_ROOTS} for state in (before, after)]
+        cid, = views[0]['claims']
+        study = next(iter(views[0]['studies']))
+        impact = analyze(*views)
+        self.assertTrue(any(i['change_id'] == study and i['claim_id'] == cid for i in impact['dependency_impacts']))
+        write_state(self.root, after)
+        self.git('add', '.')
+        self.git('-c', 'user.name=Synthetic test', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'Update study')
+        with patch('scripts.change_signals.ROOT', policy):
+            result = plan(self.root, dict(signal(), affected_ids=[study]), now=NOW)
+        self.assertEqual(result['unknown_affected_ids'], [])
+        self.assertIn(cid, result['candidate_claim_ids'])
+
     def test_an_earlier_editions_gap_still_counts_when_planning_a_workset(self):
         from test_editions import ROOT as policy, RUN, admit, claim, first, following
         from test_model import decisions, state_for

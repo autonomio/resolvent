@@ -52,6 +52,14 @@ def gain(report: dict) -> dict:
 
 
 class Ledger(unittest.TestCase):
+    def test_withdrawn_claims_are_distinct_from_retired_claims(self):
+        before, after = world(), world()
+        after['claims']['C-a']['state'] = 'withdrawn'
+        inert = ledger(after)['inert']
+        self.assertEqual((inert['withdrawn_claims'], inert['retired_claims']), (1, 0))
+        entry = delta(before, after)['claims']['C-a']
+        self.assertEqual((entry['verdict'], entry['loss']), ('withdrawn', ['withdrawn']))
+
     def test_counts_origins_not_passages(self):
         totals = ledger(world())['totals']
         self.assertEqual((totals['claims'], totals['origins'], totals['links'], totals['citations']), (3, 3, 4, 5))

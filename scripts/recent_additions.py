@@ -15,7 +15,7 @@ from scripts.model_operations import equivalence_groups
 from scripts.temporal import point, temporal_scope
 from scripts.uncertainty_review import reviewed_claims
 
-RECORD_PATH = re.compile(r'(?:claims|evidence|sources|graph|questions|maintenance)/([CESRQM]-[0-9a-f]{32})\.yaml')
+RECORD_PATH = re.compile(r'(?:claims|evidence|sources|graph|questions|studies|maintenance)/([CESRQTM]-[0-9a-f]{32})\.yaml')
 WINDOW_FIELDS = ('start', 'previous_workset_id', 'from_revision', 'from_committed_at', 'to_committed_at', 'hours',
                  'new_source_ids', 'question_ids')
 

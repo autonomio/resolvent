@@ -21,7 +21,7 @@ from scripts.model import Invalid, digest, load_state, validate_delta, validate_
 from scripts.model_operations import model_digest
 from scripts.nightly_brief import load_briefs, render, validate_briefs, written
 from scripts.query_knowledge import Knowledge
-from scripts.recent_additions import WINDOW_FIELDS, window
+from scripts.recent_additions import WINDOW_FIELDS, recorded_ids, window
 from scripts.signal_contract import signal_id
 from scripts.world_control import apply_changes, canonical_id, plan_admission, plan_maintenance
 from test_change_signals import signal
@@ -173,6 +173,12 @@ class RecentTests(unittest.TestCase):
         link = {'id': 'link1', 'kind': 'linkage', 'subject_ids': [B, X], 'basis_ids': added[B]['evidence_ids'],
                 'record': connector, 'previous_sha256': None, 'reason': 'Synthetic justified connection.'}
         return merge, grade, link
+
+    def test_the_window_scanner_counts_study_records(self):
+        study = 'T-' + '4' * 32
+        (self.repo / 'studies').mkdir(exist_ok=True)
+        (self.repo / 'studies' / f'{study}.yaml').write_text(f'id: {study}\n')
+        self.assertIn(study, recorded_ids(self.repo, self.commit(NIGHT1)))
 
     def test_workset_contains_exactly_the_added_claims(self):
         record = recent_workset(self.repo, now=instant(NIGHT1))

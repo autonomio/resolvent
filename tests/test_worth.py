@@ -561,6 +561,16 @@ class WorthOutputTests(unittest.TestCase):
         with self.assertRaisesRegex(Invalid, 'a person decides whether they are one study'):
             planned_studies(existing, [a, b], lambda key: 'T-new', 'RUN-' + '8' * 32, 1)
 
+    def test_study_search_uses_keys_and_aliases_and_previews_the_key(self):
+        fixture = QueryFixture(admitted(enveloped()))
+        self.addCleanup(fixture.temp.cleanup)
+        query = fixture.query
+        [study] = query.records['studies'].values()
+        for text in ('', study['id'], study['key'], *study['aliases']):
+            with self.subTest(text=text):
+                [hit] = query.search(text, kind='studies')['items']
+                self.assertEqual((hit['id'], hit['preview']), (study['id'], study['key']))
+
     def test_query_and_research_state_show_worth_and_the_numbers_behind_it(self):
         p = two_studies(1)
         p['studies'][0]['sharing'][0]['outcomes'][0].update(size=9, other_size=9)

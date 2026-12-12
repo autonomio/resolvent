@@ -10,8 +10,9 @@ import hashlib
 import json
 import math
 from pathlib import Path
+from typing import Any
 
-from scripts.build_knowledge import git, json_bytes, sha256
+from scripts.build_knowledge import git, input_key, json_bytes, sha256
 from scripts.model import (CANONICAL_ROOTS, CLOSURES, MAX_FILE_BYTES, Invalid, admitted_input_path,
                            digest, family, parse_data, provenance_items, unique_pairs)
 from scripts.studies import claim_worth_report, named_studies
@@ -223,15 +224,16 @@ class FullResearchScope:
             if 'submission_id' in item:
                 self.by_run.setdefault(item['submission_id'], {})[path] = item
 
-    def matching_runs(self, reference, reference_pointer, question_paths, source_repo):
+    def matching_inputs(self, reference, reference_pointer, question_paths, source_repo):
         if reference_pointer is None:
             return {item['submission_id'] for item in self.receipts
                     if question_paths.intersection(item['touched_files'])}
         matches = set()
-        for rid, (path, run) in self.runs.items():
-            value = self.knowledge.submission_reference(path, run, reference_pointer, source_repo)
-            if value == reference:
-                matches.add(rid)
+        for receipt in self.receipts:
+            path = admitted_input_path(receipt)
+            run = self.knowledge.knowledge['provenance'][path]
+            if self.knowledge.submission_reference(path, run, reference_pointer, source_repo) == reference:
+                matches.add(input_key(path, run['id']))
         return matches
 
     def run_provenance(self, rid):
@@ -255,6 +257,29 @@ def add_run_lineage(history, runs, scope):
         parent = linked[path]['parent_run_id']
         if parent is not None and submission_path(parent) not in history:
             pending.append(parent)
+
+
+def _select_editions(scope, matches, selected):
+    """Use the latest matching input per run and keep all decisions made for this question."""
+    if not matches:
+        raise Invalid('No preserved submission matches this exact external question reference')
+    direct, receipts = {}, set()
+    for rid in {key.partition('/')[0] for key in matches}:
+        inputs = {}
+        for path, receipt in scope.run_provenance(rid).items():
+            if family(path) not in CLOSURES:
+                continue
+            source = admitted_input_path(receipt)
+            if input_key(source, rid) not in matches:
+                continue
+            receipts.add(path)
+            inputs[receipt.get('edition', 1)] = source
+            selected.update(d['claim_id'] for d in receipt['claim_dispositions'] if d['claim_id'])
+            selected.update(Path(p).stem for p in receipt['touched_files'] if family(p) == 'questions')
+        if not inputs:
+            raise Invalid(f'{rid}: question reference has no matching admission')
+        direct[rid] = inputs[max(inputs)]
+    return direct, receipts
 
 
 def export_state(knowledge, reference, *, repository, reference_pointer=None, source_repo=None):
@@ -283,15 +308,11 @@ def export_state(knowledge, reference, *, repository, reference_pointer=None, so
         except (ValueError, IndexError, TypeError) as error:
             raise Invalid('Invalid external question reference pointer') from error
         selection_kind = 'persisted_external_reference'
-    direct_runs = set(scope.matching_runs(reference, reference_pointer, question_paths, source_repo))
-    if reference_pointer is not None:
-        if not direct_runs:
-            raise Invalid('No preserved submission matches this exact external question reference')
-        for rid in direct_runs:
-            for path, receipt in scope.run_provenance(rid).items():
-                if family(path) in CLOSURES:
-                    selected.update(d['claim_id'] for d in receipt['claim_dispositions'] if d['claim_id'])
-                    selected.update(Path(p).stem for p in receipt['touched_files'] if family(p) == 'questions')
+    matches = scope.matching_inputs(reference, reference_pointer, question_paths, source_repo)
+    if reference_pointer is None:
+        direct_runs = {rid: submission_path(rid) for rid in matches}
+    else:
+        direct_runs, selected_receipts = _select_editions(scope, matches, selected)
     for qid in sorted(identity for identity in selected if knowledge.by_id[identity][0] == 'questions'):
         selected.update(context_record_ids(knowledge, qid))
     # Retain relationships within the question's claims, rather than importing
@@ -328,14 +349,19 @@ def export_state(knowledge, reference, *, repository, reference_pointer=None, so
     history = knowledge.provenance_for(grouped)
     # Zero-claim/rejected-only runs still contribute producer history to external questions.
     add_run_lineage(history, direct_runs, scope)
+    if reference_pointer is not None:
+        history = {path: item for path, item in history.items() if family(path) not in CLOSURES
+                   or item['submission_id'] not in direct_runs
+                   or path in selected_receipts}
     contributing = {item['id']: item for path, item in history.items() if family(path) == 'submission'}
+    contributing.update({rid: history[path] for rid, path in direct_runs.items()})
     question_texts = ([{'id': reference, 'text': knowledge.by_id[reference][1]['question'],
                        'basis': f'questions/{reference}.yaml'}] if reference_pointer is None else
-        [{'id': rid, 'text': contributing[rid]['brief']['question'], 'basis': submission_path(rid) + '#/brief/question'}
+        [{'id': rid, 'text': contributing[rid]['brief']['question'], 'basis': direct_runs[rid] + '#/brief/question'}
          for rid in sorted(direct_runs) if contributing[rid]['brief'] is not None])
     if knowledge.pinned or source_repo is not None:
         for rid in sorted(direct_runs):
-            path = submission_path(rid)
+            path = direct_runs[rid]
             original = producer_submission(knowledge, scope.submission_inputs(path), path, source_repo)
             if not knowledge.pinned and original != contributing[rid]:
                 raise Invalid('Original producer JSON differs from the compiled values')
@@ -348,7 +374,7 @@ def export_state(knowledge, reference, *, repository, reference_pointer=None, so
             continue
         try:
             index, artifact = research_artifact(run)
-            anchor = submission_path(rid) + '#/result/artifacts/' + str(index) + '/content'
+            anchor = direct_runs[rid] + '#/result/artifacts/' + str(index) + '/content'
             if rid in direct_runs and isinstance(artifact.get('question'), str) and artifact['question']:
                 question_texts.append({'id': rid, 'text': artifact['question'], 'basis': anchor + '#/question'})
             references = artifact['references']
@@ -414,9 +440,10 @@ def aggregate(store, record, origin):
         store[key]['provenance'].append(origin)
 
 
-def continuation_view(knowledge, scope, reference, repository, reference_pointer, source_repo,
-                      selection_kind, direct_runs, grouped, history, contributing,
-                      question_texts, papers, coverage, findings):
+def continuation_view(knowledge: Any, scope: Any, reference: str, repository: str, reference_pointer: str | None,
+                      source_repo: Path | None, selection_kind: str, direct_runs: dict, grouped: dict, history: dict,
+                      contributing: dict, question_texts: list, papers: list, coverage: list, findings: list) -> dict:
+    """Assemble the selected records and their admission history for continued research."""
     references, unidentified, reviewed, other_reviews = {}, {}, {}, {}
     for paper in papers:
         ref = paper['reference']
@@ -458,7 +485,7 @@ def continuation_view(knowledge, scope, reference, repository, reference_pointer
     submissions, receipts, proposals = [], [], []
     selected_ids = set().union(*grouped.values())
     for rid, run in sorted(contributing.items()):
-        path = submission_path(rid)
+        path = direct_runs.get(rid, submission_path(rid))
         submissions.append({k: run[k] for k in ('id', 'input_method', 'created_at', 'researcher', 'parent_run_id')}
             | {'path': path, 'sha256': knowledge.input_sha256(path)})
         if rid not in direct_runs:

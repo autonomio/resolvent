@@ -316,7 +316,8 @@ def ledger(records: dict) -> dict:
         'inert': {
             'unattached_evidence': len(m.unattached_evidence),
             'unattached_sources': len(m.unattached_sources),
-            'retired_claims': len(m.records['claims']) - len(m.claims),
+            'retired_claims': sum(c['state'] == 'retired' for c in m.records['claims'].values()),
+            'withdrawn_claims': sum(c['state'] == 'withdrawn' for c in m.records['claims'].values()),
             'retired_connectors': len(m.records['graph']) - len(m.connectors),
         },
         'concentration': {
@@ -588,7 +589,7 @@ def delta(before: dict, after: dict) -> dict:
             verdict = ('reactivated' if claim_id in before.get('claims', {}) else
                        'new_claim_new_origin' if gained & entered else 'new_claim_known_origins')
         elif was and not now:
-            verdict = 'retired' if claim_id in after.get('claims', {}) else 'removed'
+            verdict = after.get('claims', {}).get(claim_id, {}).get('state', 'removed')
         else:
             # The same source records resolving to another origin is an identity change, not a change of support.
             verdict = ('origin_reidentified' if (gained or lost) and p_old == p_new else
@@ -606,7 +607,7 @@ def delta(before: dict, after: dict) -> dict:
                 verdict = 'reassessed' if changed else 'unmeasured_edit'
         loss = []
         if was and not now:
-            loss.append('retired')
+            loss.append(verdict)
         if was and now and lost and p_old - p_new:
             loss.append('support_withdrawn')
         if was and now and GRADE.get(r_new.get('uncertainty'), 0) > GRADE.get(r_old.get('uncertainty'), 0):
@@ -1139,6 +1140,7 @@ def ci_report(history: 'History', before: str, after: str, out: Path | None, wit
 
 
 def check_location(path: str, record: dict) -> None:
+    """Check that an archived record is filed under its own ID and edition."""
     if path.startswith('briefs/closed/editions/'):
         expected = edition_path('edition_closure', record.get('id'), record.get('edition'))
         if path != expected:

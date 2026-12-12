@@ -173,6 +173,10 @@ class PinnedPackageTests(unittest.TestCase):
         packages = self.packages(state, scoped=True)
         index_pin = hashlib.sha256((packages.pinned_dir / HEADER).read_bytes()).hexdigest()
         scoped = ScopedResearch(packages.pinned_dir, packages.pin, index_pin)
+        self.assertNotIn('studies', scoped.header['counts'])
+        for reader in (packages.inline, packages.pinned):
+            self.assertNotIn('studies', reader.knowledge['records'])
+            self.assertEqual(reader.records['studies'], {})
         for question in ids(state, 'questions'):
             options = dict(repository='example/world', source_repo=packages.repo, complete=True)
             self.assertEqual(scoped.research_state(question, **options),
@@ -381,12 +385,44 @@ class PinnedPackageTests(unittest.TestCase):
 
     @mock.patch.object(build_knowledge, 'ROOT', PROTOCOL_1_4)
     @mock.patch('scripts.query_knowledge.ROOT', PROTOCOL_1_4)
+    def test_external_question_selects_only_the_editions_that_named_it(self):
+        p = first()
+        p['method_metadata']['external'] = {'question': 'earlier'}
+        choices = decisions(p)
+        choices['claims']['c2']['action'] = 'reject'
+        del choices['connection_review']['c2']
+        state = state_for(p)
+        state.update(world_control.plan_admission(state, RUN, choices, PROTOCOL_1_4))
+
+        def update(q):
+            q['method_metadata']['external']['question'] = 'later'
+            q['claims'].pop(1)
+
+        admit_edition(state, following(p, update))
+        packages = self.packages(state, scoped=True)
+        pin = hashlib.sha256((packages.pinned_dir / HEADER).read_bytes()).hexdigest()
+        scoped = ScopedResearch(packages.pinned_dir, packages.pin, pin)
+        for view in (packages.inline, packages.pinned, scoped):
+            for ref, edition in [('earlier', 1), ('later', 2)]:
+                result = view.research_state(ref, repository='example/world', reference_pointer=POINTER,
+                                             source_repo=packages.repo, complete=True)
+                submitted, = result['provenance']['submissions']
+                self.assertEqual(submitted['path'], f'input-artefacts/editions/{RUN}/{edition}.json')
+                receipt, = result['provenance']['receipts']
+                self.assertTrue(receipt['path'].endswith(f'/{edition}.yaml'))
+                self.assertEqual([r['claims'] for r in result['rejected_deferred_findings']],
+                                 [[p['claims'][1]]] if edition == 1 else [])
+
+    @mock.patch.object(build_knowledge, 'ROOT', PROTOCOL_1_4)
+    @mock.patch('scripts.query_knowledge.ROOT', PROTOCOL_1_4)
     def test_every_edition_of_a_run_is_pinned_by_its_input_hash(self):
         state = admit_edition({}, first())
         admit_edition(state, following(state[f'input-artefacts/{RUN}.json'], second))
         packages = self.packages(state)
         knowledge = json.loads((packages.pinned_dir / 'knowledge.json').read_bytes())
         manifest = json.loads((packages.pinned_dir / 'manifest.json').read_bytes())
+        self.assertEqual(packages.inline.knowledge['format_version'], '1.4')
+        self.assertEqual(knowledge['format_version'], '1.6')
         for number in (1, 2):
             path = f'input-artefacts/editions/{RUN}/{number}.json'
             self.assertEqual(knowledge['provenance'][path][PINNED]['sha256'], manifest['input_files'][path])

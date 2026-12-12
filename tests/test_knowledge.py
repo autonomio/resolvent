@@ -84,7 +84,7 @@ class KnowledgeTests(unittest.TestCase):
         commit, package, manifest, knowledge = self.package({})
         self.assertEqual(set(package), {'manifest.json', 'knowledge.json'})
         self.assertEqual(manifest['source_revision'], commit)
-        self.assertEqual(knowledge['records'], {group: {} for group in CANONICAL_ROOTS})
+        self.assertEqual(knowledge['records'], {group: {} for group in CANONICAL_ROOTS if group != 'studies'})
         self.assertEqual(knowledge['provenance'], {})
         self.assertTrue(manifest['derived'])
         self.assertTrue(knowledge['derived'])
