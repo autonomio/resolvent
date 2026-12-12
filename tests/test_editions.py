@@ -401,8 +401,13 @@ class EditionAdmissionTests(unittest.TestCase):
                     [new] = [c for c in records(after, 'claims') if c['id'] != old]
                     self.assertEqual('envelope' in new, not remove)
                     self.assertEqual(new['state'], 'active')
-                    self.assertEqual(kept['history'][-1]['support_moved'],
-                                     dict(submission_id=leaving['id'], edition=2, claim_ids=[new['id']]))
+                    outgoing, incoming = kept['history'][-1], new['history'][0]
+                    self.assertEqual(outgoing['moved_to'], new['id'])
+                    self.assertEqual(incoming['moved_from'], old)
+                    self.assertEqual(outgoing['evidence_ids'], state[f'claims/{old}.yaml']['evidence_ids'])
+                    for link in (outgoing, incoming):
+                        self.assertEqual(link['moved_in'], dict(submission_id=leaving['id'], number=2))
+                        self.assertFalse(link['statement_changed'])
                     self.assertNotIn('replaced_by', kept)
 
                     def revise(sent):
@@ -412,6 +417,55 @@ class EditionAdmissionTests(unittest.TestCase):
                     validate_state(later, ROOT, True)
                     delta(after, later)
                     self.assertEqual(later[f'claims/{old}.yaml']['state'], 'withdrawn')
+
+    def test_rewording_a_shared_claim_links_the_transfer_without_replacing_the_claim(self):
+        p, q = first(), first()
+        q['id'] = 'RUN-' + '2' * 32
+        base = admit(admit({}, p), q)
+        sent = following(p, lambda r: r['claims'][0].update(statement='The revised value is 10.'))
+        state = admit(copy.deepcopy(base), sent)
+        delta(base, state)
+        old = claim(state, RUN, 'c1')
+        new = claim(state, RUN, 'c1@2')
+        self.assertEqual(old['state'], 'active')
+        self.assertNotIn('replaced_by', old)
+        self.assertNotIn('replaces', new)
+        release, = state[CLOSURE]['releases']
+        self.assertEqual(release['claim_id'], old['id'])
+        self.assertFalse(release['withdrawn'])
+        self.assertIsNone(release['replaced_by'])
+        outgoing, incoming = old['history'][-1], new['history'][0]
+        self.assertEqual(outgoing['submission_id'], q['id'])
+        self.assertEqual(outgoing['moved_to'], new['id'])
+        self.assertEqual(incoming['moved_from'], old['id'])
+        for link in (outgoing, incoming):
+            self.assertTrue(link['statement_changed'])
+            self.assertEqual(link['moved_in'], {'submission_id': RUN, 'number': 2})
+        for change in (lambda a, b: a.pop('history'), lambda a, b: b.pop('history'),
+                       lambda a, b: a['history'][-1].update(statement_changed=False),
+                       lambda a, b: b['history'][0].update(moved_from=b['id']),
+                       lambda a, b: b['history'][0]['moved_in'].update(submission_id=q['id'])):
+            with self.subTest(change=change):
+                damaged = copy.deepcopy(state)
+                change(claim(damaged, RUN, 'c1'), claim(damaged, RUN, 'c1@2'))
+                with self.assertRaisesRegex(Invalid, 'transfer'):
+                    validate_state(damaged, ROOT, True)
+
+    def test_each_destination_of_a_split_has_its_own_return_link(self):
+        p, q = first(), first()
+        q['id'] = 'RUN-' + '2' * 32
+        p['claims'][1]['statement'] = p['claims'][0]['statement']
+        base = admit(admit({}, p), q)
+        def split(r):
+            r['claims'][0]['statement'] = 'First revised statement.'
+            r['claims'][1]['statement'] = 'Second revised statement.'
+        state = admit(copy.deepcopy(base), following(p, split))
+        delta(base, state)
+        old = claim(state, RUN, 'c1')
+        destinations = {entry['moved_to'] for entry in old['history']}
+        self.assertEqual(len(destinations), 2)
+        for cid in destinations:
+            self.assertEqual(state[f'claims/{cid}.yaml']['history'][0]['moved_from'], old['id'])
 
     def test_a_changed_shared_claim_can_join_an_existing_match_and_both_need_review(self):
         p, q, r = enveloped(), enveloped(token='2' * 32), enveloped(token='3' * 32)
@@ -425,6 +479,9 @@ class EditionAdmissionTests(unittest.TestCase):
         self.assertEqual(len(records(after, 'claims')), 2)
         self.assertEqual(len(joined['evidence_ids']), 2)
         self.assertEqual(set(awaiting_recheck(after)), {old['id'], joined['id']})
+        self.assertEqual(old['history'][-1]['moved_to'], joined['id'])
+        self.assertEqual(joined['history'][-1]['moved_from'], old['id'])
+        self.assertEqual(joined['history'][-1]['evidence_ids'], claim(base, r['id'], 'c1')['evidence_ids'])
 
     def test_history_cannot_name_an_unrelated_closed_run(self):
         state = admit(admit({}, first()), following(first(), second))

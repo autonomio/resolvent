@@ -442,9 +442,7 @@ Each claim a 1.4 contribution creates or changes records that edition in
   and valid time replace the earlier ones. If another run also supports the
   claim, its envelope and time scope stand, whoever first made the claim.
   The new edition can replace its own evidence. The claim's `history` keeps
-  the earlier record whenever its support changes. If the run moves its
-  evidence to another claim while the shared claim stays active, the history
-  entry names the run, edition and destination claims in `support_moved`.
+  the earlier record whenever its support changes.
 - **Sent with a changed statement, class or uncertainty, or with an envelope or
   time scope that differs from a shared claim**: the earlier claim is
   released and the candidate is admitted as a new claim with a new ID, or joins
@@ -455,6 +453,19 @@ Each claim a 1.4 contribution creates or changes records that edition in
   gains the run's evidence, and goes to maintenance to reassess its grade. No
   statement or grade changes in place.
 - **Missing, rejected or deferred**: the claim is released.
+
+When one run moves its support away from a shared claim, the other runs still
+support it. The claim stays active. Its history keeps the previous evidence,
+envelope and time scope, with `moved_to` naming the destination. The new claim's
+first history entry records its opening evidence and names the shared claim in
+`moved_from`. If the destination already exists, its history gains an entry
+showing what it held before the transfer.
+
+Both entries name the run and edition that moved the support in `moved_in`.
+The snapshot retains its own submission ID and edition. The `statement_changed`
+flag records whether the run changed the wording, ignoring differences in
+spacing. A change to the envelope alone leaves this flag false. Each destination
+has its own link. The closure still records the release.
 
 A released claim left with no other run's evidence is withdrawn: its state becomes
 `withdrawn` and it never changes again. One that keeps other runs' evidence stays

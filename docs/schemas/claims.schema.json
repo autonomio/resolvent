@@ -90,7 +90,7 @@
       "pattern": "^C-[0-9a-f]{32}$"
     },
     "history": {
-      "description": "Earlier versions of the claim, oldest first: what it held before a later edition changed it.",
+      "description": "Support before each change, oldest first. A new claim receiving support records its opening snapshot.",
       "type": "array",
       "minItems": 1,
       "items": {
@@ -104,21 +104,10 @@
             "type": "integer",
             "minimum": 1
           },
-          "support_moved": {
-            "type": "object",
-            "properties": {
-              "submission_id": {"$ref": "#/properties/history/items/properties/submission_id"},
-              "edition": {"type": "integer", "minimum": 2},
-              "claim_ids": {
-                "type": "array",
-                "items": {"type": "string", "pattern": "^C-[0-9a-f]{32}$"},
-                "uniqueItems": true,
-                "minItems": 1
-              }
-            },
-            "required": ["submission_id", "edition", "claim_ids"],
-            "additionalProperties": false
-          },
+          "moved_in": {"$ref": "#/properties/edition"},
+          "moved_to": {"$ref": "#/properties/replaces/items"},
+          "moved_from": {"$ref": "#/properties/replaces/items"},
+          "statement_changed": {"type": "boolean"},
           "evidence_ids": {
             "type": "array",
             "items": {
@@ -135,6 +124,13 @@
             "$ref": "#/$defs/valid_time"
           }
         },
+        "dependentRequired": {
+          "moved_to": ["moved_in", "statement_changed"],
+          "moved_from": ["moved_in", "statement_changed"],
+          "statement_changed": ["moved_in"]
+        },
+        "if": {"required": ["moved_in"]},
+        "then": {"oneOf": [{"required": ["moved_to"]}, {"required": ["moved_from"]}]},
         "required": [
           "submission_id",
           "edition",

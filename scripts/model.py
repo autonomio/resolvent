@@ -538,12 +538,18 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
     for record in idx.get("edition_closure", {}).values():
         if record != closures.get(record["id"]):
             check_closure(record, idx["edition"][f"{record['submission_id']}/{record['edition']}"], claims, state)
-    for key, record in sorted(idx.get("edition_closure", {}).items()):
-        run, number = record["submission_id"], record["edition"]
-        check_edition_closure(record, idx["edition"][f"{run}/{number}"],
-                              (idx["edition"][f"{run}/{number - 1}"], idx["edition_closure"][f"{record['id']}/{number - 1}"])
-                              if number > 1 else None)
+    from scripts.editions import history_links
     receipts = idx.get("edition_closure", {})
+    expected_links = set()
+    for record in receipts.values():
+        run, number = record["submission_id"], record["edition"]
+        sent = idx["edition"][f"{run}/{number}"]
+        previous = None if number == 1 else (idx["edition"][f"{run}/{number - 1}"], receipts[f"{record['id']}/{number - 1}"])
+        check_edition_closure(record, sent, previous)
+        if previous:
+            withdrawn = {r["claim_id"] for r in record.get("releases", []) if r["withdrawn"]}
+            for cid, links in history_links(previous, sent, record["claim_dispositions"], withdrawn).items():
+                expected_links.update((cid, run, number, *link) for link in links)
     held = {key: {d["claim_id"] for d in record["claim_dispositions"]} |
                  {r["claim_id"] for r in record.get("releases", [])} for key, record in receipts.items()}
     for cid, claim in claims.items():
@@ -554,14 +560,14 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
             fail(cid in held.get(f"{run.replace('RUN-', 'BC-')}/{number}", ()),
                  f"{cid}: names edition {number} of {run}, whose closure neither admits nor releases it")
         for entry in claim.get("history", []):
-            move = entry.get("support_moved")
-            if move:
-                bc, n = move["submission_id"].replace("RUN-", "BC-"), move["edition"]
-                prior = {d["candidate_id"] for d in receipts.get(f"{bc}/{n-1}", {}).get("claim_dispositions", [])
-                         if d["claim_id"] == cid}
-                targets = {d["claim_id"] for d in receipts.get(f"{bc}/{n}", {}).get("claim_dispositions", [])
-                           if d["candidate_id"] in prior and d["claim_id"] not in (None, cid)}
-                fail(targets == set(move["claim_ids"]), f"{cid}: support moved to different claims than its history records")
+            if "moved_in" in entry:
+                move = entry["moved_in"]
+                direction = "moved_to" if "moved_to" in entry else "moved_from"
+                link = (cid, move["submission_id"], move["number"], direction, entry[direction], entry["statement_changed"])
+                fail(link in expected_links, f"{cid}: history records a transfer that the editions do not show")
+                expected_links.remove(link)
+    if expected_links:
+        raise Invalid(f"{min(expected_links)[0]}: history is missing a transfer of support")
     for p in submissions.values():
         if "report_passage_target" in p:
             parent = p["parent_run_id"].replace("RUN-", "BC-")
@@ -840,13 +846,16 @@ def check_history(old: dict, current: dict, paths: set[str]) -> None:
         was, claim = old[path], current[path]
         cid = claim["id"]
         kept, now = was.get("history", []), claim.get("history", [])
-        fail(now[:len(kept)] == kept and len(now) - len(kept) in (0, 1),
+        added = now[len(kept):]
+        fail(now[:len(kept)] == kept and (len(added) <= 1 or all("moved_in" in entry for entry in added)),
              f"{cid}: its history changes other than by one new entry")
-        if len(now) > len(kept):
-            entry = now[-1]
-            fail("edition" in was and (entry["submission_id"], entry["edition"]) == (was["edition"]["submission_id"],
-                                                                                     was["edition"]["number"])
-                 and all(entry.get(k) == was.get(k) for k in SUPPORT),
+        for entry in added:
+            snapshot = was
+            if "edition" not in was and "moved_from" in entry and entry["moved_in"] == claim.get("edition"):
+                snapshot = claim
+            fail("edition" in snapshot and (entry["submission_id"], entry["edition"]) ==
+                 (snapshot["edition"]["submission_id"], snapshot["edition"]["number"])
+                 and all(entry.get(k) == snapshot.get(k) for k in SUPPORT),
                  f"{cid}: its new history entry is not the claim as it stood before this change")
 
 

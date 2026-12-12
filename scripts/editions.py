@@ -101,6 +101,22 @@ def attach(claim: dict, candidate: dict) -> None:
         claim['envelope'] = joined_envelope(claim['envelope'], value) if 'envelope' in claim else value
 
 
+def history_links(previous: tuple, sent: dict, dispositions: list[dict], withdrawn: set) -> dict:
+    prior, closure = previous
+    earlier = {d['candidate_id']: d['claim_id'] for d in closure['claim_dispositions']}
+    before = {c['id']: c for c in prior['claims']}
+    after = {c['id']: c for c in sent['claims']}
+    links = defaultdict(set)
+    for disposition in dispositions:
+        local = disposition['candidate_id']
+        old, new = earlier.get(local), disposition['claim_id']
+        if old and new and old != new and old not in withdrawn:
+            changed = change_reason(before[local], after[local]) == 'statement_changed'
+            links[old].add(('moved_to', new, changed))
+            links[new].add(('moved_from', old, changed))
+    return links
+
+
 class Admission:
     """Resolve each candidate once. Later candidates see exactly what earlier ones contributed."""
 
@@ -125,7 +141,7 @@ class Admission:
                 detach(self.claims[cid], evidence, sources)
 
         self.dispositions, self.targets = [], {}
-        departures, moved = {}, defaultdict(set)
+        departures = {}
         for raw in sent['claims']:
             local = raw['id']
             decision, prior_id = decisions[local], earlier.get(local)
@@ -134,8 +150,6 @@ class Admission:
             self.dispositions.append(dict(candidate_id=local, disposition=action, claim_id=cid, reason=decision['reason']))
             if prior_id and cid != prior_id:
                 departures.setdefault(prior_id, (reason, cid))
-                if cid:
-                    moved[prior_id].add(cid)
 
         self.released = {}
         supported = set(earlier.values())
@@ -152,18 +166,29 @@ class Admission:
 
         self.touched = held | self.released.keys()
         if sent['schema_version'] == '1.4':
+            withdrawn = {cid for cid in self.released if self.claims[cid]['state'] == 'withdrawn'}
+            links = history_links(previous, sent, self.dispositions, withdrawn) if previous else {}
             for cid in self.touched:
-                self.stamp(self.claims[cid], claims.get(cid) if cid in supported else None, moved.get(cid))
+                prior = claims.get(cid) if cid in supported or cid in links else None
+                self.stamp(self.claims[cid], prior, links.get(cid))
 
-    def stamp(self, claim: dict, old: dict | None, moved: set | None) -> None:
+    def stamp(self, claim: dict, old: dict | None, links: set | None) -> None:
         claim['edition'] = dict(submission_id=self.run, number=self.number)
-        if old and claim['state'] != 'withdrawn' and any(old.get(k) != claim.get(k) for k in SUPPORT):
-            stamp = old['edition']
-            entry = dict(submission_id=stamp['submission_id'], edition=stamp['number'],
-                         **{k: old[k] for k in SUPPORT if k in old})
-            if moved:
-                entry['support_moved'] = dict(submission_id=self.run, edition=self.number, claim_ids=sorted(moved))
-            claim.setdefault('history', []).append(entry)
+        if claim['state'] == 'withdrawn':
+            return
+        if not links and (not old or all(old.get(k) == claim.get(k) for k in SUPPORT)):
+            return
+        snapshot = old if old and 'edition' in old else claim
+        stamp = snapshot['edition']
+        entry = dict(submission_id=stamp['submission_id'], edition=stamp['number'],
+                     **{k: snapshot[k] for k in SUPPORT if k in snapshot})
+        history = claim.setdefault('history', [])
+        if links:
+            for direction, other, changed in sorted(links):
+                history.append(copy.deepcopy({**entry, direction: other, 'moved_in': claim['edition'],
+                                              'statement_changed': changed}))
+        else:
+            history.append(entry)
 
     def resolve(self, candidate: dict, decision: dict, prior_id: str | None) -> tuple:
         local = candidate['id']
