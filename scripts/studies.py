@@ -133,11 +133,16 @@ def joined_record(record: dict, study: dict, submission_id: str, edition: int) -
     """Match against the identifiers held before the incoming edition replaces its earlier record."""
     result = copy.deepcopy(record)
     known = {record['key'], *record['aliases']}
-    others = [r for r in result['records'] if r['submission_id'] != submission_id]
-    result['records'] = [*others, {'submission_id': submission_id, 'edition': edition, 'study': copy.deepcopy(study)}]
+    incoming = {'submission_id': submission_id, 'edition': edition, 'study': copy.deepcopy(study)}
+    for i, entry in enumerate(result['records']):
+        if entry['submission_id'] == submission_id:
+            result['records'][i] = incoming
+            break
+    else:
+        result['records'].append(incoming)
     ordered = registry_order([r['study'] for r in result['records']])
     result['key'], result['aliases'] = ordered[0], ordered[1:]
-    if others:
+    if len(result['records']) > 1:
         result['matches'].append({'submission_id': submission_id, 'edition': edition, 'study_key': study['id'],
                                   'basis': [k for k in identifier_keys(study) if k in known]})
     return result

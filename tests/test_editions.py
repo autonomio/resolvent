@@ -330,6 +330,20 @@ class EditionAdmissionTests(unittest.TestCase):
         self.assertEqual(joined['envelope']['provenance']['evidence_ids'], joined['evidence_ids'])
         self.assertNotIn(canonical_id(other['id'], 'evidence', 'e1'), joined['evidence_ids'])
 
+    def test_a_resend_keeps_the_order_in_which_main_reports_arrived(self):
+        a, b = 'doi:10.1000/a', 'doi:10.1000/b'
+        p = first()
+        p['studies'] = [{'id': a, 'identifiers': {'registrations': [], 'reports': [{'main': True, 'doi': a}]}}]
+        q = copy.deepcopy(p)
+        q['id'] = 'RUN-' + '2' * 32
+        q['studies'][0]['identifiers']['reports'] = [{'main': True, 'doi': b}, {'main': False, 'doi': a}]
+        state = admit(admit({}, p), q)
+        after = admit(copy.deepcopy(state), following(p, lambda r: None))
+        delta(state, after)
+        record, = records(after, 'studies')
+        self.assertEqual((record['key'], record['aliases']), (a, [b]))
+        self.assertEqual([(r['submission_id'], r['edition']) for r in record['records']], [(RUN, 2), (q['id'], 1)])
+
     def test_reusing_an_old_study_key_preserves_both_study_records(self):
         first_run = enveloped()
         base = admit({}, first_run)
