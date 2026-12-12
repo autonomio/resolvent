@@ -42,12 +42,12 @@ def now() -> str:
 
 def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, policy_root: Path) -> dict[str, dict]:
     validate_state(state, policy_root)
-    changes = admission_changes(state, submission_id, decisions)
+    changes = admission_changes(state, submission_id, decisions, now())
     validate_state(state | changes, policy_root)
     return changes
 
 
-def admission_changes(state: dict[str, dict], submission_id: str, decisions: dict) -> dict[str, dict]:
+def admission_changes(state: dict[str, dict], submission_id: str, decisions: dict, completed_at: str) -> dict[str, dict]:
     """The deterministic part of admission, shared with the PR check."""
     idx = indexes(state)
     fail(submission_id in idx.get('submission', {}), f'Unknown contribution: {submission_id}')
@@ -70,7 +70,7 @@ def admission_changes(state: dict[str, dict], submission_id: str, decisions: dic
     fail(required <= set(decisions) <= required | {'model_operations', 'expected_model_sha256'},
          'Decisions need claims, connection_review, follow_up_gaps and supported model operations only')
     extended = 'model_operations' in decisions
-    if extended:
+    if extended or 'expected_model_sha256' in decisions:
         fail(decisions.get('expected_model_sha256') == model_digest(state), 'Stale model snapshot')
     expected = {c['id'] for c in p['claims']}
     fail(set(decisions['claims']) == expected, 'Decisions must cover every candidate exactly once')
@@ -198,7 +198,7 @@ def admission_changes(state: dict[str, dict], submission_id: str, decisions: dic
         assessments.append(r)
     closure = {
         'schema_version': '1.0', 'id': submission_id.replace('RUN-', 'BC-'), 'submission_id': submission_id,
-        'input_method': p['input_method'], 'submission_sha256': digest(p), 'completed_at': now(),
+        'input_method': p['input_method'], 'submission_sha256': digest(p), 'completed_at': completed_at,
         'claim_dispositions': dispositions, **categorized, 'touched_files': sorted(changes),
         'connection_review': assessments, 'follow_up_gaps': decisions['follow_up_gaps'],
         'counts': {f'{n}_claims': sum(d['disposition'] == n for d in dispositions) for n in ('created', 'merged', 'rejected', 'deferred')}

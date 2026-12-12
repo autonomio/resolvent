@@ -15,6 +15,7 @@ from typing import Any
 import yaml
 from jsonschema import Draft202012Validator, FormatChecker
 from scripts.answers import validate_answers, validate_space
+from scripts.signal_contract import metadata_instant
 from scripts.temporal import validate_temporal
 from scripts import envelopes, studies
 
@@ -886,6 +887,11 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict], policy_root
         if path not in current:
             continue
         record = current[path]
+        if family(path) == "closure" and "edition" in record:
+            try:
+                metadata_instant(record["completed_at"])
+            except ValueError as error:
+                raise Invalid(f"{path}: invalid completion time") from error
         if family(path) == "closure" or (family(path) == "maintenance" and record["status"] == "completed"):
             covered.update(record["touched_files"])
     withdrawn_here = {release['claim_id'] for path in data_changes if path in current and family(path) == 'closure'

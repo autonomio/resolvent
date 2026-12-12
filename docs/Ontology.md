@@ -442,7 +442,9 @@ Each claim a 1.4 contribution creates or changes records that edition in
   and valid time replace the earlier ones. If another run also supports the
   claim, its envelope and time scope stand, whoever first made the claim.
   The new edition can replace its own evidence. The claim's `history` keeps
-  the earlier record whenever its support changes.
+  the earlier record whenever its support changes. If the run moves its
+  evidence to another claim while the shared claim stays active, the history
+  entry names the run, edition and destination claims in `support_moved`.
 - **Sent with a changed statement, class or uncertainty, or with an envelope or
   time scope that differs from a shared claim**: the earlier claim is
   released and the candidate is admitted as a new claim with a new ID, or joins
@@ -461,21 +463,15 @@ that use it as an evidence premise. A released claim that stays active has lost
 evidence, and its worth may have changed, so maintenance reassesses its grade;
 maintenance also rechecks each of those dependents. Both stay in the maintenance
 workset until a completed maintenance pass created after the edition reviews them.
-Each edition's closure is checked against the edition before it: it creates
-claims under the run's own IDs; it updates in place only a claim the same
-candidate held there, sent again with the same statement, class and uncertainty;
-and it releases exactly the claims that edition held and this one does not, for
-the reason the first candidate that held the claim gives (missing when none is
-sent again), naming as the replacement of a withdrawn claim the claim one of
-those candidates became. A claim's `edition` names an edition whose closure
-admits or releases it. When the closure is admitted, each release names exactly
-the active claims that use the claim as a premise; a claim is withdrawn exactly
-when it had no other run's evidence, and then keeps the evidence and envelope it
-had; a claim released without being withdrawn holds none of the run's evidence;
-each claim the edition admits or releases holds the envelope and valid time
-admission derives from what the run sent and owns; a claim's history
-gains only the claim as it stood before; and each worth reassessment holds the
-worth the study records give.
+
+Each edition's closure keeps the original decisions in `admission_decisions`.
+Their digest covers the decisions as submitted, before admission resolves local
+IDs, merges matching claims or adds follow-up work. The compiler checks the
+digest and repeats admission on the accepted base, using the recorded completion
+time. Every record the writer produces must match the proposed change, including
+the sources, evidence, study records and closure. The edition named on a claim
+or in its history must have admitted or released that claim.
+
 A later edition's record of a study replaces the run's earlier record
 in the canonical study record. When a later edition no longer sends a study, the
 run's earlier record stays, marked with that edition in `withdrawn_in`, and no

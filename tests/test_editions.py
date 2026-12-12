@@ -840,6 +840,16 @@ class EditionDeltaTests(unittest.TestCase):
         with self.assertRaisesRegex(Invalid, 'do not match their digest'):
             delta(self.base, state)
 
+    def test_edition_replay_requires_a_real_completion_time_and_the_base_digest(self):
+        state = copy.deepcopy(self.base)
+        state[CLOSURE]['completed_at'] += 'x'
+        with self.assertRaisesRegex(Invalid, 'invalid completion time'):
+            delta({}, state)
+        p = first()
+        choices = dict(decisions(p), expected_model_sha256='0' * 64)
+        with self.assertRaisesRegex(Invalid, 'Stale model snapshot'):
+            plan_admission(state_for(p), RUN, choices, ROOT)
+
     def test_replay_refuses_changes_to_sources_evidence_and_generated_follow_up(self):
         admitted = admit(copy.deepcopy(self.base), self.ed2)
         for group, field in (('sources', 'title'), ('evidence', 'summary')):

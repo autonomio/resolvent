@@ -52,12 +52,9 @@ def check_admissions(old: dict, current: dict, changed: set[str]) -> None:
             if family(path) in ('submission', 'edition') and current[path]['id'] == run:
                 state[path] = current[path]
         try:
-            made = admission_changes(state, run, decisions(closure))
+            made = admission_changes(state, run, decisions(closure), closure['completed_at'])
         except (KeyError, TypeError, AttributeError, IndexError, ValueError) as error:
             raise Invalid(f'{run}: cannot replay admission decisions: {error}') from error
-        for path, record in made.items():
-            if family(path) in ('closure', 'edition_closure'):
-                record['completed_at'] = closure['completed_at']
         state.update(made)
         written.update(made)
     for path in sorted(written):
