@@ -597,6 +597,19 @@ class WorthOutputTests(unittest.TestCase):
         self.assertEqual(exported['worth'], {claim_id: report})
         self.assertEqual({s['id'] for s in exported['studies']}, set(studies))
         jsonschema.validate(exported, RESEARCH_STATE)
+        closure = json.loads((ROOT / 'docs/schemas/closure.schema.json').read_text())
+        self.assertEqual(RESEARCH_STATE['$defs']['worth'], closure['$defs']['worth'])
+        validator = jsonschema.Draft202012Validator(RESEARCH_STATE)
+        for field in ('studies', 'pairs', 'study_ids'):
+            with self.subTest(field=field):
+                altered = copy.deepcopy(exported)
+                worth = altered['worth'][claim_id]
+                if field == 'study_ids':
+                    ids = worth['pairs'][0]['study_ids']
+                    ids[1] = ids[0]
+                else:
+                    worth[field].append(worth[field][0])
+                self.assertFalse(validator.is_valid(altered))
 
     def test_claims_without_named_studies_show_no_worth(self):
         p = enveloped()
