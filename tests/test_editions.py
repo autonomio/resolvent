@@ -875,6 +875,16 @@ class EditionDeltaTests(unittest.TestCase):
                 with self.assertRaisesRegex(Invalid, 'immutable'):
                     delta(admitted, changed)
 
+    def test_an_archived_edition_and_closure_are_immutable_even_if_parsed_content_matches(self):
+        for path in (edition_path('edition', RUN, 1), edition_path('edition_closure', self.base[CLOSURE]['id'], 1)):
+            with self.subTest(path=path), tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+                write_state(Path(a), self.base)
+                write_state(Path(b), self.base)
+                with (Path(b) / path).open('ab') as stream:
+                    stream.write(b'\n')
+                with self.assertRaisesRegex(Invalid, 'immutable'):
+                    validate_delta(Path(b), Path(a), self.base)
+
     def test_a_contribution_changes_only_by_its_next_edition(self):
         changed = copy.deepcopy(self.base)
         changed[f'input-artefacts/{RUN}.json'] = {**changed[f'input-artefacts/{RUN}.json'], 'title': 'Rewritten'}

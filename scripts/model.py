@@ -866,9 +866,10 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict]) -> None:
     advanced = {path: record for path, record in current.items() if path in old and family(path) == "submission"
                 and record != old[path] and later_edition(old[path], record)}
     advanced_runs = {record["id"] for record in advanced.values()}
-    for path in old:
+    for path in data_changes & old.keys():
         kind = family(path)
-        if kind in ("submission", "closure", "brief", "result", "maintenance", "edition", "edition_closure"):
+        fail(kind not in EDITION_FAMILIES, f"Archived editions and closures are immutable: {path}")
+        if kind in ("submission", "closure", "brief", "result", "maintenance"):
             run = old[path].get("submission_id", old[path].get("id"))
             moved = (path in advanced or (kind in ("brief", "result") and run in advanced_runs) or
                      (kind == "closure" and closes_next_edition(old[path], current.get(path), current)))
