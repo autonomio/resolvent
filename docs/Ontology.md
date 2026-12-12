@@ -459,10 +459,18 @@ that use it as an evidence premise. A released claim that stays active has lost
 evidence, and its worth may have changed, so maintenance reassesses its grade;
 maintenance also rechecks each of those dependents. Both stay in the maintenance
 workset until a completed maintenance pass created after the edition reviews them.
+Each edition's closure is checked against the edition before it: it updates in
+place only a claim the same candidate held there, sent again with the same
+statement, class and uncertainty, and it releases exactly the claims that edition
+held and this one does not, as missing only when no candidate that held the claim
+is sent again. When the closure is admitted, each release names exactly the
+active claims that use the claim as a premise, and a claim released without being
+withdrawn holds none of the run's evidence.
 A later edition's record of a study replaces the run's earlier record
 in the canonical study record. When a later edition no longer sends a study, the
 run's earlier record stays, marked with that edition in `withdrawn_in`, and no
-longer counts toward worth. A claim the run sends again after dropping or changing
+longer counts toward worth; it stays withdrawn only while no later edition of the
+run sends the study again. A claim the run sends again after dropping or changing
 it gets a new ID, so a withdrawn claim never comes back.
 
 Candidates that join one claim in an admission, from the same edition or across
