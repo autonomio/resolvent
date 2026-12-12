@@ -238,6 +238,10 @@ class EditionAdmissionTests(unittest.TestCase):
                 with self.assertRaisesRegex(Invalid, message):
                     validate_state(changed, ROOT, True)
         changed = copy.deepcopy(s)
+        changed[f"claims/{updated['id']}.yaml"]['history'][0]['envelope']['assertion']['value']['number']['span']['text'] = '-0.51'
+        with self.assertRaisesRegex(Invalid, "as of edition 1 of RUN-[0-9a-f]{32}: span .* does not hold '-0.51'"):
+            validate_state(changed, ROOT, True)
+        changed = copy.deepcopy(s)
         changed[f"claims/{updated['id']}.yaml"]['history'][0]['valid_time'] = {**valid(), 'status': 'unknown'}
         with self.assertRaisesRegex(Invalid, 'as of edition 1 of RUN-[0-9a-f]{32}: Unknown valid time must not assert intervals'):
             validate_state(changed, ROOT, True)

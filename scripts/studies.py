@@ -75,6 +75,15 @@ def states(text: str, decimal: str) -> bool:
     return (written[1:] if written.startswith('+') else written) == decimal
 
 
+def spans_fit(envelope: dict, statement: str) -> bool:
+    """Whether every span of the envelope holds its text in the statement and writes its decimal."""
+    try:
+        check_spans({'id': '', 'statement': statement, 'envelope': envelope})
+    except model.Invalid:
+        return False
+    return True
+
+
 def check_spans(claim: dict) -> None:
     """A span's text is in the statement at its position, counted in code points, and writes the decimal, as `states`
     decides."""
@@ -241,13 +250,14 @@ def check_canonical(claims: dict[str, dict], studies: dict[str, dict], evidence:
         for key in [record['key'], *record['aliases']]:
             model.fail(key not in owner, f"{record['id']}: identifier {key} also resolves to {owner.get(key)}")
             owner[key] = record['id']
-    held = [(claim['id'], claim) for claim in claims.values()]
-    held += [(f"{claim['id']} as of edition {entry['edition']} of {entry['submission_id']}", entry)
+    held = [(claim['id'], claim, claim) for claim in claims.values()]
+    held += [(f"{claim['id']} as of edition {entry['edition']} of {entry['submission_id']}", claim, entry)
              for claim in claims.values() for entry in claim.get('history', [])]
-    for label, version in held:
+    for label, claim, version in held:
         if 'envelope' not in version:
             continue
         envelope = version['envelope']
+        check_spans({'id': label, 'statement': claim['statement'], 'envelope': envelope})
         check_groups({'id': label, 'envelope': envelope})
         check_numbers({'id': label, 'envelope': envelope})
         design = envelope.get('design')

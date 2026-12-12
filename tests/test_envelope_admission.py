@@ -397,6 +397,36 @@ class StudyMatchingTests(unittest.TestCase):
             with self.subTest(part):
                 self.assertEqual(validate_state(s, ROOT, True)['claims'], 2)
 
+    def test_a_candidate_joins_a_claim_only_when_its_spans_fit_the_claims_statement(self):
+        plain = enveloped()
+        del plain['claims'][0]['envelope'], plain['studies']
+        reworded = enveloped('2' * 32)
+        statement = STATEMENT.replace('HbA1c ', 'HbA1c  ')
+        reworded['claims'][0]['statement'] = statement
+        reworded['claims'][0]['envelope']['assertion']['value']['number']['span'].update(
+            start=statement.index('-0.50'), end=statement.index('-0.50') + 5)
+        s = admit(admitted(plain), reworded)
+        self.assertEqual(validate_state(s, ROOT, True)['claims'], 2)
+        fitting = enveloped('3' * 32)
+        s = admit(admitted(plain), fitting)
+        self.assertEqual(validate_state(s, ROOT, True)['claims'], 1)
+        [joined] = records(s, 'claims')
+        self.assertEqual(joined['envelope']['assertion']['value']['number']['span']['text'], '-0.50')
+
+    def test_a_canonical_envelopes_spans_hold_in_the_claims_statement(self):
+        s = admitted(enveloped())
+        [found] = records(s, 'claims')
+        span = found['envelope']['assertion']['value']['number']['span']
+        for change, message in ((lambda: span.update(start=span['start'] + 1, end=span['end'] + 1), 'does not hold'),
+                                (lambda: found['envelope']['assertion']['value']['number'].update(decimal='-0.5'),
+                                 'does not write')):
+            changed_state = copy.deepcopy(s)
+            [found] = records(changed_state, 'claims')
+            span = found['envelope']['assertion']['value']['number']['span']
+            change()
+            with self.subTest(message), self.assertRaisesRegex(Invalid, f"{found['id']}: span .*{message}"):
+                validate_state(changed_state, ROOT, True)
+
     def test_a_later_registration_changes_the_key_without_rewriting_a_claim(self):
         s = admitted(keyed_by_doi('1' * 32))
         [record] = records(s, 'studies')

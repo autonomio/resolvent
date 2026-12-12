@@ -28,7 +28,7 @@ from scripts.model_operations import (GroupedCycle, apply_operations, check_merg
                                      model_digest, operation_records)
 from scripts.recent_recovery import cycle_blocks, pending_recoveries, replay_operations
 from scripts.studies import (canonical_envelope, claim_worth_report, comparable, joined_envelope, lowered_claims,
-                             planned_studies, revealed_sharing)
+                             planned_studies, revealed_sharing, spans_fit)
 
 NAMESPACE = uuid.UUID('f546a1e4-a5b6-4a1d-9b85-d348abf54b03')
 FAMILIES = ('claims', 'evidence', 'sources', 'graph', 'questions', 'studies', 'briefs')
@@ -97,9 +97,12 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
     joined: dict[str, tuple[dict | None, str]] = {}
 
     def differs(candidate: dict, cid: str, owned: bool = False) -> str | None:
-        """Why the candidate cannot join the claim: its envelope or time scope differs from what this admission has
-        already given the claim, or, before that, from the claim itself unless this run created it; else None."""
+        """Why the candidate cannot join the claim: its envelope's spans do not fit the claim's statement, or its
+        envelope or time scope differs from what this admission has already given the claim, or, before that, from
+        the claim itself unless this run created it; else None."""
         envelope, scope = comparable(envelope_of(candidate)), temporal_scope(candidate.get('valid_time'))
+        if envelope is not None and not spans_fit(candidate['envelope'], current_claims[cid]['statement']):
+            return 'envelope_differs'
         if cid in joined:
             other, other_scope = joined[cid]
         elif owned:
