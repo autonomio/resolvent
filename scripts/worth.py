@@ -16,9 +16,11 @@ NONE = (Fraction(0), 1)
 
 def _correlation(shared: Any, size: Any, other_size: Any) -> tuple[Fraction, int]:
     """The upper bound of the correlation between two studies' results, as numerator and the integer under the root."""
+    if size == 0 or other_size == 0:
+        return NONE
     if not all(isinstance(v, int) and not isinstance(v, bool) for v in (shared, size, other_size)):
         return UNKNOWN
-    if shared == 0 or size == 0 or other_size == 0:
+    if shared == 0:
         return NONE
     return Fraction(shared), size * other_size
 
@@ -160,7 +162,7 @@ def _pair(ids: tuple, reports: dict | None, stated: bool) -> dict:
             'other_size': chosen[2], 'correlation': correlation,
             'flagged': len(counts) > 1 or (selected is None and len(reports or {}) > 1),
             'analysis_population': json.loads(selected) if selected is not None else None,
-            'unknown': not independent and None in chosen}
+            'unknown': correlation == UNKNOWN and None in chosen}
 
 
 def worth(study_ids: list[str], outcome: Any, records: dict[str, list[dict]], resolve: dict[str, str]) -> Worth:

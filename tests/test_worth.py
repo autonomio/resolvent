@@ -116,7 +116,16 @@ class WorthTests(unittest.TestCase):
         self.assertEqual(report['pairs'][0]['correlation']['exact'], '0')
 
     def test_a_size_of_zero_shares_nothing(self):
-        self.assertEqual(worth_of({'a': record('b', entry(0, 0, 100)), 'b': {}}).approximate(), 2)
+        unknown = {'state': 'unknown'}
+        for shared in (0, unknown):
+            for size, other in ((0, 100), (0, unknown), (100, 0), (unknown, 0)):
+                with self.subTest(shared=shared, size=size, other=other):
+                    found = worth_of({'a': record('b', entry(shared, size, other)), 'b': {}})
+                    self.assertTrue(found.at_least(LOW_FLOOR))
+                    report = worth_report(found, {})
+                    self.assertEqual(report['exact'], '2')
+                    self.assertFalse(report['pairs'][0]['unknown'])
+        self.assertEqual(worth_of({'a': record('b', entry(0, 100, unknown)), 'b': {}}).approximate(), 1)
 
     def test_measurement_is_matched_where_an_entry_gives_one(self):
         given = {'a': record('b', entry(10, 100, 100, measurement='laboratory assay')), 'b': {}}
