@@ -468,6 +468,12 @@ Each claim a 1.4 contribution creates or changes records that edition in
   statement or grade changes in place.
 - **Missing, rejected or deferred**: the claim is released.
 
+Several candidates can support one claim. If any still supports it, the run
+keeps the claim. Otherwise the first of those candidates admitted to a new
+destination, in submission order, gives the reason for release and names the
+replacement if the claim is withdrawn. A rejected or deferred candidate never
+takes precedence over an admitted one.
+
 When one run moves its support away from a shared claim, the other runs still
 support it. The claim stays active. Its history keeps the previous evidence,
 envelope and time scope, with `moved_to` naming the destination. The new claim's

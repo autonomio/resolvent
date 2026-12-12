@@ -78,6 +78,16 @@ def change_reason(before: dict, after: dict) -> str | None:
     return None
 
 
+def release_candidates(earlier: dict, targets: dict) -> dict[str, str]:
+    """Choose the first admitted successor in submission order, falling back to a refusal."""
+    chosen: dict[str, str] = {}
+    for local, destination in targets.items():
+        prior = earlier.get(local)
+        if prior and (prior not in chosen or (destination and not targets[chosen[prior]])):
+            chosen[prior] = local
+    return chosen
+
+
 def mapped(candidate: dict, maps: dict) -> dict:
     """Resolve local references in the candidate without changing the submission."""
     result = copy.deepcopy(candidate)
@@ -185,7 +195,7 @@ class Admission:
         """Match statements and scope before resolving any evidence that cites a local premise."""
         self.profiles = dict(self.claims)
         self.dispositions, self.targets = [], {}
-        departures: dict[str, tuple[str | None, str | None]] = {}
+        reasons = {}
         for raw in sent['claims']:
             local = raw['id']
             decision, prior_id = decisions[local], earlier.get(local)
@@ -202,10 +212,10 @@ class Admission:
                     self.profiles[cid] = dict(target, envelope=profile['envelope'])
             self.targets[local] = cid
             self.dispositions.append(dict(candidate_id=local, disposition=action, claim_id=cid, reason=decision['reason']))
-            if prior_id and cid != prior_id:
-                departures.setdefault(prior_id, (reason, cid))
+            reasons[local] = reason
 
-        return departures
+        return {prior: (reasons[local], self.targets[local])
+                for prior, local in release_candidates(earlier, self.targets).items()}
 
     def _attach(self, sent: dict, maps: dict, claims: dict) -> None:
         maps.update(support_ids(sent, self.targets))

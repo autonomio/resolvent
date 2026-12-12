@@ -708,9 +708,9 @@ def check_closure(c: dict, p: dict, claims: dict[str, dict], state: dict[str, di
 def check_edition_closure(record: dict, sent: dict, previous: tuple[dict, dict] | None) -> None:
     """An edition's closure creates claims under the run's own IDs; updates in place only a claim its candidate held in
     the previous edition, sent again with the same statement, class and uncertainty; and releases exactly the claims
-    the previous edition held that this one holds no longer, for the reason the first candidate that held the claim
-    gives, with the claim that candidate became as the replacement of a withdrawn claim."""
-    from scripts.editions import canonical_id, change_reason
+    the previous edition held that this one holds no longer. The first admitted successor explains the release
+    and supplies the replacement when the original claim is withdrawn."""
+    from scripts.editions import canonical_id, change_reason, release_candidates
 
     run, number = record['submission_id'], record['edition']
     earlier: dict[str, str] = {}
@@ -731,31 +731,31 @@ def check_edition_closure(record: dict, sent: dict, previous: tuple[dict, dict] 
              and change_reason(before, after) is None,
              f"{run}: edition {number} updates {d['claim_id']}, which candidate {d['candidate_id']} did not hold "
              'in the previous edition with the same statement, class and uncertainty')
-    held = {d['claim_id'] for d in record['claim_dispositions'] if d['claim_id']}
+    destinations = {d['candidate_id']: d['claim_id'] for d in record['claim_dispositions']}
+    targets = {local: destinations[local] for local in now}
+    chosen = release_candidates(earlier, targets)
+    held = set(targets.values())
     releases = {r['claim_id']: r for r in record.get('releases', [])}
     fail(set(releases) == set(earlier.values()) - held,
          f"{run}: edition {number} releases other claims than those the previous edition held and this one does not")
     for target, release in releases.items():
-        resent = any(local in now for local, cid in earlier.items() if cid == target)
+        resent = target in chosen
         fail((release['reason'] == 'missing') != resent,
              f"{run}: edition {number} releases {target} as {release['reason'].replace('_', ' ')}, but "
              + ('a candidate that held it is sent again' if resent else 'no candidate that held it is sent again'))
         if not resent:
             continue
-        locals_ = [c['id'] for c in sent['claims'] if earlier.get(c['id']) == target]
-        first = next(d for d in record['claim_dispositions'] if d['candidate_id'] == locals_[0])
-        before, after = sent_before[locals_[0]], now[locals_[0]]
-        reason = 'not_admitted' if first['disposition'] in ('rejected', 'deferred') else change_reason(before, after)
+        local = chosen[target]
+        successor = targets[local]
+        reason = change_reason(sent_before[local], now[local]) if successor else 'not_admitted'
         expected = {reason} if reason else {'envelope_differs', 'scope_differs'}
         fail(release['reason'] in expected,
              f"{run}: edition {number} releases {target} as {release['reason'].replace('_', ' ')}; candidate "
-             f"{locals_[0]} gives {' or '.join(sorted(r.replace('_', ' ') for r in expected))}")
-        if release['withdrawn'] and release['reason'] != 'not_admitted':
-            successors = {d['claim_id'] for d in record['claim_dispositions']
-                          if d['candidate_id'] in locals_ and d['disposition'] in ('created', 'merged')}
-            fail(release['replaced_by'] in successors,
+             f"{local} gives {' or '.join(sorted(r.replace('_', ' ') for r in expected))}")
+        if release['withdrawn']:
+            fail(release['replaced_by'] == successor,
                  f"{run}: edition {number} withdraws {target} naming {release['replaced_by']} as its replacement; "
-                 f"the candidates that held it became {sorted(successors)}")
+                 f"candidate {local} became {successor}")
 
 
 def admitted_edition(closures: dict[str, dict], run: str) -> int:

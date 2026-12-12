@@ -520,6 +520,65 @@ class EditionAdmissionTests(unittest.TestCase):
                 with self.assertRaisesRegex(Invalid, 'transfer'):
                     validate_state(damaged, ROOT, True)
 
+    def test_only_an_admitted_candidate_can_supply_a_replacement(self):
+        from itertools import product
+
+        p = first()
+        p['claims'][1]['statement'] = p['claims'][0]['statement']
+        for shared, merge, action, reverse in product((False, True), (False, True),
+                                                       ('omit', 'reject', 'defer'), (False, True)):
+            with self.subTest(shared=shared, merge=merge, action=action, reverse=reverse):
+                base = admit({}, p)
+                if shared:
+                    admit(base, dict(first(), id='RUN-' + '2' * 32))
+                q = following(p, lambda r: None)
+                q['claims'][1]['statement'] = q['claims'][2]['statement'] if merge else 'A revised finding.'
+                if action == 'omit':
+                    del q['claims'][0]
+                if reverse:
+                    q['claims'].reverse()
+                given = decisions(q)
+                if action != 'omit':
+                    given['claims']['c1']['action'] = action
+                    del given['connection_review']['c1']
+                after = sent(dict(base), q)
+                after.update(plan_admission(after, RUN, given, ROOT))
+                delta(base, after)
+                old = claim(after, RUN, 'c1')
+                destination = claim(after, RUN, 'c3' if merge else 'c2')
+                release, = after[CLOSURE]['releases']
+                self.assertEqual(release['reason'], 'statement_changed')
+                self.assertEqual(release['withdrawn'], not shared)
+                if shared:
+                    self.assertIsNone(release['replaced_by'])
+                    self.assertEqual(old['history'][-1]['moved_to'], destination['id'])
+                    self.assertEqual(destination['history'][-1]['moved_from'], old['id'])
+                else:
+                    self.assertEqual(release['replaced_by'], destination['id'])
+                    self.assertEqual(old['replaced_by'], destination['id'])
+                    self.assertEqual(destination['replaces'], [old['id']])
+
+    def test_a_withdrawn_claim_names_the_first_admitted_successor_even_if_the_closure_is_reordered(self):
+        p = first()
+        p['claims'][1]['statement'] = p['claims'][0]['statement']
+        base = admit({}, p)
+        q = following(p, lambda r: None)
+        q['claims'][0]['statement'] = 'First revised statement.'
+        q['claims'][1]['statement'] = 'Second revised statement.'
+        state = admit(dict(base), q)
+        old = claim(state, RUN, 'c1')
+        receipt = state[CLOSURE]
+        destinations = {d['candidate_id']: d['claim_id'] for d in receipt['claim_dispositions']}
+        self.assertEqual(old['replaced_by'], destinations['c1'])
+        receipt['claim_dispositions'].reverse()
+        state[edition_path('edition_closure', receipt['id'], 2)] = receipt
+        validate_state(state, ROOT, True)
+        receipt['releases'][0]['replaced_by'] = old['replaced_by'] = destinations['c2']
+        del state[f"claims/{destinations['c1']}.yaml"]['replaces']
+        state[f"claims/{destinations['c2']}.yaml"]['replaces'] = [old['id']]
+        with self.assertRaisesRegex(Invalid, 'candidate c1 became'):
+            validate_state(state, ROOT, True)
+
     def test_each_destination_of_a_split_has_its_own_return_link(self):
         p, q = first(), first()
         q['id'] = 'RUN-' + '2' * 32

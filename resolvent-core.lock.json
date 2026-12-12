@@ -500,10 +500,10 @@
       "sha256": "4057306806ee04096095e5ff5d4dff9d667c94e793b4921bc25071126d9c0824"
     },
     "docs/Ontology.md": {
-      "bytes": 50516,
-      "git_blob": "ce25e360703949562c00abd13aa0f1cc89762279",
+      "bytes": 50862,
+      "git_blob": "3aec0fc47dc3e8f84c5535abe5d9ed47efbcfb2a",
       "mode": "100644",
-      "sha256": "dc7427a10b2a92ee0317622030b42420a3a3d910542cc2d9ac7c86cdd5c11dcc"
+      "sha256": "26a5f8e70da8d8a6e116c8db477edf63aa39afc030a4971624b9492a7ebb1ff3"
     },
     "docs/PLUGIN_DESIGN.md": {
       "bytes": 13922,
@@ -782,10 +782,10 @@
       "sha256": "d521a337351347f5ce4680d520ae9126051d319f3f23201a78b5d625baf6900d"
     },
     "scripts/editions.py": {
-      "bytes": 16955,
-      "git_blob": "f055d30b1e8fd9cc44fd1685aba94cd8929718d9",
+      "bytes": 17386,
+      "git_blob": "809683e846fdf3ce0c097fb5410dd430bd2502f6",
       "mode": "100644",
-      "sha256": "3548716ef0802a1f758525f19bbab5566bb09721e9bd8c5ed45193a79f7b64c6"
+      "sha256": "6305021c7bcf8e373c7e8d91e1aec3ced0f89dcaf5df36b10dfabe002fd9e774"
     },
     "scripts/envelopes.py": {
       "bytes": 9391,
@@ -806,10 +806,10 @@
       "sha256": "95d1c141aa41ee5d8ff62b959bd65d398706c454a3249c52f60966d9caa7eba5"
     },
     "scripts/model.py": {
-      "bytes": 59544,
-      "git_blob": "eeb8189cab7ecf525ad66d9fea36dc9e963ead63",
+      "bytes": 59190,
+      "git_blob": "8aabdd10398cb1e307130802704c1613a3d4b988",
       "mode": "100644",
-      "sha256": "b6287bf70f3888508291ae427c1564d4efe224b209ba269185a2e2b00a9ac311"
+      "sha256": "d0cdf5edd157b56a8f4da77100d23fef8f6af6058ad4dc5eec060db7086eafd1"
     },
     "scripts/model_context.py": {
       "bytes": 11112,
@@ -1262,10 +1262,10 @@
       "sha256": "9423554029775942e4f507cedbbcefa5f80b68a7e8497c3a33addbb1f2d990bc"
     },
     "tests/test_editions.py": {
-      "bytes": 89312,
-      "git_blob": "51fdcab259743fe59b22d16ab65efb4d34df0c2b",
+      "bytes": 92570,
+      "git_blob": "34fb6489ae6cf917b8fc9137f7a9cf4972c2e325",
       "mode": "100644",
-      "sha256": "3c9cecf8511ec27809190f7889a2daa608d7c93b3e129aa401521ae1557d6529"
+      "sha256": "d664ed816d95391257f0ff76f95b546d90aed333c8ab31a2437b8e0a07c55e34"
     },
     "tests/test_envelope_admission.py": {
       "bytes": 29151,
