@@ -112,7 +112,12 @@ def check_texts(texts: dict, known: set[str]) -> None:
         fail(CLAIM.search(statement) is not None, 'Every statement in What moved cites a claim ID: ' + statement[:80])
 
 
-def verify(record: dict, text: str, known: set[str]) -> None:
+def verify(record: dict, text: str, state: dict[str, dict]) -> None:
+    """Resolve citations against the same record and edition addresses at write and merge time."""
+    _verify(record, text, citation_ids(state))
+
+
+def _verify(record: dict, text: str, known: set[str]) -> None:
     """The gate: generated parts exactly as recorded, written parts cite only existing records."""
     texts = written(text)
     check_texts(texts, known)
@@ -154,4 +159,4 @@ def validate_briefs(state: dict[str, dict], briefs: dict[str, str]) -> None:
          ', '.join(sorted(set(passes) - set(briefs))))
     known = citation_ids(state)
     for location, record in passes.items():
-        verify(record, briefs[location], known)
+        _verify(record, briefs[location], known)

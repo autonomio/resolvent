@@ -361,7 +361,7 @@ def plan_maintenance(state, maintenance_id, decisions, policy_root):
             remaining = [op for op in remaining if op['id'] not in blocked]
     if recent:
         # The numbers and headings are generated here; the pass supplies only its two sections.
-        from scripts.nightly_brief import SECTIONS, brief_date, brief_path, citation_ids, recent_pass, render, verify
+        from scripts.nightly_brief import SECTIONS, brief_date, brief_path, recent_pass, render, verify
         fail(not any(recent_pass(other) and brief_date(other) == brief_date(result)
                      for other in idx['maintenance'].values()),
              'A recent pass for ' + brief_date(result) + ' has completed; the next window is prepared the next night')
@@ -369,7 +369,7 @@ def plan_maintenance(state, maintenance_id, decisions, policy_root):
         fail(isinstance(texts, dict) and set(texts) == set(SECTIONS) and all(isinstance(v, str) for v in texts.values()),
              'A recent pass supplies nightly_brief text for what_moved and course')
         text = render(result, {key: value.replace('\r\n', '\n').strip() for key, value in texts.items()})
-        verify(result, text, citation_ids(after))
+        verify(result, text, after)
         changes[brief_path(result)] = text
     return changes
 

@@ -171,7 +171,7 @@ def verify_pass(root: Path, old: dict, current: dict, data_changes: set[str], re
         text = reports[location][1].decode('utf-8').replace('\r\n', '\n')
     except UnicodeError:
         raise Invalid('Nightly brief is not UTF-8: ' + location) from None
-    verify(record, text, {item['id'] for item in current.values()})
+    verify(record, text, current)
     if 'pending_operations' in record:
         from scripts.recent_recovery import verify_partial_pass
         verify_partial_pass(old, record, passes[0], written(text))

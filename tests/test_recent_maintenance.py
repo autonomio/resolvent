@@ -303,6 +303,34 @@ class RecentTests(unittest.TestCase):
                 with self.subTest(ref=ref, section=section), self.assertRaises(Invalid):
                     check_texts(dict.fromkeys(('what_moved', 'course'), cid) | {section: f'{cid} cites {ref}.'}, known)
 
+    def test_a_recent_pass_can_cite_an_input_and_a_closure_by_edition(self):
+        from test_editions import admit, following, two_studies
+        from test_model import PROTOCOL_1_4
+
+        p = two_studies(10, '7' * 32)
+        admit(self.state, p)
+        admit(self.state, following(p, lambda q: None))
+        write_state(self.repo, self.state)
+        self.commit('2026-01-02T14:00:00Z')
+        record = recent_workset(self.repo, now=instant(NIGHT1))
+        pending, base = self.pending(record), self.snapshot()
+        brief = texts(record)
+        run, closure = p['id'], p['id'].replace('RUN-', 'BC-')
+        study = next(row['id'] for path, row in pending.items() if path.startswith('studies/'))
+        brief['course'] = f'Compare {study} in {run}/2 with {closure}/1.'
+        decision = dict(expected_model_sha256=model_digest(pending), model_operations=[],
+                        reviewed_claim_ids=record['claim_ids'], nightly_brief=brief, no_change_reason='No new results.')
+        changes = plan_maintenance(pending, record['id'], decision, PROTOCOL_1_4)
+        self.propose(changes)
+        state = load_state(self.repo)
+        validate_state(state, PROTOCOL_1_4, True)
+        validate_briefs(state, load_briefs(self.repo))
+        validate_delta(self.repo, base, state, PROTOCOL_1_4)
+        for ref in (run + '/2', closure + '/1'):
+            self.propose({**changes, BRIEF: changes[BRIEF].replace(ref, ref + '9')})
+            with self.subTest(ref=ref), self.assertRaisesRegex(Invalid, 'unknown record'):
+                validate_delta(self.repo, base, state, PROTOCOL_1_4)
+
     def test_the_gate_alone_holds_a_recent_pass_to_its_rules(self):
         record, query, response = self.prepared()
         merge, grade, link = self.operations(response)
