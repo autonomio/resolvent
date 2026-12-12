@@ -459,13 +459,20 @@ that use it as an evidence premise. A released claim that stays active has lost
 evidence, and its worth may have changed, so maintenance reassesses its grade;
 maintenance also rechecks each of those dependents. Both stay in the maintenance
 workset until a completed maintenance pass created after the edition reviews them.
-Each edition's closure is checked against the edition before it: it updates in
-place only a claim the same candidate held there, sent again with the same
-statement, class and uncertainty, and it releases exactly the claims that edition
-held and this one does not, as missing only when no candidate that held the claim
-is sent again. When the closure is admitted, each release names exactly the
-active claims that use the claim as a premise, and a claim released without being
-withdrawn holds none of the run's evidence.
+Each edition's closure is checked against the edition before it: it creates
+claims under the run's own IDs; it updates in place only a claim the same
+candidate held there, sent again with the same statement, class and uncertainty;
+and it releases exactly the claims that edition held and this one does not, for
+the reason the first candidate that held the claim gives (missing when none is
+sent again), naming as the replacement of a withdrawn claim the claim one of
+those candidates became. A claim's `edition` names an edition whose closure
+admits or releases it. When the closure is admitted, each release names exactly
+the active claims that use the claim as a premise; a claim is withdrawn exactly
+when it had no other run's evidence, and then keeps the evidence and envelope it
+had; a claim released without being withdrawn holds none of the run's evidence;
+each admitted claim holds the envelope its candidates sent; a claim's history
+gains only the claim as it stood before; and each worth reassessment holds the
+worth the study records give.
 A later edition's record of a study replaces the run's earlier record
 in the canonical study record. When a later edition no longer sends a study, the
 run's earlier record stays, marked with that edition in `withdrawn_in`, and no
