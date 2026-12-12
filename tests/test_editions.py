@@ -1152,3 +1152,20 @@ class EditionReceiptReaderTests(unittest.TestCase):
         self.assertEqual([r['id'] for r in exported['provenance']['submissions']], [p['id']])
         self.assertIn(f"briefs/closed/editions/BC-{'1' * 32}/1.yaml",
                       [r['path'] for r in exported['provenance']['receipts']])
+
+    def test_supplied_grades_and_reviews_are_read_from_the_edition_a_closure_admitted(self):
+        from scripts.model import CANONICAL_ROOTS, family, indexes
+        from scripts.uncertainty_review import reviewed_claims, supplied_assessments
+        a = run14('1')
+        a['method_metadata']['claim_metadata'] = {'c1': {'uncertainty_review': {'note': 'Synthetic review.'}}}
+        s = admit({}, a)
+
+        def renamed(q):
+            q['claims'][0]['id'] = 'c9'
+            q['method_metadata']['claim_metadata'] = {}
+        sent(s, following(a, renamed))
+        [cid] = [r['id'] for path, r in s.items() if family(path) == 'claims']
+        provenance = {path: r for path, r in s.items() if family(path) not in CANONICAL_ROOTS}
+        [supplied] = supplied_assessments(provenance, {cid: s[f'claims/{cid}.yaml']})[cid]
+        self.assertEqual(supplied['id'], f"{a['id']}#c1")
+        self.assertEqual(reviewed_claims(indexes(s)), {cid: {a['id']}})

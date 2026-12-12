@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 
-from scripts.model import family
+from scripts.model import admitted_input, family
 from scripts.temporal import temporal_scope
 
 FIELDS = {'uncertainty', 'uncertainty_review', 'freshness'}
@@ -210,7 +210,8 @@ def report(run, claims):
 def supplied_assessments(provenance, claims, read=lambda run: run):
     """Each admitted claim's supplied candidate grades, with the producer's preserved review report.
 
-    `provenance` maps paths to closure receipts and the full runs they admitted; `claims` are the
+    `provenance` maps paths to closure receipts and the full runs they admitted, each read as the edition its
+    closure admitted; `claims` are the
     destination revision's canonical claims; `read` gives a run as the package reader holds it.
     Preserved writer/auditor metadata and horizons are reported beside, never applied to, the grade.
     """
@@ -218,7 +219,7 @@ def supplied_assessments(provenance, claims, read=lambda run: run):
     runs = {r['id']: r for path, r in provenance.items() if family(path) == 'submission'}
     for path, receipt in provenance.items():
         if family(path) == 'closure':
-            run = read(runs[receipt['submission_id']])
+            run = read(admitted_input(provenance, receipt) or runs[receipt['submission_id']])
             candidates = {r['id']: r for r in run['claims']}
             reported = report(run, claims)
             for disposition in receipt['claim_dispositions']:
@@ -232,10 +233,13 @@ def supplied_assessments(provenance, claims, read=lambda run: run):
 
 
 def reviewed_claims(idx):
-    """Admitted claim IDs whose candidates carried an `uncertainty_review`, with those runs."""
+    """Admitted claim IDs whose candidates carried an `uncertainty_review`, with those runs, each read as the edition
+    its latest closure admitted."""
     result = {}
     for closure in idx.get('closure', {}).values():
         run = idx['submission'][closure['submission_id']]
+        if 'edition' in closure:
+            run = idx.get('edition', {}).get(f"{run['id']}/{closure['edition']}", run)
         entries = run['method_metadata'].get('claim_metadata')
         for d in closure['claim_dispositions'] if isinstance(entries, dict) else ():
             entry = entries.get(d['candidate_id'])
