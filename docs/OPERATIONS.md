@@ -140,7 +140,17 @@ remains the default and the self-contained offline form.
 Packages consist of two UTF-8 JSON files with sorted object keys, two-space
 indentation and a final newline. The compiler emits format/schema **1.0** for
 revisions with single-file inputs and **1.2** for revisions that include
-multipart inputs. Rebuild disposable format 1.1 packages from their pinned
+multipart inputs. Pinned packages use **1.3**. When a revision contains
+contribution editions, these three formats become **1.4**, **1.5** and
+**1.6** respectively. They include a `studies` map and the archived editions.
+Readers treat the study lists in earlier packages as empty.
+
+An external question reference selects the editions that recorded it. The
+export takes each run’s report from its latest matching edition. If the run
+changes its question reference, its earlier rejection decisions stay with the
+earlier question. The indexed and inline readers use the same rule.
+
+Rebuild disposable format 1.1 packages from their pinned
 revision to include the part bytes required for verification.
 
 - `knowledge.json`: `derived: true`, `format_version`, and `records` maps keyed by
@@ -591,7 +601,8 @@ for further investigation. No read implies exhaustive coverage.
 
 Query envelope 1.1 retains build pins and adds `model_sha256` (canonical records
 plus accepted operation contents). The compiled artifact wrapper stays 1.0.
-Supplied assessments are visible at `RUN-ID#candidate-id`; operation references
+Supplied assessments are visible at `RUN-ID#candidate-id` or, for edition N,
+`RUN-ID/N#candidate-id`. Operation references
 are `BC-ID#local-id` or `M-ID#local-id`, and `BC-ID/N#local-id` for edition N of a
 schema 1.4 contribution, so each admitted edition's operations stay addressable.
 Grouped views combine provenance, list

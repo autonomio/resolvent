@@ -339,8 +339,8 @@ earlier versions reject the field. Version 1.4 is not yet accepted by a world's
 governance, so no contribution carries it until a release accepts it. Admission checks what the schema cannot: each
 span holds its text at its position in the statement and writes the decimal, a
 binary group's events are no more than its total, `design.study_ids` names study records in the same contribution, the
-provenance names the claim's own evidence and the contribution's sources, and a
-study-bias assessment names a study in `design`. The canonical claim keeps the
+provenance names the claim's own evidence and the contribution's sources, and an
+assessment that names a study uses its ID in `design`. The canonical claim keeps the
 envelope with every reference replaced by a canonical ID, and its studies by
 [study record](#study-records-schema-14) IDs, and its spans still hold in the
 claim's statement. A candidate with an envelope joins an existing claim only when
@@ -395,6 +395,8 @@ sizes, `controls`, `procedures`, `analysis` and `funding`, each as reported or i
 one of the unstated states. Counts are integers.
 
 `sharing` lists the other studies this one shares `participants` or `data` with.
+A link cannot point back to the same study through any of its identifiers.
+Each outcome appears once per analysis population on the link.
 For each outcome they share, a link records the `shared` count, this study's
 `size` and the other study's `other_size`, all counted for that outcome. The
 `outcome` names it by `name` and `time_point`, and by `measurement` where two
@@ -441,6 +443,10 @@ can be sent once the one before it is closed; until it is admitted, the run awai
 admission. Earlier editions and their closures never change. A query reads each
 closure once, alongside the edition it admitted. If an author later changes a
 rejected claim, the research record still shows the words the reviewer rejected.
+
+A source or evidence record keeps its ID across editions while its contents and
+the records it points to stay the same. Changing either gives it a new ID.
+Earlier claims and history entries still cite the original records.
 
 Each claim a 1.4 contribution creates or changes records that edition in
 `edition`. A later edition treats each claim the run sent before as follows:
@@ -489,11 +495,25 @@ editions already admitted on the base qualify. This also applies to changes in
 worth. An earlier review of the same claim cannot clear a later edition's work
 by date alone.
 
+An answer stays on an active claim only while the claim keeps all the evidence
+that answer cites. If an edition removes or replaces any of it, the previous
+answer stays in the claim’s history with its original citations. The closure
+lists the claim in `answer_rechecks` so maintenance can review the answer.
+
+Resending the same question preserves its reviewed answer space, focus and
+status. Omitting the question retires it. Sending it again reopens it only
+if the omission caused its retirement. The same rule applies to a relationship.
+If a reviewer has changed or retired it, resending the connector preserves that
+decision until a new review changes it.
+
 Each edition's closure keeps the original decisions in `admission_decisions`.
 Their digest covers the decisions as submitted, before admission resolves local
 IDs, merges matching claims or adds follow-up work. The compiler checks the
 digest and repeats admission on the accepted base, using the recorded completion
-time. Every record the writer produces must match the proposed change, including
+time. When a PR admits several runs, the compiler checks each admission against
+the records left by the preceding one. Maintenance can review a claim’s grade
+and answers. Only admission can change its envelope, edition or history.
+Every record the writer produces must match the proposed change, including
 the sources, evidence, study records and closure. The edition named on a claim
 or in its history must have admitted or released that claim.
 
@@ -595,11 +615,13 @@ maintenance can raise the claim to low uncertainty.
 A later run can reveal sharing that lowers an existing low claim's worth below 1.8.
 The run is still admitted. Its admission lowers each such claim to medium through a
 reassessment operation in its closure, so the claim reads as medium everywhere from
-that moment and the previous grade stays in the operation's history. Closure 1.2
+that moment and the previous grade stays in the operation's history. The edition closure (schema 1.3)
 lists each in `worth_reassessments` with the run and edition, the worth and the
 numbers behind it, and the sharing entries the run sent between the claim's
-studies. Scheduled maintenance puts these claims first until a later reassessment
-replaces the admission's or a completed workset reviews them.
+studies. A reassessment operation can cover up to 200 claims. Each claim keeps
+its own calculation and grade history. Scheduled maintenance puts these claims
+first until a later reassessment replaces the admission's or a completed
+workset reviews them.
 
 Query views and research-state exports show the worth of each claim whose envelope
 names its studies: `exact` as a fraction where it is rational, `decimal` to four
