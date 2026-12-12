@@ -24,7 +24,8 @@ DATA_ROOTS = ("claims", "evidence", "sources", "graph", "questions", "studies", 
 CANONICAL_ROOTS = ("claims", "evidence", "sources", "graph", "questions", "studies")
 PREFIXES = {"claims": "C", "evidence": "E", "sources": "S", "graph": "R", "questions": "Q", "studies": "T"}
 MAX_FILE_BYTES = 10 * 1024 * 1024
-ID = re.compile(r"^(?:C|E|S|R|Q|T|RUN|BR|BC|M)-[0-9a-f]{32}$")
+RECORD_PREFIX = '|'.join((*PREFIXES.values(), 'RUN', 'BR', 'BC', 'M'))
+ID = re.compile(rf'^(?:{RECORD_PREFIX})-[0-9a-f]{{32}}$')
 
 
 class Invalid(ValueError):

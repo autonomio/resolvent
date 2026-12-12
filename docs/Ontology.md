@@ -729,7 +729,9 @@ A completed recent pass has exactly one nightly brief, `nightly-briefs/YYYY-MM-D
 named by the UTC date of its workset's `created_at`. It is a Markdown report on how
 the model moved in that window, kept beside the data roots and immutable once
 merged. Its numbers and headings are generated from the completed record, and its
-two written sections cite records by complete ID. A brief is not a claim, evidence,
+two written sections cite records by complete ID. A citation can name a specific
+edition of a run or closure by appending its number, as in `BC-…/2`. The cited
+edition must exist. A brief is not a claim, evidence,
 provenance or canonical record: `load_state` and compiled packages leave it out, and
 it holds nothing from outside the model.
 

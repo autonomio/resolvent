@@ -19,7 +19,7 @@ from scripts.build_knowledge import compile_revision
 from scripts.gap_finder import recent_workset, workset as weekly_workset
 from scripts.model import Invalid, digest, load_state, validate_delta, validate_state
 from scripts.model_operations import model_digest
-from scripts.nightly_brief import load_briefs, render, validate_briefs, written
+from scripts.nightly_brief import check_texts, citation_ids, load_briefs, render, validate_briefs, written
 from scripts.query_knowledge import Knowledge
 from scripts.recent_additions import WINDOW_FIELDS, recorded_ids, window
 from scripts.signal_contract import signal_id
@@ -285,6 +285,24 @@ class RecentTests(unittest.TestCase):
                          ({'low': 0, 'medium': 0, 'high': 4}, 0))
         self.assertIsNone(recent_workset(self.repo, now=instant('2026-01-03T08:00:00Z')))
 
+    def test_briefs_cite_only_existing_records_and_editions(self):
+        from test_editions import CLOSURE, RUN, admit, following, two_studies
+
+        p = two_studies(10)
+        state = admit({}, p)
+        admit(state, following(p, lambda r: None))
+        known = citation_ids(state)
+        cid = next(k for k in known if k.startswith('C-'))
+        tid = next(k for k in known if k.startswith('T-'))
+        bc = state[CLOSURE]['id']
+        for ref in (tid, bc, RUN, bc + '/1', bc + '/2', RUN + '/1', RUN + '/2'):
+            with self.subTest(ref=ref):
+                check_texts(dict(what_moved=f'{cid} cites {ref}.', course='Review the evidence.'), known)
+        for ref in ('T-' + 'f' * 32, tid[:10], tid + '/1', bc + '/0', bc + '/9999', RUN + '/3'):
+            for section in ('what_moved', 'course'):
+                with self.subTest(ref=ref, section=section), self.assertRaises(Invalid):
+                    check_texts(dict.fromkeys(('what_moved', 'course'), cid) | {section: f'{cid} cites {ref}.'}, known)
+
     def test_the_gate_alone_holds_a_recent_pass_to_its_rules(self):
         record, query, response = self.prepared()
         merge, grade, link = self.operations(response)
@@ -313,6 +331,8 @@ class RecentTests(unittest.TestCase):
             ('lacks its nightly brief', changes, {}, [BRIEF]),
             ('numbers or headings differ', changes, {BRIEF: text.replace('- Claims merged: 1', '- Claims merged: 2')}, []),
             ('unknown record', changes, statement(f'{A} also bears on C-' + 'e' * 32 + '.'), []),
+            ('unknown record', changes, statement(f'{A} also bears on T-' + 'e' * 32 + '.'), []),
+            ('complete record IDs', changes, statement(f'{A} also bears on T-12345678.'), []),
             ('cites a claim ID', changes, statement('An uncited statement.'), []),
             ('complete record IDs', changes, statement(f'{A} narrows C-1234abcd.'), []),
             ('exactly the window', changes, rewrite(window=dict(completed['window'], from_revision=None,
