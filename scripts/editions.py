@@ -205,11 +205,12 @@ class Admission:
                 profile['envelope'] = canonical_envelope(envelope, studies, {}, {}, local)
             cid, action, reason = self.resolve(profile, decision, prior_id)
             if cid:
-                target = self.profiles.get(cid)
-                if not target or not target['evidence_ids']:
+                if cid in self.profiles:
+                    target = dict(self.profiles[cid])
+                    attach(target, profile)
+                    self.profiles[cid] = target
+                else:
                     self.profiles[cid] = dict(profile, id=cid, state='active')
-                elif 'envelope' in profile and 'envelope' not in target:
-                    self.profiles[cid] = dict(target, envelope=profile['envelope'])
             self.targets[local] = cid
             self.dispositions.append(dict(candidate_id=local, disposition=action, claim_id=cid, reason=decision['reason']))
             reasons[local] = reason
