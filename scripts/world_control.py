@@ -13,6 +13,7 @@ import copy
 import json
 import os
 import sys
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -62,9 +63,17 @@ def _retired_by_omission(idx: dict, sent: dict, group: str, local: str, path: st
     return False
 
 
+def _claim_ids(values: list[str], claim_ref: Callable[[str], str]) -> list[str]:
+    """Keep the first reference when distinct candidates resolve to the same claim."""
+    fail(isinstance(values, list) and len(values) == len(set(values)), 'Claim references must be a list of distinct IDs')
+    return list(dict.fromkeys(map(claim_ref, values)))
+
+
 def _reviewed_records(state, idx, p, previous, maps, claim_ref):
     """A resend may change producer records, but never overrides an explicit review."""
     reviewed = {op['record']['id'] for op in operation_records(state).values() if op['kind'] == 'linkage'}
+    reviewed.update(Path(path).stem for review in idx.get('maintenance', {}).values() if review['status'] == 'completed'
+                    for path in review['touched_files'] if family(path) == 'graph')
     for group, folder, initial in (('connectors', 'graph', 'active'), ('questions', 'questions', 'open')):
         old = {item['id']: item for item in previous.get(group, [])}
         for local in old.keys() - maps[folder].keys():
@@ -79,7 +88,7 @@ def _reviewed_records(state, idx, p, previous, maps, claim_ref):
             reopen = retired and _retired_by_omission(idx, p, group, local, path)
             rec = dict(item, id=rid, state=initial)
             if folder == 'questions':
-                rec['claim_ids'] = [claim_ref(v) for v in item['claim_ids']]
+                rec['claim_ids'] = _claim_ids(item['claim_ids'], claim_ref)
                 if prior:
                     rec = dict(prior, claim_ids=rec['claim_ids'])
             else:
@@ -156,7 +165,7 @@ def admission_changes(state: dict[str, dict], submission_id: str, decisions: dic
         rec = copy.deepcopy(evidence)
         rec['id'] = maps['evidence'][evidence['id']]
         rec['source_ids'] = [maps['sources'][v] for v in evidence['source_ids']]
-        rec['premise_claim_ids'] = [claim_ref(v) for v in evidence['premise_claim_ids']]
+        rec['premise_claim_ids'] = _claim_ids(evidence['premise_claim_ids'], claim_ref)
         rec['claim_ids'] = []
         set_record(f"evidence/{rec['id']}.yaml", rec)
     backlinks: dict[str, list[str]] = {eid: [] for eid in admission.evidence}
@@ -231,7 +240,7 @@ def admission_changes(state: dict[str, dict], submission_id: str, decisions: dic
     for local in sorted(admitted):
         r = copy.deepcopy(decisions['connection_review'][local])
         r['candidate_id'] = local
-        r['considered_claim_ids'] = [claim_ref(v) for v in r.get('considered_claim_ids', [])]
+        r['considered_claim_ids'] = _claim_ids(r.get('considered_claim_ids', []), claim_ref)
         assessments.append(r)
     closure = {
         'schema_version': '1.0', 'id': submission_id.replace('RUN-', 'BC-'), 'submission_id': submission_id,

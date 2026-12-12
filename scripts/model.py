@@ -795,6 +795,8 @@ def check_editions(idx: dict[str, dict[str, dict]], submissions: dict[str, dict]
     """A schema 1.4 contribution keeps every edition, the first included, under input-artefacts/editions/RUN-x/, each
     replacing the one before by its digest, the last equal to the contribution; each admitted edition keeps its own
     closure under briefs/closed/editions/BC-x/, the last equal to the contribution's closure."""
+    from scripts.editions import canonical_id
+
     editions, kept = idx.get('edition', {}), idx.get('edition_closure', {})
     for receipt in kept.values():
         fail(receipt['id'] == receipt['submission_id'].replace('RUN-', 'BC-'),
@@ -805,6 +807,8 @@ def check_editions(idx: dict[str, dict[str, dict]], submissions: dict[str, dict]
         p = submissions[run]
         fail(p['schema_version'] == '1.4', f"{run}: only a schema 1.4 contribution keeps editions")
         latest = edition_number(p)
+        closure = closures.get(run.replace('RUN-', 'BC-'))
+        admitted = edition_number(closure) if closure else 0
         questions: dict[str, str] = {}
         for number in range(1, latest + 1):
             edition = editions.get(f'{run}/{number}')
@@ -814,14 +818,16 @@ def check_editions(idx: dict[str, dict[str, dict]], submissions: dict[str, dict]
                 local, text = question['id'], question['question']
                 fail(questions.setdefault(local, text) == text,
                      f'{run}: {local} changed wording. Give the changed question a new question ID.')
+                if number <= admitted:
+                    qid = canonical_id(run, 'questions', local)
+                    fail(idx.get('questions', {}).get(qid, {}).get('question') == text,
+                         f'{qid}: the question must keep its admitted wording')
             replaced = edition.get('edition', {}).get('replaces_sha256')
             fail(replaced == (None if number == 1 else digest(editions[f'{run}/{number - 1}'])),
                  f"{run}: edition {number} does not replace edition {number - 1} by its digest")
         fail(digest(editions[f"{run}/{latest}"]) == digest(p), f"{run}: the contribution differs from its edition {latest}")
         fail(not any(key.rsplit('/', 1)[0] == run and int(key.rsplit('/', 1)[1]) > latest for key in editions),
              f"{run}: an edition is newer than the contribution")
-        closure = closures.get(run.replace('RUN-', 'BC-'))
-        admitted = edition_number(closure) if closure else 0
         fail(latest <= admitted + 1, f"{run}: edition {latest - 1} must be admitted before edition {latest}")
         fail(admitted <= latest, f"{run}: its closure is of edition {admitted}, newer than the contribution's {latest}")
         for number in range(1, admitted + 1):
@@ -955,6 +961,11 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict], policy_root
                  f"{record['id']}: only a later edition's closure withdraws a claim")
     fail(actual == covered, f"Materialized delta and integration records differ. Unrecorded: {sorted(actual-covered)}; not changed: {sorted(covered-actual)}")
     for path in data_changes:
+        if family(path) == 'questions' and path in old:
+            prior, question = old[path], current[path]
+            fail(prior['question'] == question['question'], f'{path}: changed wording needs a new question ID')
+            fail('space' not in prior or prior['space'] == question.get('space'),
+                 f'{path}: changing the answer space needs a new question ID')
         if path in current and family(path) == 'claims' and path in old:
             if old[path]['uncertainty'] != current[path]['uncertainty']:
                 fail(current[path]['id'] in new_assessments, 'Uncertainty changes require an explicit reassessment')

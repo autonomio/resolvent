@@ -1509,6 +1509,75 @@ class EditionDeltaTests(unittest.TestCase):
         self.assertEqual(held['history'][-1]['answers'], c['answers'])
         self.assertEqual(after[CLOSURE]['answer_rechecks'], [c['id']])
 
+    def test_resolved_claim_lists_keep_one_reference_per_destination(self):
+        p = first()
+        p['questions'] = [dict(id='q1', question='What happened?', claim_ids=['c1', 'c2'])]
+        p['evidence'][2]['premise_claim_ids'] = ['c1', 'c2']
+        base = admit({}, p)
+        q = following(p, lambda r: r['claims'][1].update(statement=r['claims'][0]['statement']))
+        chosen = decisions(q)
+        chosen['connection_review']['c3']['considered_claim_ids'] = ['c1', 'c2']
+        state = sent(base.copy(), q)
+        state.update(plan_admission(state, RUN, chosen, ROOT))
+        delta(base, state)
+        cid = claim(base, RUN, 'c1')['id']
+        self.assertEqual(records(state, 'questions')[0]['claim_ids'], [cid])
+        evidence = claim(state, RUN, 'c3')['evidence_ids']
+        self.assertEqual(state[f'evidence/{evidence[0]}.yaml']['premise_claim_ids'], [cid])
+        closure = state[CLOSURE]
+        self.assertEqual(closure['connection_review'][2]['considered_claim_ids'], [cid])
+        self.assertEqual(closure['admission_decisions']['connection_review']['c3']['considered_claim_ids'], ['c1', 'c2'])
+        restored = admit(state.copy(), following(q, lambda r: r.update(claims=p['claims'])))
+        delta(state, restored)
+        self.assertEqual(len(records(restored, 'questions')[0]['claim_ids']), 2)
+
+    def test_maintenance_preserves_question_meaning_even_during_omission(self):
+        p = first()
+        p['questions'] = [dict(id='q1', question='Was X positive?', claim_ids=['c1'])]
+        base = admit({}, p)
+        question, = records(base, 'questions')
+        question['space'] = dict(kind='categorical', values=['yes', 'no'])
+        c = claim(base, RUN, 'c1')
+        c['answers'] = [dict(question_id=question['id'], values=['yes'], evidence_ids=c['evidence_ids'])]
+        path = f"questions/{question['id']}.yaml"
+        omitted = admit(base.copy(), following(p, lambda r: r.update(questions=[])))
+        for prior in (base, omitted):
+            changed = self.maintenance_edit(prior, path, question='Was X negative?')
+            with self.assertRaisesRegex(Invalid, 'wording'):
+                validate_state(changed, ROOT, True)
+            with self.assertRaisesRegex(Invalid, 'wording'):
+                delta(prior, changed)
+            changed = self.maintenance_edit(prior, path, space=dict(kind='categorical', values=['yes', 'maybe']))
+            with self.assertRaisesRegex(Invalid, 'answer space'):
+                delta(prior, changed)
+
+    def maintenance_edit(self, base, path, **changes):
+        state = copy.deepcopy(base)
+        state[path].update(changes)
+        cid = claim(state, RUN, 'c1')['id']
+        mid = 'M-' + 'a' * 32
+        state[f'maintenance/{mid}.yaml'] = dict(id=mid, schema_version='1.0', status='completed',
+            created_at='2026-06-01T00:00:00Z', base_commit='a' * 40, claim_ids=[cid], reviewed_claim_ids=[cid],
+            touched_files=[path], findings=['Reviewed.'], deferred=[], no_change_reason=None)
+        return state
+
+    def test_resending_a_connector_keeps_a_direct_maintenance_edit(self):
+        p = first()
+        p['connectors'] = [{'id': 'r1', 'from': 'c1', 'to': 'c2', 'type': 'coupling', 'spec': 'structural:weak:balanced',
+                            'uncertainty': 'high', 'reason': 'Supplied relation.', 'evidence_ids': ['e1']}]
+        base = admit({}, p)
+        path = 'graph/' + canonical_id(RUN, 'graph', 'r1') + '.yaml'
+        state = self.maintenance_edit(base, path, reason='Reviewed relation.')
+        validate_state(state, ROOT, True)
+        delta(base, state)
+        for connectors in (p['connectors'], [], p['connectors']):
+            p = following(p, lambda r: r.update(connectors=connectors))
+            after = admit(state.copy(), p)
+            delta(state, after)
+            self.assertEqual(after[path]['reason'], 'Reviewed relation.')
+            self.assertEqual(after[path]['state'], 'active' if connectors else 'retired')
+            state = after
+
     def test_resending_a_connector_cannot_reverse_a_reviewers_retirement(self):
         p = first()
         connector = {'id': 'r1', 'from': 'c1', 'to': 'c2', 'type': 'coupling', 'spec': 'structural:weak:balanced',
