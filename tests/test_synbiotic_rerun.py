@@ -86,6 +86,18 @@ def corrected(p: dict) -> dict:
 
 
 class SynbioticRerunTests(unittest.TestCase):
+    def test_the_edition_as_canary_sends_it_today_is_admitted_under_each_earlier_version(self):
+        sent = json.loads((FIXTURES / 'contribution-edition-3.json').read_bytes())
+        for version in ('1.0', '1.1', '1.2', '1.3'):
+            p = dict(sent, schema_version=version)
+            with self.subTest(version=version):
+                s = admitted(p)
+                self.assertEqual(validate_state(s, ROOT, True)['claims'], 12)
+                claims = [r for k, r in s.items() if k.startswith('claims/')]
+                self.assertFalse(any('envelope' in c or 'edition' in c for c in claims))
+                self.assertFalse(any(k.startswith('studies/') for k in s))
+                self.assertNotIn('edition', s['briefs/closed/' + p['id'].replace('RUN-', 'BC-') + '.yaml'])
+
     def test_the_latest_real_edition_is_a_valid_verified_1_4_contribution(self):
         p = joined()
         self.assertEqual(list(accepting_1_4().iter_errors(p)), [])
