@@ -53,8 +53,12 @@ def normalized(statement: str) -> str:
     return ' '.join(statement.split())
 
 
-def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, policy_root: Path) -> dict[str, dict]:
-    validate_state(state, policy_root)
+def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, policy_root: Path,
+                   check_states: bool = True) -> dict[str, dict]:
+    """The changes admitting `submission_id` with `decisions`. Unless `check_states` is false, the state before and
+    after must both be valid; a caller re-deriving an admission whose result is validated anyway skips that."""
+    if check_states:
+        validate_state(state, policy_root)
     idx = indexes(state)
     fail(submission_id in idx.get('submission', {}), f'Unknown contribution: {submission_id}')
     p = idx['submission'][submission_id]
@@ -80,7 +84,7 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
         fail(decisions.get('expected_model_sha256') == model_digest(state), 'Stale model snapshot')
     expected = {c['id'] for c in p['claims']}
     fail(set(decisions['claims']) == expected, 'Decisions must cover every candidate exactly once')
-    after = copy.deepcopy(state)
+    after = dict(state)
     changes: dict[str, dict] = {}
     maps = {group: {} for group in PREFIX}
     for group in ('sources', 'evidence', 'graph', 'questions'):
@@ -99,7 +103,7 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
     def differs(candidate: dict, cid: str, owned: bool = False) -> str | None:
         """Why the candidate cannot join the claim: its envelope's spans do not fit the claim's statement, or its
         envelope or time scope differs from what this admission has already given the claim, or, before that, from
-        the claim itself unless this run created it; else None."""
+        the claim itself unless this run is the claim's only support; else None."""
         envelope, scope = comparable(envelope_of(candidate)), temporal_scope(candidate.get('valid_time'))
         if envelope is not None and not spans_fit(candidate['envelope'], current_claims[cid]['statement']):
             return 'envelope_differs'
@@ -157,22 +161,21 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
 
     def without_run(claim: dict) -> None:
         provenance = claim.get('envelope', {}).get('provenance')
-        if not provenance:
-            return
         for name, own in (('evidence_ids', run_evidence), ('source_ids', run_sources)):
-            if name in provenance:
+            if provenance and name in provenance:
                 provenance[name] = [v for v in provenance[name] if v not in own]
                 if not provenance[name]:
                     provenance.pop(name)
+        if 'valid_time' in claim:
+            for interval in claim['valid_time']['intervals']:
+                interval['evidence_ids'] = [v for v in interval['evidence_ids'] if v not in run_evidence]
+            claim['valid_time']['intervals'] = [i for i in claim['valid_time']['intervals'] if i['evidence_ids']]
+            if not claim['valid_time']['intervals'] and claim['valid_time']['status'] != 'unknown':
+                claim.pop('valid_time')
 
     for cid in before:
         current_claims[cid]['evidence_ids'] = list(base[cid])
         without_run(current_claims[cid])
-
-    kept_closures = idx.get('edition_closure', {})
-    created_here = {d['claim_id'] for number in range(1, edition)
-                    for d in kept_closures.get(f"{submission_id.replace('RUN-', 'BC-')}/{number}", {}).get('claim_dispositions', [])
-                    if d['disposition'] == 'created'}
 
     for c in p['claims']:
         d = decisions['claims'][c['id']]
@@ -183,7 +186,7 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
         if c['id'] in earlier:
             target, sent = earlier[c['id']], sent_before.get(c['id'])
             same = sent is not None and normalized(sent['statement']) == normalized(c['statement'])
-            owned = target in created_here
+            owned = not base[target]
             changed = ('statement_changed' if not same else 'class_changed' if sent['class'] != c['class'] else
                        'uncertainty_changed' if sent['uncertainty'] != c['uncertainty'] else differs(c, target, owned))
             if action in ('accept', 'merge') and changed is None:
@@ -298,8 +301,9 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
         rec['edition'] = {'submission_id': submission_id, 'number': edition}
         if not base[target]:
             rec['evidence_ids'] = list(before[target]['evidence_ids'])
-            if 'envelope' in before[target]:
-                rec['envelope'] = copy.deepcopy(before[target]['envelope'])
+            for name in ('envelope', 'valid_time'):
+                if name in before[target]:
+                    rec[name] = copy.deepcopy(before[target][name])
             rec['state'] = 'withdrawn'
             if target in replacement:
                 rec['replaced_by'] = replacement[target]
@@ -384,7 +388,7 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
         operations = operations + supplied
         changes.update({path: record for path, record in operation_changes.items() if state.get(path) != record})
     categorized = {mode: {g: [] for g in FAMILIES} for mode in ('created', 'updated')}
-    for path in changes:
+    for path in sorted(changes):
         categorized['updated' if path in state else 'created'][path.split('/')[0]].append(path)
     assessments = []
     admitted = {d['candidate_id'] for d in dispositions if d['claim_id'] is not None}
@@ -438,7 +442,8 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
             closure['releases'] = releases
         set_record(edition_path('edition_closure', closure['id'], edition), closure)
     set_record(closed_path, closure)
-    validate_state(after, policy_root)
+    if check_states:
+        validate_state(after, policy_root)
     check_merges(state, after)
     return changes
 
