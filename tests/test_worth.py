@@ -263,6 +263,27 @@ class LowUncertaintyTests(unittest.TestCase):
         with self.assertRaisesRegex(Invalid, r'Duplicate entries in T-[0-9a-f]{32}\.records'):
             validate_state(s, ROOT, True)
 
+    def test_a_new_claim_below_the_floor_on_combined_records_starts_at_medium(self):
+        from test_editions import delta
+        first = two_studies(30)
+        first['claims'][0]['uncertainty'] = 'high'
+        base = admitted(first)
+        later = two_studies(10, '2' * 32)
+        later['claims'][0]['statement'] += ' Synthetic variant.'
+        state = copy.deepcopy(base)
+        admit(state, later)
+        validate_state(state, ROOT, True)
+        delta(base, state)
+        closure = state['briefs/closed/BC-' + '2' * 32 + '.yaml']
+        item, = closure['worth_reassessments']
+        cid = item['claim_id']
+        self.assertIsNone(item['operation_id'])
+        self.assertEqual(closure['model_operations'], [])
+        self.assertEqual(item['worth']['decimal'], '1.5385')
+        self.assertEqual(later['claims'][0]['uncertainty'], 'low')
+        self.assertEqual(state[f'claims/{cid}.yaml']['uncertainty'], 'medium')
+        self.assertIn(cid, awaiting_reassessment(state))
+
     def test_a_later_run_revealing_sharing_holds_the_claim_at_medium_for_maintenance(self):
         s = admitted(two_studies(10))
         [claim] = records(s, 'claims')

@@ -48,7 +48,9 @@ def awaiting_reassessment(state: dict) -> dict[str, str]:
         for item in closure.get('worth_reassessments', []):
             claim_id = item['claim_id']
             reviewed = reviewed_after(maintenance, claim_id, closure)
-            if current.get(claim_id) == receipt_ref(closure) + '#' + item['operation_id'] and not reviewed:
+            operation = item['operation_id']
+            expected = receipt_ref(closure) + '#' + operation if operation else None
+            if current.get(claim_id) == expected and not reviewed:
                 waiting[claim_id] = (f"{claim_id}: held at medium because run {item['submission_id']} edition "
                                      f"{item['edition']} put its studies at a worth of {item['worth']['decimal']}; "
                                      'reassess its uncertainty')

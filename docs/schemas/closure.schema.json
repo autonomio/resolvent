@@ -357,7 +357,8 @@
             "pattern": "^C-[0-9a-f]{32}$"
           },
           "operation_id": {
-            "type": "string",
+            "description": "Null when the combined evidence puts a new claim at medium on admission.",
+            "type": ["string", "null"],
             "minLength": 1
           },
           "submission_id": {

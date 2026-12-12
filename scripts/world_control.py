@@ -158,12 +158,16 @@ def admission_changes(state: dict[str, dict], submission_id: str, decisions: dic
     for claim_id in lowered_claims(canonical_claims, canonical_studies):
         claim = canonical_claims[claim_id]
         report = claim_worth_report(claim, canonical_studies.__getitem__)
-        operation_id = 'worth-' + claim_id.lower()
-        worth_operations.append({
-            'id': operation_id, 'kind': 'reassessment', 'subject_ids': [claim_id], 'basis_ids': [submission_id],
-            'uncertainty': 'medium', 'predecessors': {claim_id: current.get(claim_id)},
-            'reason': (f"Run {submission_id} edition {edition} puts this claim's studies at a worth of {report['decimal']}, "
-                       'below the 1.8 that low uncertainty needs; it is held at medium until maintenance reassesses it.')})
+        operation_id = None
+        if claim_id not in idx.get('claims', {}):
+            set_record(f'claims/{claim_id}.yaml', {**claim, 'uncertainty': 'medium'})
+        else:
+            operation_id = 'worth-' + claim_id.lower()
+            worth_operations.append({
+                'id': operation_id, 'kind': 'reassessment', 'subject_ids': [claim_id], 'basis_ids': [submission_id],
+                'uncertainty': 'medium', 'predecessors': {claim_id: current.get(claim_id)},
+                'reason': (f"Run {submission_id} edition {edition} puts this claim's studies at a worth of {report['decimal']}, "
+                           'below the 1.8 that low uncertainty needs; it is held at medium until maintenance reassesses it.')})
         reassessments.append({'claim_id': claim_id, 'operation_id': operation_id, 'submission_id': submission_id,
                               'edition': edition, 'uncertainty_before': 'low', 'uncertainty_after': 'medium',
                               'worth': report,

@@ -564,6 +564,12 @@ with no envelope, or an envelope without `design`, keeps the rule of independent
 inspected evidence. `independent` is deprecated for claims that name their
 studies.
 
+A run may propose low uncertainty for a new claim whose studies overlap more
+than the run reports. If the combined records put worth below 1.8, the claim
+starts at medium. The closure records the proposed grade, the initial grade
+and the calculation in `worth_reassessments`. Its `operation_id` is null because
+the claim had no previous grade. Maintenance reviews the claim.
+
 A later run can reveal sharing that lowers an existing low claim's worth below 1.8.
 The run is still admitted. Its admission lowers each such claim to medium through a
 reassessment operation in its closure, so the claim reads as medium everywhere from

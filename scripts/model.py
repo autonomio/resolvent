@@ -664,6 +664,10 @@ def check_closure(c: dict, p: dict, claims: dict[str, dict], state: dict[str, di
         fail(all(set(pair["study_ids"]) <= listed for pair in item["worth"]["pairs"])
              and all({s["study_id"], s["other_study_id"]} <= listed for s in item["sharing"]),
              f"{sid}: a worth reassessment of {item['claim_id']} pairs studies it does not list")
+        if item["operation_id"] is None:
+            fail(f"claims/{item['claim_id']}.yaml" in c["created"]["claims"],
+                 f"{sid}: only a new claim can start at medium without a reassessment operation")
+            continue
         fail(any(op["id"] == item["operation_id"] and op["kind"] == "reassessment" and item["claim_id"] in op["subject_ids"]
                  for op in c.get("model_operations", [])),
              f"{sid}: the worth reassessment of {item['claim_id']} names no reassessment of it in the closure")
