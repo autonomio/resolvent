@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 
-from scripts.model import family
+from scripts.model import CLOSURES, admitted_input_path, family, provenance_items
 from scripts.temporal import temporal_scope
 
 FIELDS = {'uncertainty', 'uncertainty_review', 'freshness'}
@@ -215,17 +215,17 @@ def supplied_assessments(provenance, claims, read=lambda run: run):
     Preserved writer/auditor metadata and horizons are reported beside, never applied to, the grade.
     """
     result = {cid: [] for cid in claims}
-    runs = {r['id']: r for path, r in provenance.items() if family(path) == 'submission'}
-    for path, receipt in provenance.items():
-        if family(path) == 'closure':
-            run = read(runs[receipt['submission_id']])
+    for path, receipt in sorted(provenance_items(provenance)):
+        if family(path) in CLOSURES:
+            run = read(provenance[admitted_input_path(receipt)])
+            ref = run['id'] + (f"/{receipt['edition']}" if 'edition' in receipt else '')
             candidates = {r['id']: r for r in run['claims']}
             reported = report(run, claims)
             for disposition in receipt['claim_dispositions']:
                 cid = disposition['claim_id']
                 if cid is not None:
                     candidate = candidates[disposition['candidate_id']]
-                    result[cid].append({'id': run['id'] + '#' + candidate['id'],
+                    result[cid].append({'id': ref + '#' + candidate['id'],
                         'kind': 'supplied_assessment', 'uncertainty': candidate['uncertainty'],
                         'disposition': disposition['disposition'], **reported.get(candidate['id'], {})})
     return result
@@ -234,8 +234,10 @@ def supplied_assessments(provenance, claims, read=lambda run: run):
 def reviewed_claims(idx):
     """Admitted claim IDs whose candidates carried an `uncertainty_review`, with those runs."""
     result = {}
-    for closure in idx.get('closure', {}).values():
-        run = idx['submission'][closure['submission_id']]
+    legacy = (c for c in idx.get('closure', {}).values() if 'edition' not in c)
+    for closure in (*legacy, *idx.get('edition_closure', {}).values()):
+        rid = closure['submission_id']
+        run = idx['edition'][f"{rid}/{closure['edition']}"] if 'edition' in closure else idx['submission'][rid]
         entries = run['method_metadata'].get('claim_metadata')
         for d in closure['claim_dispositions'] if isinstance(entries, dict) else ():
             entry = entries.get(d['candidate_id'])

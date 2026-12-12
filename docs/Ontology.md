@@ -430,7 +430,9 @@ edition has its own closure at `briefs/closed/editions/BC-x/<n>.yaml`; the closu
 of the latest admitted edition is also at `briefs/closed/BC-x.yaml`. A closure of
 a 1.4 contribution is closure schema 1.3 and names its `edition`. The next edition
 can be sent once the one before it is closed; until it is admitted, the run awaits
-admission. Earlier editions and their closures never change.
+admission. Earlier editions and their closures never change. A query reads each
+closure once, alongside the edition it admitted. If an author later changes a
+rejected claim, the research record still shows the words the reviewer rejected.
 
 Each claim a 1.4 contribution creates or changes records that edition in
 `edition`. A later edition treats each claim the run sent before as follows:

@@ -211,6 +211,23 @@ def edition_path(kind: str, record_id: str, number: int) -> str:
     return EDITION_FAMILIES[kind][1].format(record_id, number)
 
 
+CLOSURES = ('closure', 'edition_closure')
+
+
+def provenance_items(provenance):
+    """Read each closure once, at its permanent path."""
+    for path, record in provenance.items():
+        if family(path) != 'closure' or 'edition' not in record:
+            yield path, record
+
+
+def admitted_input_path(receipt):
+    run = receipt['submission_id']
+    if 'edition' in receipt:
+        return edition_path('edition', run, receipt['edition'])
+    return f'input-artefacts/{run}.json'
+
+
 def by_id(state: dict[str, dict]) -> dict[str, dict]:
     """Every record by its ID, leaving out the kept copies of editions and their closures, which share the IDs of the
     contribution and its closure."""

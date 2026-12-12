@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 from scripts.build_knowledge import json_bytes, sha256
-from scripts.model import CANONICAL_ROOTS, Invalid, family
+from scripts.model import CANONICAL_ROOTS, CLOSURES, Invalid, family, provenance_items
 from scripts.model_context import claim_graph_links, source_ancestors
 from scripts.model_operations import current_assessments, equivalence_groups, model_digest, operation_records
 from scripts.multipart import multipart_parts
@@ -72,13 +72,13 @@ def compile_index(projected, manifest):
         return claim_assessment(groups[group_id], records['claims'], active, supplied, 100, 0)
 
     related, by_run = defaultdict(set), defaultdict(list)
-    for path, record in provenance.items():
+    for path, record in provenance_items(provenance):
         kind = family(path)
-        if kind == 'submission':
+        if kind in ('submission', 'edition'):
             by_run[record['id']].append(path)
         if 'submission_id' in record:
             by_run[record['submission_id']].append(path)
-        if kind in ('closure', 'maintenance'):
+        if kind in (*CLOSURES, 'maintenance'):
             for touched in record['touched_files']:
                 if family(touched) in CANONICAL_ROOTS:
                     related[Path(touched).stem].add(path)
@@ -233,7 +233,7 @@ class ResearchReader:
             return self.row('reference', reference_pointer, reference) or ()
         paths = {path for question in question_paths
                  for path in self.record(Path(question).stem)['provenance']}
-        receipts = (self.provenance(path) for path in paths if family(path) == 'closure')
+        receipts = (self.provenance(path) for path in paths if family(path) in CLOSURES)
         return {item['submission_id'] for item in receipts
                 if question_paths.intersection(item['touched_files'])}
 
@@ -248,7 +248,7 @@ class ResearchReader:
         paths = {path for ids in grouped.values() for identity in ids
                  for path in self.record(identity)['provenance']}
         history = {path: self.provenance(path) for path in paths}
-        runs = {item['submission_id'] for path, item in history.items() if family(path) == 'closure'}
+        runs = {item['submission_id'] for path, item in history.items() if family(path) in CLOSURES}
         add_run_lineage(history, runs, self)
         return history
 

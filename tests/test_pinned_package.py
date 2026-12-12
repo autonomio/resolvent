@@ -357,6 +357,30 @@ class PinnedPackageTests(unittest.TestCase):
 
     @mock.patch.object(build_knowledge, 'ROOT', PROTOCOL_1_4)
     @mock.patch('scripts.query_knowledge.ROOT', PROTOCOL_1_4)
+    def test_each_closure_uses_its_own_candidates_once(self):
+        p = first()
+        p['method_metadata']['external'] = {'question': 'external-question-9'}
+        choices = decisions(p)
+        choices['claims']['c2']['action'] = 'reject'
+        del choices['connection_review']['c2']
+        state = state_for(p)
+        state.update(world_control.plan_admission(state, RUN, choices, PROTOCOL_1_4))
+        admit_edition(state, following(p, second))
+        packages = self.packages(state, scoped=True)
+        index_pin = hashlib.sha256((packages.pinned_dir / HEADER).read_bytes()).hexdigest()
+        scoped = ScopedResearch(packages.pinned_dir, packages.pin, index_pin)
+        for view in (packages.inline, packages.pinned, scoped):
+            result = view.research_state('external-question-9', repository='example/world',
+                                         reference_pointer=POINTER, source_repo=packages.repo, complete=True)
+            self.assertEqual([r['path'].split('/')[-1] for r in result['provenance']['receipts']], ['1.yaml', '2.yaml'])
+            rejected, = result['rejected_deferred_findings']
+            self.assertEqual(rejected['claims'], [p['claims'][1]])
+        for view in (packages.inline, packages.pinned):
+            ids = [a['id'] for entries in view.supplied_assessments.values() for a in entries]
+            self.assertCountEqual(ids, [RUN + ref for ref in ('/1#c1', '/1#c3', '/2#c1', '/2#c2')])
+
+    @mock.patch.object(build_knowledge, 'ROOT', PROTOCOL_1_4)
+    @mock.patch('scripts.query_knowledge.ROOT', PROTOCOL_1_4)
     def test_every_edition_of_a_run_is_pinned_by_its_input_hash(self):
         state = admit_edition({}, first())
         admit_edition(state, following(state[f'input-artefacts/{RUN}.json'], second))

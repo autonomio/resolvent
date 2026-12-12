@@ -17,7 +17,8 @@ from scripts.build_knowledge import (
     sha256,
 )
 from scripts.model import (
-    CANONICAL_ROOTS, MAX_FILE_BYTES, Invalid, digest, family, parse_data, safe_relative, unique_pairs, validate_state,
+    CANONICAL_ROOTS, CLOSURES, MAX_FILE_BYTES, Invalid, digest, family, parse_data, provenance_items,
+    safe_relative, unique_pairs, validate_state,
 )
 from scripts.model_operations import current_assessments, equivalence_groups, model_digest, operation_records
 from scripts.studies import claim_worth_report
@@ -318,14 +319,14 @@ class Knowledge:
         provenance = self.knowledge['provenance']
         selected, runs = {}, set()
         relevant_ids=set().union(*ids.values())
-        for path, item in provenance.items():
+        for path, item in provenance_items(provenance):
             kind = family(path)
-            if ((kind == 'closure' and paths.intersection(item['touched_files'])) or
+            if ((kind in CLOSURES and paths.intersection(item['touched_files'])) or
                     (kind == 'maintenance' and (paths.intersection(item['touched_files']) or
                                                ids['claims'].intersection(item['claim_ids']))) or
                     any(relevant_ids.intersection(op['subject_ids']) for op in item.get('model_operations',[]))):
                 selected[path] = item
-                if kind == 'closure':
+                if kind in CLOSURES:
                     runs.add(item['submission_id'])
         submissions = {item['id']: item for path, item in provenance.items() if family(path) == 'submission'}
         pending = list(runs)
@@ -334,8 +335,8 @@ class Knowledge:
             if parent is not None and parent not in runs:
                 runs.add(parent)
                 pending.append(parent)
-        for path, item in provenance.items():
-            if item.get('submission_id') in runs or (family(path) == 'submission' and item['id'] in runs):
+        for path, item in provenance_items(provenance):
+            if item.get('submission_id') in runs or (family(path) in ('submission', 'edition') and item['id'] in runs):
                 selected[path] = item
         return selected
 
