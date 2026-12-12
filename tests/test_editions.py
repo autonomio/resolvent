@@ -330,6 +330,25 @@ class EditionAdmissionTests(unittest.TestCase):
         self.assertEqual(joined['envelope']['provenance']['evidence_ids'], joined['evidence_ids'])
         self.assertNotIn(canonical_id(other['id'], 'evidence', 'e1'), joined['evidence_ids'])
 
+    def test_a_study_can_still_match_through_an_identifier_only_the_prior_edition_reported(self):
+        p, q = enveloped(), enveloped(token='2' * 32)
+        q['studies'][0]['identifiers']['reports'] = [{'main': True, 'pmid': 'pmid:7777'}]
+        base = admit(admit({}, p), q)
+
+        def revise(sent):
+            key = 'pmid:32000001'
+            sent['studies'][0].update(id=key, identifiers={'registrations': [], 'reports': [{'main': True, 'pmid': key}]})
+            envelope = sent['claims'][0]['envelope']
+            envelope['design']['study_ids'] = [key]
+            envelope['assessments'][0]['study_id'] = key
+
+        after = admit(copy.deepcopy(base), following(p, revise))
+        delta(base, after)
+        [study] = records(after, 'studies')
+        self.assertEqual(study['matches'][-1]['basis'], ['pmid:32000001'])
+        [joined] = records(after, 'claims')
+        self.assertEqual(joined['envelope']['design']['study_ids'], [study['id']])
+
     def test_either_run_can_leave_a_shared_envelope_without_changing_the_other_runs_claim(self):
         for creator_changes in (True, False):
             for remove in (True, False):

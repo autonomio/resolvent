@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Callable
-from typing import Any
 
 from scripts import envelopes, model
 from scripts.worth import LOW_FLOOR, Worth, matches_outcome, worth, worth_report
@@ -127,13 +126,10 @@ def canonical_record(record_id: str, study: dict, submission_id: str, edition: i
 
 
 def joined_record(record: dict, study: dict, submission_id: str, edition: int) -> dict:
-    """The canonical record with one more run's record of the same study: the key is reassigned in registry order over
-    every record, the other identifiers stay aliases, and the match is logged with the identifiers it rested on. A
-    later edition of a run replaces that run's earlier record; it is logged as a match only when another run's record
-    is there to match."""
+    """Match against the identifiers held before the incoming edition replaces its earlier record."""
     result = copy.deepcopy(record)
-    others = [r for r in result['records'] if r['submission_id'] != submission_id or r['edition'] == edition]
-    known = set(registry_order([r['study'] for r in others])) if others else set()
+    known = {record['key'], *record['aliases']}
+    others = [r for r in result['records'] if r['submission_id'] != submission_id]
     result['records'] = [*others, {'submission_id': submission_id, 'edition': edition, 'study': copy.deepcopy(study)}]
     ordered = registry_order([r['study'] for r in result['records']])
     result['key'], result['aliases'] = ordered[0], ordered[1:]
@@ -154,7 +150,7 @@ def owners(records: dict[str, dict]) -> dict[str, str]:
     return {key: record['id'] for record in records.values() for key in [record['key'], *record['aliases']]}
 
 
-def planned_studies(existing: dict[str, dict], studies: list[dict], new_id: Any, submission_id: str,
+def planned_studies(existing: dict[str, dict], studies: list[dict], new_id: Callable[[str], str], submission_id: str,
                     edition: int) -> tuple[dict[str, str], dict[str, dict]]:
     """Where each sent study goes: the canonical record it shares identifiers with, or a new one. A study sharing
     identifiers with more than one record, or two sent studies resolving to one record, are never matched
@@ -167,16 +163,15 @@ def planned_studies(existing: dict[str, dict], studies: list[dict], new_id: Any,
         found = sorted({resolved[k] for k in identifier_keys(study) if k in resolved})
         model.fail(len(found) <= 1, f"{study['id']}: shares identifiers with study records {', '.join(found)}; "
                                     'a person decides which study it is')
-        model.fail(not found or found[0] not in mapping.values(),
-                   f"{study['id']}: resolves to study record {found[0] if found else ''}, as another study this "
-                   'contribution sends does; a person decides whether they are one study')
+        rid = found[0] if found else new_id(study['id'])
+        model.fail(rid not in written, f"{study['id']}: resolves to study record {rid}, as another study this "
+                                       'contribution sends does; a person decides whether they are one study')
+        mapping[study['id']] = rid
         if found:
-            record = written.get(found[0], existing[found[0]])
-            written[found[0]] = joined_record(record, study, submission_id, edition)
-            mapping[study['id']] = found[0]
+            written[rid] = joined_record(existing[rid], study, submission_id, edition)
         else:
-            mapping[study['id']] = new_id(study['id'])
-            written[mapping[study['id']]] = canonical_record(mapping[study['id']], study, submission_id, edition)
+            model.fail(rid not in existing, f"{study['id']}: a different study already uses record {rid}")
+            written[rid] = canonical_record(rid, study, submission_id, edition)
     for record_id, record in existing.items():
         if record_id in written:
             continue
