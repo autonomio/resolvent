@@ -60,14 +60,14 @@ def check_studies(p: dict) -> None:
             owner[key] = study['id']
 
 
-def check_canonical(claims: dict[str, dict], studies: dict[str, dict], evidence: dict[str, dict],
-                    sources: dict[str, dict], sent: Callable[[str, int], dict | None],
-                    admitted: Callable[[str], int]) -> None:
+def check_canonical(claims: dict[str, dict], studies: dict[str, dict], sources: dict[str, dict],
+                    admitted: dict[str, int], sent: Callable[[str, int], dict | None]) -> None:
     """Every identifier resolves to one study record; each record holds studies its runs' editions sent, each run's
     from its latest admitted edition or withdrawn by the next edition and not sent since; each match names a study
     that edition sent, matched on that study's identifiers; and every canonical envelope's references resolve and its
     numbers hold."""
     owner: dict[str, str] = {}
+    held = set()
     for record in studies.values():
         model.no_duplicates([kept['submission_id'] for kept in record['records']], f"{record['id']}.records")
         model.fail([record['key'], *record['aliases']] == registry_order([kept['study'] for kept in record['records']]),
@@ -94,8 +94,9 @@ def check_canonical(claims: dict[str, dict], studies: dict[str, dict], evidence:
                            f"{entry['submission_id']} did not send")
         identifiers = {record['key'], *record['aliases']}
         for kept in record['records']:
-            run, latest = kept['submission_id'], admitted(kept['submission_id'])
+            run, latest = kept['submission_id'], admitted.get(kept['submission_id'], 0)
             if 'withdrawn_in' not in kept:
+                held.add((run, kept['study']['id']))
                 model.fail(kept['edition'] == latest,
                            f"{record['id']}: holds edition {kept['edition']} of {run}, whose latest admitted edition is {latest}")
                 continue
@@ -109,6 +110,9 @@ def check_canonical(claims: dict[str, dict], studies: dict[str, dict], evidence:
         for key in [record['key'], *record['aliases']]:
             model.fail(key not in owner, f"{record['id']}: identifier {key} also resolves to {owner.get(key)}")
             owner[key] = record['id']
+    for run, number in admitted.items():
+        for study in (sent(run, number) or {}).get('studies', []):
+            model.fail((run, study['id']) in held, f"{run}: no record holds study {study['id']} from edition {number}")
     for claim in claims.values():
         envelopes.check(claim, studies.keys(), sources.keys(), canonical=True)
         for entry in claim.get('history', []):

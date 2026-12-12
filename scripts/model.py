@@ -462,9 +462,9 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
         check_ancestry(source, set(sources))
     acyclic([(source['id'], parent) for source in sources.values()
              for parent in source.get('ancestry', {}).get('parent_source_ids', [])], 'source ancestry')
-    studies.check_canonical(claims, idx.get("studies", {}), evidence, sources,
-                            lambda run, number: edition_input(idx, submissions, run, number),
-                            lambda run: admitted_edition(idx.get("closure", {}), run))
+    admitted = {c["submission_id"]: c["edition"] for c in idx.get("closure", {}).values() if "edition" in c}
+    studies.check_canonical(claims, idx.get("studies", {}), sources, admitted,
+                            lambda run, number: edition_input(idx, submissions, run, number))
     canonical_studies = {i: studies.counted(record) for i, record in idx.get("studies", {}).items()}
     study_owners = studies.owners(idx.get("studies", {}))
     for c in claims.values():

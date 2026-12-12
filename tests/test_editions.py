@@ -625,6 +625,15 @@ class EditionAdmissionTests(unittest.TestCase):
         with self.assertRaisesRegex(Invalid, 'differs from every admitted edition of the parent'):
             validate_state(sent(copy.deepcopy(s), stray), ROOT)
 
+    def test_a_shared_study_keeps_the_latest_record_from_each_run(self):
+        state = admit({}, enveloped())
+        other = enveloped(token='2' * 32)
+        admit(state, other)
+        record, = records(state, 'studies')
+        record['records'] = [r for r in record['records'] if r['submission_id'] != other['id']]
+        with self.assertRaisesRegex(Invalid, 'no record holds study'):
+            validate_state(state, ROOT, True)
+
     def test_a_study_record_holds_one_record_of_each_run(self):
         p = enveloped()
         s = admit({}, p)
