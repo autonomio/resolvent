@@ -218,10 +218,12 @@ def check_envelopes(p: dict) -> None:
 
 
 def check_canonical(claims: dict[str, dict], studies: dict[str, dict], evidence: dict[str, dict],
-                    sources: dict[str, dict], sent: Callable[[str, int], dict | None]) -> None:
-    """Every identifier resolves to one study record; each record holds studies its runs' editions sent, and each
-    match names a study that edition sent, matched on that study's identifiers; and every canonical envelope's
-    references resolve and its numbers hold."""
+                    sources: dict[str, dict], sent: Callable[[str, int], dict | None],
+                    admitted: Callable[[str], int]) -> None:
+    """Every identifier resolves to one study record; each record holds studies its runs' editions sent, each run's
+    from its latest admitted edition or withdrawn by the next edition and not sent since; each match names a study
+    that edition sent, matched on that study's identifiers; and every canonical envelope's references resolve and its
+    numbers hold."""
     owner: dict[str, str] = {}
     for record in studies.values():
         model.no_duplicates([kept['submission_id'] for kept in record['records']], f"{record['id']}.records")
@@ -247,6 +249,20 @@ def check_canonical(claims: dict[str, dict], studies: dict[str, dict], evidence:
                 model.fail(matched is not None and set(entry['basis']) <= set(identifier_keys(matched)),
                            f"{record['id']}: a match names a study or identifiers edition {entry['edition']} of "
                            f"{entry['submission_id']} did not send")
+        identifiers = {record['key'], *record['aliases']}
+        for kept in record['records']:
+            run, latest = kept['submission_id'], admitted(kept['submission_id'])
+            if 'withdrawn_in' not in kept:
+                model.fail(kept['edition'] == latest,
+                           f"{record['id']}: holds edition {kept['edition']} of {run}, whose latest admitted edition is {latest}")
+                continue
+            model.fail(kept['withdrawn_in'] == kept['edition'] + 1 and kept['withdrawn_in'] <= latest,
+                       f"{record['id']}: a record of edition {kept['edition']} is withdrawn in edition {kept['withdrawn_in']}")
+            for number in range(kept['withdrawn_in'], latest + 1):
+                resent = [study['id'] for study in (sent(run, number) or {}).get('studies', [])
+                          if identifiers & set(identifier_keys(study))]
+                model.fail(not resent, f"{record['id']}: withdrawn in edition {kept['withdrawn_in']} of {run}, "
+                                       f"but edition {number} sends it as {', '.join(resent)}")
         for key in [record['key'], *record['aliases']]:
             model.fail(key not in owner, f"{record['id']}: identifier {key} also resolves to {owner.get(key)}")
             owner[key] = record['id']

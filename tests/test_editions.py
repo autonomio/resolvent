@@ -423,6 +423,35 @@ class EditionAdmissionTests(unittest.TestCase):
                 with self.assertRaisesRegex(Invalid, message):
                     validate_state(changed, ROOT, True)
 
+    def test_an_editions_closure_updates_and_releases_only_what_its_previous_edition_held(self):
+        s = admit({}, first())
+        admit(s, following(s[f'input-artefacts/{RUN}.json'], second))
+        validate_state(s, ROOT, True)
+        others = {d['claim_id'] for d in s[CLOSURE]['claim_dispositions'] if d['claim_id']}
+
+        def closures(change):
+            t = copy.deepcopy(s)
+            change(t[CLOSURE])
+            t[edition_path('edition_closure', t[CLOSURE]['id'], 2)] = t[CLOSURE]
+            return t
+
+        def retarget(c):
+            d = next(d for d in c['claim_dispositions'] if d['disposition'] == 'updated')
+            d['claim_id'] = next(cid for cid in others if cid != d['claim_id'])
+
+        def unreleased(c):
+            dropped = c['releases'].pop(next(i for i, r in enumerate(c['releases']) if r['reason'] == 'missing'))
+            c['counts']['withdrawn_claims' if dropped['withdrawn'] else 'released_claims'] -= 1
+
+        def admitted_instead(c):
+            next(r for r in c['releases'] if r['reason'] == 'missing')['reason'] = 'not_admitted'
+
+        for change, message in ((retarget, 'did not hold in the previous edition'),
+                                (unreleased, 'releases other claims than those the previous edition held'),
+                                (admitted_instead, 'as not admitted, but no candidate that held it is sent again')):
+            with self.subTest(message), self.assertRaisesRegex(Invalid, message):
+                validate_state(closures(change), ROOT, True)
+
     def test_a_correction_to_an_earlier_edition_survives_later_editions(self):
         s = admit({}, first())
         parent = s[f'input-artefacts/{RUN}.json']
@@ -472,6 +501,25 @@ class EditionAdmissionTests(unittest.TestCase):
         self.assertEqual([r.get('withdrawn_in') for r in kept['records']], [2])
         named = {'envelope': {'design': {'study_ids': [record['id']]}}}
         self.assertEqual(canonical_worth(named, {record['id']: kept}), canonical_worth(named, {record['id']: {**kept, 'records': []}}))
+
+    def test_a_run_holds_its_latest_record_of_a_study_or_one_withdrawn_by_the_next_edition(self):
+        p = enveloped()
+        dropped = admit({}, p)
+
+        def without(q):
+            del q['studies']
+            del q['claims'][0]['envelope']
+        admit(dropped, following(p, without))
+        resent = admit(admit({}, p), following(p, lambda q: None))
+        for state, change, message in (
+                (dropped, lambda r: r.pop('withdrawn_in'), 'holds edition 1 of RUN-[0-9a-f]{32}, whose latest admitted edition is 2'),
+                (resent, lambda r: r.update(edition=1, withdrawn_in=2), 'withdrawn in edition 2 of RUN-[0-9a-f]{32}, but edition 2 sends it')):
+            with self.subTest(message):
+                changed = copy.deepcopy(state)
+                [record] = records(changed, 'studies')
+                change(record['records'][0])
+                with self.assertRaisesRegex(Invalid, message):
+                    validate_state(changed, ROOT, True)
 
     def test_a_dropped_study_no_longer_decides_whether_another_runs_claim_can_be_low(self):
         x = two_studies(50, token='5' * 32)
@@ -623,6 +671,31 @@ class EditionDeltaTests(unittest.TestCase):
         admitted = admit(copy.deepcopy(sent_only), self.ed2)
         delta(sent_only, admitted)
         delta(self.base, admitted)
+
+    def test_a_new_release_names_its_dependents_and_leaves_the_run_none_of_its_evidence(self):
+        s = admit({}, first())
+        other = contribution(token='3' * 32)
+        other['claims'][0].update(statement='The synthetic value is 7.', **{'class': 'hypothesis'})
+        admit(s, other)
+        admit(s, leaning_on(s, 'c3'))
+        base = copy.deepcopy(s)
+        admit(s, following(s[f'input-artefacts/{RUN}.json'], lambda q: q['claims'].pop(0) and q['claims'].pop(1)))
+        delta(base, s)
+        kept, gone = claim(s, RUN, 'c1')['id'], claim(s, RUN, 'c3')['id']
+        own = canonical_id(RUN, 'evidence', 'e1')
+
+        def released(t, target, change):
+            change(next(r for r in t[CLOSURE]['releases'] if r['claim_id'] == target))
+            t[edition_path('edition_closure', t[CLOSURE]['id'], 2)] = t[CLOSURE]
+
+        for change, message in (
+                (lambda t: released(t, gone, lambda r: r.update(dependents=[])), 'naming dependents \\[\\]'),
+                (lambda t: t[f'claims/{kept}.yaml']['evidence_ids'].append(own), "still holds the run's evidence")):
+            with self.subTest(message):
+                changed = copy.deepcopy(s)
+                change(changed)
+                with self.assertRaisesRegex(Invalid, message):
+                    delta(base, changed)
 
     def test_earlier_editions_and_their_closures_never_change(self):
         admitted = admit(sent(copy.deepcopy(self.base), self.ed2), self.ed2)

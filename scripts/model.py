@@ -440,7 +440,8 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
     acyclic([(source['id'], parent) for source in sources.values()
              for parent in source.get('ancestry', {}).get('parent_source_ids', [])], 'source ancestry')
     studies.check_canonical(claims, idx.get("studies", {}), evidence, sources,
-                            lambda run, number: edition_input(idx, submissions, run, number))
+                            lambda run, number: edition_input(idx, submissions, run, number),
+                            lambda run: admitted_edition(idx.get("closure", {}), run))
     canonical_studies = {i: studies.counted(record) for i, record in idx.get("studies", {}).items()}
     for c in claims.values():
         check_temporal(c)
@@ -508,6 +509,11 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
     for record in idx.get("edition_closure", {}).values():
         if record != closures.get(record["id"]):
             check_closure(record, idx["edition"][f"{record['submission_id']}/{record['edition']}"], claims, state)
+    for key, record in sorted(idx.get("edition_closure", {}).items()):
+        run, number = record["submission_id"], record["edition"]
+        check_edition_closure(record, idx["edition"][f"{run}/{number}"],
+                              (idx["edition"][f"{run}/{number - 1}"], idx["edition_closure"][f"{record['id']}/{number - 1}"])
+                              if number > 1 else None)
     for p in submissions.values():
         if "report_passage_target" in p:
             parent = p["parent_run_id"].replace("RUN-", "BC-")
@@ -614,6 +620,43 @@ def check_closure(c: dict, p: dict, claims: dict[str, dict], state: dict[str, di
     fail(set(touched) == set(c["touched_files"]), f"{sid}: closure touched-files mismatch")
 
 
+def check_edition_closure(record: dict, sent: dict, previous: tuple[dict, dict] | None) -> None:
+    """An edition's closure updates in place only a claim its candidate held in the previous edition, sent again with
+    the same statement, class and uncertainty; and it releases exactly the claims the previous edition held that this
+    one holds no longer, as missing only when none of the candidates that held the claim is sent again."""
+    run, number = record["submission_id"], record["edition"]
+    earlier: dict[str, str] = {}
+    sent_before: dict[str, dict] = {}
+    if previous is not None:
+        earlier = {d["candidate_id"]: d["claim_id"] for d in previous[1]["claim_dispositions"] if d["claim_id"]}
+        sent_before = {c["id"]: c for c in previous[0]["claims"]}
+    now = {c["id"]: c for c in sent["claims"]}
+    for d in record["claim_dispositions"]:
+        if d["disposition"] != "updated":
+            continue
+        before, after = sent_before.get(d["candidate_id"]), now[d["candidate_id"]]
+        fail(earlier.get(d["candidate_id"]) == d["claim_id"] and before is not None
+             and " ".join(before["statement"].split()) == " ".join(after["statement"].split())
+             and (before["class"], before["uncertainty"]) == (after["class"], after["uncertainty"]),
+             f"{run}: edition {number} updates {d['claim_id']}, which candidate {d['candidate_id']} did not hold "
+             "in the previous edition with the same statement, class and uncertainty")
+    held = {d["claim_id"] for d in record["claim_dispositions"] if d["claim_id"]}
+    releases = {r["claim_id"]: r for r in record.get("releases", [])}
+    fail(set(releases) == set(earlier.values()) - held,
+         f"{run}: edition {number} releases other claims than those the previous edition held and this one does not")
+    for target, release in releases.items():
+        resent = any(local in now for local, cid in earlier.items() if cid == target)
+        fail((release["reason"] == "missing") != resent,
+             f"{run}: edition {number} releases {target} as {release['reason'].replace('_', ' ')}, but "
+             + ("a candidate that held it is sent again" if resent else "no candidate that held it is sent again"))
+
+
+def admitted_edition(closures: dict[str, dict], run: str) -> int:
+    """The last edition of the contribution `run` that has a closure; 0 when none has."""
+    closure = closures.get(run.replace("RUN-", "BC-"))
+    return edition_number(closure) if closure else 0
+
+
 def edition_input(idx: dict[str, dict[str, dict]], submissions: dict[str, dict], run: str, number: int) -> dict | None:
     """Edition `number` of the contribution `run` as sent: a kept edition of a schema 1.4 contribution, or the
     contribution itself as its only edition; None when the run has not reached that edition."""
@@ -714,6 +757,33 @@ def closes_next_edition(old: dict, new: dict | None, current: dict[str, dict]) -
             and edition_number(run) == edition_number(old) + 1)
 
 
+def check_new_releases(old: dict[str, dict], current: dict[str, dict], data_changes: set[str]) -> None:
+    """Each release of an edition closure this delta adds names, as dependents, exactly the active claims whose
+    evidence uses the released claim as a premise; and a claim it releases without withdrawing holds no evidence of
+    the run's previous edition or of this one. Both hold as admission leaves them, before later admissions move the
+    evidence."""
+    from scripts.world_control import canonical_id
+
+    idx = indexes(current)
+    claims, evidence = idx.get("claims", {}), idx.get("evidence", {})
+    for path in sorted(data_changes - old.keys()):
+        if path not in current or family(path) != "edition_closure":
+            continue
+        record = current[path]
+        run, number = record["submission_id"], record["edition"]
+        own = {canonical_id(run, "evidence", e["id"]) for n in (number - 1, number)
+               for e in idx.get("edition", {}).get(f"{run}/{n}", {}).get("evidence", [])}
+        for release in record.get("releases", []):
+            target = release["claim_id"]
+            dependents = sorted({cid for cid, claim in claims.items() if claim["state"] == "active"
+                                 for eid in claim["evidence_ids"] if target in evidence[eid]["premise_claim_ids"]})
+            fail(release["dependents"] == dependents,
+                 f"{run}: edition {number} releases {target} naming dependents {release['dependents']}; "
+                 f"the claims using it as a premise are {dependents}")
+            fail(release["withdrawn"] or not own & set(claims[target]["evidence_ids"]),
+                 f"{run}: edition {number} releases {target} while it still holds the run's evidence")
+
+
 def validate_delta(root: Path, base: Path, current: dict[str, dict]) -> None:
     """Check the change from the trusted `base` checkout to `root`, whose records `current` holds.
 
@@ -772,6 +842,7 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict]) -> None:
             fail(previous is None or previous['state'] != 'withdrawn', f"{record['id']}: a withdrawn claim does not change")
             fail(record['state'] != 'withdrawn' or record['id'] in withdrawn_here,
                  f"{record['id']}: only a later edition's closure withdraws a claim")
+    check_new_releases(old, current, data_changes)
     fail(actual == covered, f"Materialized delta and integration records differ. Unrecorded: {sorted(actual-covered)}; not changed: {sorted(covered-actual)}")
     for path in data_changes:
         if path in current and family(path) == 'claims' and path in old:
