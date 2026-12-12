@@ -135,8 +135,8 @@ def check(claim: dict, studies: set, sources: set, *, canonical: bool = False) -
                f"{label}: envelope provenance names evidence the claim does not use")
     model.fail(set(provenance.get('source_ids', [])) <= sources, f"{label}: envelope provenance names an unknown source")
     for assessment in envelope.get('assessments', []):
-        if assessment['kind'] == 'study_bias':
-            model.fail(assessment['study_id'] in named, f"{label}: a study-bias assessment names a study outside design")
+        if 'study_id' in assessment:
+            model.fail(assessment['study_id'] in named, f"{label}: an assessment names a study outside design")
 
 
 def comparable(envelope: dict | None) -> dict | None:
@@ -147,6 +147,8 @@ def comparable(envelope: dict | None) -> dict | None:
     result = copy.deepcopy(envelope)
     for name in ('evidence_ids', 'source_ids'):
         result.get('provenance', {}).pop(name, None)
+    if result.get('provenance') == {}:
+        del result['provenance']
     return result
 
 

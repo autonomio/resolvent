@@ -270,6 +270,19 @@ class EnvelopeAdmissionTests(unittest.TestCase):
             with self.subTest(message), self.assertRaisesRegex(Invalid, message):
                 validate_state(state_for(p), ROOT)
 
+    def test_every_assessment_uses_the_study_id_in_the_design(self):
+        for kind in ('certainty', 'missing_results_bias'):
+            p = enveloped()
+            assessment = p['claims'][0]['envelope']['assessments'][1]
+            for key in ('nct:NCT09999999', 'pmid:31043290'):
+                assessment.update(kind=kind, study_id=key)
+                with self.subTest(kind=kind, key=key), self.assertRaisesRegex(Invalid, 'outside design'):
+                    validate_state(state_for(p), ROOT)
+            assessment['study_id'] = p['studies'][0]['id']
+            state = admitted(p)
+            claim, = records(state, 'claims')
+            self.assertEqual(claim['envelope']['assessments'][1]['study_id'], records(state, 'studies')[0]['id'])
+
     def test_a_shared_count_cannot_exceed_even_one_known_size(self):
         for unknown in ('size', 'other_size'):
             p = enveloped()
@@ -384,6 +397,16 @@ class StudyMatchingTests(unittest.TestCase):
         self.assertEqual(sorted(claim['envelope']['provenance']['evidence_ids']), claim['evidence_ids'])
         self.assertEqual(len(claim['envelope']['provenance']['source_ids']), 2)
         self.assertEqual(claim['envelope']['design']['study_ids'], [records(s, 'studies')[0]['id']])
+
+    def test_provenance_lists_alone_do_not_split_a_claim(self):
+        for first, second in ((0, 1), (1, 0)):
+            runs = [enveloped(), enveloped('2' * 32)]
+            runs[0]['claims'][0]['envelope']['provenance'] = {'evidence_ids': ['e1'], 'source_ids': ['s1']}
+            del runs[1]['claims'][0]['envelope']['provenance']
+            state = admit(admitted(runs[first]), runs[second])
+            claim, = records(state, 'claims')
+            self.assertEqual(len(claim['evidence_ids']), 2)
+            self.assertEqual(len(claim['envelope']['provenance']['source_ids']), 1)
 
     def test_envelopes_differing_in_anything_but_provenance_lists_never_join(self):
         def other_study(e, p):
