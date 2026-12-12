@@ -640,8 +640,8 @@ The run is still admitted. Its admission lowers each such claim to medium throug
 reassessment operation in its closure, so the claim reads as medium everywhere from
 that moment and the previous grade stays in the operation's history. The edition closure (schema 1.3)
 lists each in `worth_reassessments` with the run and edition, the worth and the
-numbers behind it, and the sharing entries the run sent between the claim's
-studies. A reassessment operation can cover up to 200 claims. Each claim keeps
+numbers behind it, and the sharing entries the run sent between studies
+counted in that calculation. A reassessment operation can cover up to 200 claims. Each claim keeps
 its own calculation and grade history. Scheduled maintenance puts these claims
 first until a later reassessment replaces the admission's or a completed
 workset reviews them.

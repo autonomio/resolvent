@@ -182,7 +182,7 @@ class WithdrawnStudyTests(unittest.TestCase):
         self.assertEqual(worth_report(none, {})['exact'], '0')
 
     def test_a_low_claim_whose_studies_its_run_withdraws_is_held_at_medium(self):
-        from test_editions import following
+        from test_editions import delta, following
         from test_model import contribution
         x = two_studies(10, token='5' * 32)
         x['edition'] = {'number': 1, 'replaces_sha256': None}
@@ -196,15 +196,27 @@ class WithdrawnStudyTests(unittest.TestCase):
         self.assertEqual(shared['uncertainty'], 'low')
 
         def dropped(q):
-            del q['studies']
+            q['studies'].pop()
+            if not remaining:
+                del q['studies']
             other = {k: v for k, v in q['claims'][0].items() if k != 'envelope'}
             q['claims'] = [{**other, 'id': 'c2', 'statement': 'A different synthetic statement.', 'uncertainty': 'high'}]
-        admit(s, following(x, dropped))
-        validate_state(s, ROOT, True)
-        held = s[f"claims/{shared['id']}.yaml"]
-        self.assertEqual((held['state'], held['uncertainty']), ('active', 'medium'))
-        [item] = s['briefs/closed/BC-' + '5' * 32 + '.yaml']['worth_reassessments']
-        self.assertEqual((item['claim_id'], item['worth']['studies'], item['worth']['at_least_1_8']), (shared['id'], [], False))
+
+        for remaining in (0, 1):
+            with self.subTest(remaining=remaining):
+                next_input = following(x, dropped)
+                after = admit(copy.deepcopy(s), next_input)
+                delta(s, after)
+                held = after[f"claims/{shared['id']}.yaml"]
+                self.assertEqual((held['state'], held['uncertainty']), ('active', 'medium'))
+                receipt = 'briefs/closed/BC-' + '5' * 32 + '.yaml'
+                [item] = after[receipt]['worth_reassessments']
+                self.assertEqual(item['claim_id'], shared['id'])
+                self.assertFalse(item['worth']['at_least_1_8'])
+                self.assertEqual(len(item['worth']['studies']), remaining)
+                self.assertEqual(item['sharing'], [])
+                restored = following(next_input, lambda p: p.update(studies=x['studies']))
+                delta(after, admit(copy.deepcopy(after), restored))
 
 
 class UnstatedOutcomeTests(unittest.TestCase):

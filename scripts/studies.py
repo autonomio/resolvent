@@ -244,17 +244,16 @@ def admission_uncertainty(item: dict) -> dict:
 
 
 def revealed_sharing(claim: dict, sent: list[dict], mapping: dict[str, str], studies: dict[str, dict]) -> list[dict]:
-    """The sharing entries a run sent between a claim's studies for the claim's outcome."""
-    named = set(claim['envelope']['design']['study_ids'])
+    """The sharing entries a run sent between studies counted in this claim's worth."""
     outcome = claim['envelope'].get('outcome') if isinstance(claim['envelope'].get('outcome'), dict) else {}
     resolve = owners(studies)
     found: list[dict] = []
     for study in sent:
-        if mapping.get(study['id']) not in named:
+        if mapping.get(study['id']) not in studies:
             continue
         for link in study.get('sharing', []):
             other = resolve.get(link['study_id'])
-            if other in named and other != mapping[study['id']]:
+            if other in studies and other != mapping[study['id']]:
                 found.extend({'study_id': mapping[study['id']], 'other_study_id': other, 'sent_study_key': study['id'],
                               'sent_other_study_key': link['study_id'], 'entry': copy.deepcopy(entry)}
                              for entry in link['outcomes'] if matches_outcome(entry, outcome))

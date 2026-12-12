@@ -211,10 +211,12 @@ def admission_changes(state: dict[str, dict], submission_id: str, decisions: dic
     for claim_id in lowered_claims(canonical_claims, canonical_studies):
         claim = canonical_claims[claim_id]
         report = claim_worth_report(claim, canonical_studies.__getitem__)
+        assert report is not None
+        counted = {s['id']: canonical_studies[s['id']] for s in report['studies']}
         item = {'claim_id': claim_id, 'operation_id': None, 'submission_id': submission_id,
                 'edition': edition, 'uncertainty_before': claim['uncertainty'], 'uncertainty_after': 'medium',
                 'worth': report,
-                'sharing': revealed_sharing(claim, p.get('studies', []), maps['studies'], canonical_studies)}
+                'sharing': revealed_sharing(claim, p.get('studies', []), maps['studies'], counted)}
         reassessments.append(item)
         if claim_id in idx.get('claims', {}):
             existing.append(item)

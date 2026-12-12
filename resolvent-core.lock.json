@@ -500,10 +500,10 @@
       "sha256": "72c9fe89b088bd81b7c10a9a30535790858ab739180acbd95e0832ac5d438fa6"
     },
     "docs/Ontology.md": {
-      "bytes": 51893,
-      "git_blob": "dc235dd46a55cf14cefcb285b2f5b8b206eb1306",
+      "bytes": 51909,
+      "git_blob": "23fc204d86286cbc297e6da9136999b63d46d719",
       "mode": "100644",
-      "sha256": "7cd73f94c615dc3eafe6a33bcb2b85d3cc9561982379f88cb3c1312d4c70c0f9"
+      "sha256": "a88dfa360d3165d1eebf1ed3015b3da250ccc0bbecaf937af1d319a54f733e3a"
     },
     "docs/PLUGIN_DESIGN.md": {
       "bytes": 13922,
@@ -914,10 +914,10 @@
       "sha256": "07f667fd5faea059f6925996f28fc352e1e8dfa56144303ddf72a04a232628a3"
     },
     "scripts/studies.py": {
-      "bytes": 16946,
-      "git_blob": "71a8738af5803046731d30f202266377a887d7bb",
+      "bytes": 16888,
+      "git_blob": "fc5a7b51e494a59ca0ccf7c5064f1775d36ee325",
       "mode": "100644",
-      "sha256": "cde8b86fd352623df2c3a3e20c74dc0d73044603e4c000c6e33be200782ebc9b"
+      "sha256": "ee97389a3caf8bf5179a4de4ea9874f180c6b699afef989117c89a5b5d7c76aa"
     },
     "scripts/temporal.py": {
       "bytes": 6749,
@@ -1040,10 +1040,10 @@
       "sha256": "ef340c8aa91ce285966f59115578704d4d9c69227f4c4e4e8c5a0f2384bbb116"
     },
     "scripts/world_control.py": {
-      "bytes": 28352,
-      "git_blob": "59931535af68b644d1f340b70d9aac646624f0f2",
+      "bytes": 28459,
+      "git_blob": "c8f773c8d5a4d470ca050079df403a8592c66643",
       "mode": "100644",
-      "sha256": "a979b02708022fdb78dc66beaf54305d9cc7faa635154c6aed4a17d88c542338"
+      "sha256": "9dd1bd3783e859bd6cda2bc5bdbae921501cf3e20cb7c2384f95697aca1b42b0"
     },
     "scripts/worth.py": {
       "bytes": 10013,
@@ -1406,10 +1406,10 @@
       "sha256": "ac88b5827f0d82edecf304ebf3073e962ede24aea26ffaa27e7b28544ec4a975"
     },
     "tests/test_worth.py": {
-      "bytes": 37058,
-      "git_blob": "7fee0814471f97bc76e54829b077cd79713ba5fe",
+      "bytes": 37635,
+      "git_blob": "cf202cdfba7e2251c296d6041020ce81d1624bd7",
       "mode": "100644",
-      "sha256": "272f5bbe81bfb712876a93e0637f57d8247bbab6cf99a899ab591b7420efad05"
+      "sha256": "12f0b097bd8d94a8c2c40b23f86c7a72fa684a6089062e4ea76bd5fed1415bfa"
     },
     "verification/README.md": {
       "bytes": 1643,
