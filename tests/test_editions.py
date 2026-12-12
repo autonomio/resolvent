@@ -1029,6 +1029,18 @@ class SharedClaimTests(unittest.TestCase):
         [new] = [r for path, r in s.items() if path.startswith('studies/') and r['id'] != first_record]
         self.assertEqual((new['id'], new['key']), (canonical_id(a['id'], 'studies', f'{x}@3'), x))
 
+    def test_a_study_that_drops_the_identifier_another_run_matched_on_stays_in_its_record(self):
+        x, y = 'nct:NCT01234567', 'nct:NCT00000002'
+        a, b = with_study(enveloped14('1'), x, [x, y]), with_study(enveloped14('2'), y, [y])
+        s = admit(admit({}, a), b)
+        before = copy.deepcopy(s)
+        admit(s, following(a, lambda q: with_study(q, x, [x])))
+        validate_state(s, ROOT, True)
+        delta(before, s)
+        record = s[f"studies/{canonical_id(a['id'], 'studies', x)}.yaml"]
+        self.assertEqual([(r['submission_id'], r['edition']) for r in record['records']], [(b['id'], 1), (a['id'], 2)])
+        self.assertEqual(record['matches'][-1]['basis'], [x])
+
     def test_every_study_a_runs_latest_edition_sent_is_held_by_a_record(self):
         x, y = 'nct:NCT01234567', 'nct:NCT00000002'
         a, b = with_study(enveloped14('1'), x, [x, y]), with_study(enveloped14('2'), y, [y])
@@ -1065,6 +1077,25 @@ class AdmissionRerunTests(unittest.TestCase):
                 change(changed)
                 with self.assertRaisesRegex(Invalid, f'differs at ({where})|{where}'):
                     delta(before, changed)
+
+    def test_admissions_that_change_the_same_records_pass_in_one_delta(self):
+        a = run14('1')
+        shared = admit({}, a)
+        later = admit(copy.deepcopy(shared), following(a, lambda q: q['claims'][0].update(uncertainty='high')))
+        for name, base, after in (
+                ('two runs merging from an empty base', {}, admit(admit({}, run14('1')), run14('2'))),
+                ('two old-schema runs merging', {}, admit(admit({}, contribution(token='1' * 32)),
+                                                          contribution(token='2' * 32))),
+                ('an edition and a run merging into its claim', shared, admit(later, contribution(token='3' * 32)))):
+            with self.subTest(name):
+                validate_state(after, ROOT, True)
+                delta(base, after)
+                broken = copy.deepcopy(after)
+                [cid] = {d['claim_id'] for path, r in after.items() if path.startswith('briefs/closed/BC-')
+                         for d in r['claim_dispositions']}
+                broken[f'claims/{cid}.yaml']['evidence_ids'] = broken[f'claims/{cid}.yaml']['evidence_ids'][:1]
+                with self.assertRaisesRegex(Invalid, 'differs at /evidence_ids|evidence'):
+                    delta(base, broken)
 
     def test_only_a_closures_own_text_is_free(self):
         before, after, b = self.admitted_pair()

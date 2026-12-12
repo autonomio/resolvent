@@ -865,10 +865,11 @@ def first_difference(made: Any, kept: Any, where: str = "") -> str:
 
 def check_admissions(old: dict[str, dict], current: dict[str, dict], data_changes: set[str],
                      policy_root: Path | None) -> None:
-    """Each admission in the delta is what the writer makes of its closure's recorded decisions on the base, in the
-    order the admissions completed. The closure's own text stands as written: when it completed, and the decisions'
-    digest; the follow-up gaps admission adds close its list. Whether the states are valid is validate_state's to
-    say, so the writer does not check them here."""
+    """The delta holds what the writer makes of each changed closure's recorded decisions, replayed on the base in the
+    order the admissions completed, each on the state the ones before it left; every record any of them writes is
+    compared once, as the last of them left it. The closure's own text stands as written: when it completed, and the
+    decisions' digest; the follow-up gaps admission adds close its list. Whether the states are valid is
+    validate_state's to say, so the writer does not check them here."""
     from scripts.verified_admission import POLICY_ROOT
     from scripts.world_control import plan_admission
 
@@ -877,6 +878,7 @@ def check_admissions(old: dict[str, dict], current: dict[str, dict], data_change
                        if path in current and family(path) == "closure" and old.get(path) != current[path]),
                       key=lambda path: (str(current[path].get("completed_at")), path))
     state = dict(old)
+    writer: dict[str, str] = {}
     for kept_path in closures:
         closure = current[kept_path]
         run = "RUN-" + Path(kept_path).stem.removeprefix("BC-")
@@ -900,11 +902,12 @@ def check_admissions(old: dict[str, dict], current: dict[str, dict], data_change
             made[path] = {**made[path], "completed_at": closure["completed_at"], "follow_up_gaps": stored,
                           **({"model_decisions_sha256": closure.get("model_decisions_sha256")}
                              if "model_decisions_sha256" in made[path] else {})}
-        for path, record in sorted(made.items()):
-            fail(current.get(path) == record,
-                 f"{run}: {path} differs at {first_difference(record, current.get(path))} from what admission makes "
-                 "of its closure's recorded decisions")
+        writer.update(dict.fromkeys(made, run))
         state.update(made)
+    for path, run in sorted(writer.items()):
+        fail(current.get(path) == state[path],
+             f"{run}: {path} differs at {first_difference(state[path], current.get(path))} from what admission makes "
+             "of its closure's recorded decisions")
 
 
 def validate_delta(root: Path, base: Path, current: dict[str, dict], policy_root: Path | None = None) -> None:
