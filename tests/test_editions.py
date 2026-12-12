@@ -786,6 +786,15 @@ class EditionDeltaTests(unittest.TestCase):
         delta(sent_only, admitted)
         delta(self.base, admitted)
 
+    def test_a_delta_cannot_discard_the_match_between_two_runs(self):
+        base = admit({}, enveloped())
+        joined = admit(copy.deepcopy(base), enveloped(token='2' * 32))
+        delta(base, joined)
+        [study] = records(joined, 'studies')
+        study['matches'].clear()
+        with self.assertRaisesRegex(Invalid, 'does not preserve the study match'):
+            delta(base, joined)
+
     def test_a_new_release_names_its_dependents_and_leaves_the_run_none_of_its_evidence(self):
         s = admit({}, first())
         other = contribution(token='3' * 32)

@@ -789,11 +789,12 @@ def closes_next_edition(old: dict, new: dict | None, current: dict[str, dict]) -
 
 def check_new_admission(old: dict[str, dict], current: dict[str, dict], data_changes: set[str]) -> None:
     """Check each admission against the records as they stood immediately before the change."""
-    from scripts.editions import SUPPORT, canonical_id, check_support
+    from scripts.editions import SUPPORT, check_support
     from scripts.studies import claim_worth_report
 
-    idx, before = indexes(current), indexes(old).get("claims", {})
-    claims, evidence, studies_ = idx.get("claims", {}), idx.get("evidence", {}), idx.get("studies", {})
+    base, idx = indexes(old), indexes(current)
+    before, claims = base.get("claims", {}), idx.get("claims", {})
+    studies_ = idx.get("studies", {})
     for cid, claim in claims.items():
         was = before.get(cid)
         if was is None:
@@ -813,32 +814,8 @@ def check_new_admission(old: dict[str, dict], current: dict[str, dict], data_cha
         for item in current[path].get("worth_reassessments", []):
             fail(item["worth"] == claim_worth_report(claims[item["claim_id"]], studies_.__getitem__),
                  f"{item['claim_id']}: its worth reassessment differs from the worth its study records give")
-    for path in sorted(data_changes - old.keys()):
-        if path not in current or family(path) != "edition_closure":
-            continue
-        record = current[path]
-        run, number = record["submission_id"], record["edition"]
-        sent = {n: idx.get("edition", {}).get(f"{run}/{n}", {}) for n in (number - 1, number)}
-        prior = {canonical_id(run, "evidence", e["id"]) for e in sent[number - 1].get("evidence", [])}
-        own = prior | {canonical_id(run, "evidence", e["id"]) for e in sent[number].get("evidence", [])}
-        for release in record.get("releases", []):
-            target = release["claim_id"]
-            dependents = sorted({cid for cid, claim in claims.items() if claim["state"] == "active"
-                                 for eid in claim["evidence_ids"] if target in evidence[eid]["premise_claim_ids"]})
-            fail(release["dependents"] == dependents,
-                 f"{run}: edition {number} releases {target} naming dependents {release['dependents']}; "
-                 f"the claims using it as a premise are {dependents}")
-            was, claim = before[target], claims[target]
-            fail(release["withdrawn"] == (not set(was["evidence_ids"]) - prior),
-                 f"{run}: edition {number} releases {target} as " + ("withdrawn" if release["withdrawn"] else "active")
-                 + ", but it " + ("keeps" if release["withdrawn"] else "has no") + " other runs' evidence")
-            if release["withdrawn"]:
-                fail(all(claim.get(k) == was.get(k) for k in ("evidence_ids", "envelope")),
-                     f"{run}: edition {number} withdraws {target} but changes its evidence or envelope")
-            else:
-                fail(not own & set(claim["evidence_ids"]),
-                     f"{run}: edition {number} releases {target} while it still holds the run's evidence")
-        check_support(before, idx, record)
+        if path not in old and family(path) == "edition_closure":
+            check_support(base, idx, current[path])
 
 
 def validate_delta(root: Path, base: Path, current: dict[str, dict]) -> None:

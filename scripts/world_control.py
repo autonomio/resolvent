@@ -22,11 +22,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from scripts.model import (MAX_FILE_BYTES, Invalid, digest, edition_number, edition_path, fail, family, indexes, load_state,
                            read_data, validate_state)
 from scripts.multipart import part_path
-from scripts.editions import Admission, canonical_id, local_ids, transfers
+from scripts.editions import Admission, canonical_id, dependents, local_ids, study_plan, transfers
 from scripts.model_operations import (GroupedCycle, apply_operations, check_merges, current_assessments, equivalence_groups,
                                      model_digest, operation_records)
 from scripts.recent_recovery import cycle_blocks, pending_recoveries, replay_operations
-from scripts.studies import claim_worth_report, lowered_claims, planned_studies, revealed_sharing
+from scripts.studies import claim_worth_report, lowered_claims, revealed_sharing
 
 FAMILIES = ('claims', 'evidence', 'sources', 'graph', 'questions', 'studies', 'briefs')
 
@@ -70,9 +70,7 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
     after = copy.deepcopy(state)
     changes: dict[str, dict] = {}
     maps = {group: local_ids(p, group) for group in ('sources', 'evidence', 'graph', 'questions')}
-    maps['studies'], planned = planned_studies(idx.get('studies', {}), p.get('studies', []),
-                                               lambda key: canonical_id(submission_id, 'studies', key), submission_id, edition)
-
+    maps['studies'], planned = study_plan(idx.get('studies', {}), p)
     admission = Admission(idx.get('claims', {}), p, previous, maps, decisions['claims'])
     maps['claims'] = admission.targets
     current_claims, dispositions, released = admission.claims, admission.dispositions, admission.released
@@ -208,16 +206,15 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
     if is_1_4:
         releases = []
         moved = transfers(previous[1] if previous else {}, dispositions)
+        users = dependents(canonical_claims, indexes(after).get('evidence', {})) if released else {}
         for target, reason in sorted(released.items()):
-            dependents = sorted({claim['id'] for path, claim in after.items() if family(path) == 'claims' and claim['state'] == 'active'
-                                 for eid in claim['evidence_ids']
-                                 if target in after[f'evidence/{eid}.yaml']['premise_claim_ids']})
+            linked = sorted(users[target])
             withdrawn = current_claims[target]['state'] == 'withdrawn'
             releases.append({'claim_id': target, 'reason': reason, 'withdrawn': withdrawn,
-                             'replaced_by': current_claims[target].get('replaced_by'), 'dependents': dependents})
+                             'replaced_by': current_claims[target].get('replaced_by'), 'dependents': linked})
             work = [] if withdrawn else ['maintenance reassesses its grade']
-            if dependents:
-                work.append('maintenance rechecks the claims using it as a premise: ' + ', '.join(dependents))
+            if linked:
+                work.append('maintenance rechecks the claims using it as a premise: ' + ', '.join(linked))
             closure['follow_up_gaps'] = [*closure['follow_up_gaps'], (
                 f"{target}: run {submission_id} edition {edition} " + ('withdrew it' if withdrawn else
                 'no longer supports it; it keeps other runs\' evidence') + f' ({reason.replace("_", " ")})'

@@ -7,6 +7,7 @@ from collections import defaultdict
 
 from scripts.model import PREFIXES, edition_number, fail
 from scripts.envelopes import canonical_envelope, comparable, joined_envelope, spans_fit
+from scripts.studies import planned_studies
 from scripts.temporal import merge_temporal, temporal_scope
 
 NAMESPACE = uuid.UUID('f546a1e4-a5b6-4a1d-9b85-d348abf54b03')
@@ -20,6 +21,22 @@ def canonical_id(run: str, group: str, local: str) -> str:
 def local_ids(sent: dict, group: str) -> dict:
     records = sent['connectors' if group == 'graph' else group]
     return {v['id']: canonical_id(sent['id'], group, v['id']) for v in records}
+
+
+def study_plan(existing: dict, sent: dict) -> tuple[dict, dict]:
+    run = sent['id']
+    return planned_studies(existing, sent.get('studies', []), lambda key: canonical_id(run, 'studies', key),
+                           run, edition_number(sent))
+
+
+def dependents(claims: dict, evidence: dict) -> dict:
+    index = defaultdict(set)
+    for cid, claim in claims.items():
+        if claim['state'] == 'active':
+            for eid in claim['evidence_ids']:
+                for premise in evidence[eid]['premise_claim_ids']:
+                    index[premise].add(cid)
+    return index
 
 
 def identity(claim: dict) -> tuple[str, str]:
@@ -58,10 +75,12 @@ def detach(claim: dict, evidence: set, sources: set) -> None:
                 provenance[name] = remaining
 
 
-def difference(claim: dict, candidate: dict, *, exact: bool = False) -> str | None:
+def difference(claim: dict, candidate: dict, *, exact: bool = False, updating: bool = False) -> str | None:
     incoming, held = candidate.get('envelope'), claim.get('envelope')
     if incoming is not None and not spans_fit(incoming, claim['statement']):
         return 'envelope_differs'
+    if updating and not claim['evidence_ids']:
+        return None
     if exact or (incoming is not None and held is not None):
         if comparable(incoming) != comparable(held):
             return 'envelope_differs'
@@ -155,10 +174,7 @@ class Admission:
             prior = self.claims[prior_id]
             reason = change_reason(self.previous[local], candidate)
             strict = 'envelope' in self.previous[local] or 'envelope' in candidate
-            if not reason and prior['evidence_ids']:
-                reason = difference(prior, candidate, exact=strict)
-            if not reason and 'envelope' in candidate and not spans_fit(candidate['envelope'], prior['statement']):
-                reason = 'envelope_differs'
+            reason = reason or difference(prior, candidate, exact=strict, updating=True)
             if not reason:
                 fail(action == 'accept' or decision.get('target') == prior_id,
                      f'{local}: a later edition updates its own claim; merge it into no other')
@@ -207,7 +223,7 @@ def transfers(previous: dict, dispositions: list[dict]) -> dict:
     return destinations
 
 
-def check_support(before: dict, index: dict, record: dict) -> None:
+def check_support(base: dict, index: dict, record: dict) -> None:
     """Reapply the recorded decisions to the trusted claims, including their provenance."""
     run, number = record['submission_id'], record['edition']
     sent = index['edition'][f'{run}/{number}']
@@ -216,17 +232,34 @@ def check_support(before: dict, index: dict, record: dict) -> None:
         previous = (index['edition'][f'{run}/{number - 1}'],
                     index['edition_closure'][f"{record['id']}/{number - 1}"])
     maps = {group: local_ids(sent, group) for group in ('sources', 'evidence')}
-    maps['studies'] = {entry['study']['id']: study['id'] for study in index.get('studies', {}).values()
-                       for entry in study['records'] if (entry['submission_id'], entry['edition']) == (run, number)}
+    maps['studies'], written = study_plan(base.get('studies', {}), sent)
+    for rid, study in written.items():
+        fail(index.get('studies', {}).get(rid) == study, f'{run}: edition {number} does not preserve the study match for {rid}')
     actions = {'rejected': 'reject', 'deferred': 'defer', 'merged': 'merge'}
     decisions = {d['candidate_id']: dict(action=actions.get(d['disposition'], 'accept'), target=d['claim_id'],
                                          reason=d['reason']) for d in record['claim_dispositions']}
-    expected = Admission(before, sent, previous, maps, decisions)
+    expected = Admission(base.get('claims', {}), sent, previous, maps, decisions)
     label = f'{run}: edition {number}'
     fail(expected.dispositions == record['claim_dispositions'], f'{label} does not follow its recorded decisions')
+    users = dependents(index.get('claims', {}), index.get('evidence', {})) if expected.released else {}
+    for release in record.get('releases', []):
+        cid = release['claim_id']
+        withdrawn = expected.claims[cid]['state'] == 'withdrawn'
+        linked = sorted(users[cid])
+        fail(release['dependents'] == linked, f"{label} releases {cid} naming dependents {release['dependents']}; "
+                                              f"the claims using it as a premise are {linked}")
+        fail(release['withdrawn'] == withdrawn,
+             f"{label} releases {cid} as " + ("active, but it has no" if withdrawn else "withdrawn, but it keeps")
+             + " other runs' evidence")
+        if withdrawn:
+            fail(all(index['claims'][cid].get(k) == expected.claims[cid].get(k) for k in ('evidence_ids', 'envelope')),
+                 f"{label} withdraws {cid} but changes its evidence or envelope")
+        else:
+            fail(expected.evidence.isdisjoint(index['claims'][cid]['evidence_ids']),
+                 f"{label} releases {cid} while it still holds the run's evidence")
     for cid in expected.touched:
         actual, wanted = index['claims'][cid], expected.claims[cid]
         for key, name in (('envelope', 'an envelope'), ('valid_time', 'a valid time')):
             fail(actual.get(key) == wanted.get(key), f'{label} leaves {cid} with {name} other than the one admission derives')
-        for key in ('statement', 'class', 'evidence_ids', 'history', 'edition', 'replaced_by', 'replaces'):
+        for key in ('statement', 'class', 'state', 'evidence_ids', 'history', 'edition', 'replaced_by', 'replaces'):
             fail(actual.get(key) == wanted.get(key), f'{label} leaves {cid} with inconsistent {key}')
