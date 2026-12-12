@@ -302,12 +302,18 @@ none of the three is derived from another.
 Every number is exact decimal text in `decimal`, as answer ranges are, so `0.10`
 stays `0.10`. A number may carry a `span`: its `start` and `end` in the statement,
 counted in Unicode code points with the end excluded, and the `text` found there.
-The span's text is in the statement at that position and writes the decimal: the
-same sign, digits and decimal point, allowing thousands separators, a minus sign
-written as − and a leading +, or it writes the number with a power of ten (a
-mantissa, which may carry a sign, then ×, x or ·, then 10 with an exponent after
-^ or in superscript, or the e form such as 5e9) whose value is exactly the
-decimal, so "5 × 10^9" writes 5000000000.
+The span must quote the statement exactly at that position. The number must
+match the decimal in sign, digits and decimal point. A leading plus and the
+minus sign − are allowed. Thousands may be separated by a comma, thin space,
+non-breaking space or narrow non-breaking space. The same separator must divide
+the integer into groups of three digits after the first one to three digits.
+An ordinary space can separate two different numbers, so it does not count as
+a thousands separator.
+
+A power of ten is valid when its value equals the decimal exactly. The mantissa
+may carry a sign. It may be followed by ×, x or · and 10 with the exponent
+after ^ or in superscript. The form 5e9 is also valid. Both 5e9 and 5 × 10^9
+represent 5000000000.
 
 An envelope's numbers hold together: each low is at most its high and each
 minimum at most its maximum; a confidence level lies above 0 and at most 100; a
@@ -317,14 +323,16 @@ within its `proportion_scale`, 0 to 1 or 0 to 100; and the groups of one
 comparison, like the groups of one study design, have distinct names.
 
 Partial specification has four states. An absent part or field was not recorded.
-A field set to `{"state": ...}` was looked for, and is `unknown`, `unreported` by the
-source, or `not_applicable` to this claim, with an optional `note`. The state
-applies to one field, so the rest are kept: a confidence interval whose level is
-unreported keeps its bounds, and an interval with one reported bound keeps that
-bound, and a calculated value whose method is unreported keeps its inputs. A
-value's `type`, an uncertainty's, derivation's or assessment's `kind`, a number's
-`decimal`, a span, and the identifiers and references a record points with are
-always stated. An empty envelope is valid.
+A field set to `{"state": ...}` was checked. Its value may be `unknown`,
+`unreported` by the source or `not_applicable` to the claim. A note may explain
+why. Each state applies to one field. A confidence interval can keep its bounds
+when the level is missing. A calculated value can keep its inputs when the
+source omits the method.
+
+A value must specify its `type`, and a derivation or assessment must specify
+its `kind`. An uncertainty may keep its number when the source leaves its
+`kind` unreported. A number must give its `decimal`. Spans, identifiers and
+references must be complete when present. An empty envelope is valid.
 
 Schema 1.4 defines the envelope in `docs/schemas/submission.schema.json`, and
 earlier versions reject the field. Version 1.4 is not yet accepted by a world's

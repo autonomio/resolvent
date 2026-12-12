@@ -25,7 +25,7 @@ POWER = re.compile('([+\\-\u2212]?[0-9]+(?:\\.[0-9]+)?)(?:\\s*[x\u00d7\u00b7]\\s
                    '|([\u207a\u207b]?[\u2070\u00b9\u00b2\u00b3\u2074-\u2079]+))|[eE]([+\\-\u2212]?[0-9]+))')
 
 
-SEPARATOR = re.compile('(?<=[0-9])[,\u2009\u202f\u00a0 ](?=[0-9]{3})')
+GROUPED = re.compile(r'[+-]?[0-9]{1,3}(?P<sep>[,\u2009\u202f\u00a0])[0-9]{3}(?:(?P=sep)[0-9]{3})*(?:\.[0-9]+)?')
 
 
 def states(text: str, decimal: str) -> bool:
@@ -38,7 +38,10 @@ def states(text: str, decimal: str) -> bool:
             return Decimal(f'{found.group(1)}e{power}'.replace('−', '-')) == Decimal(decimal)
         except InvalidOperation:
             return False
-    written = SEPARATOR.sub('', text.replace('\u2212', '-'))
+    written = text.replace('−', '-')
+    grouped = GROUPED.fullmatch(written)
+    if grouped:
+        written = written.replace(grouped['sep'], '')
     return (written[1:] if written.startswith('+') else written) == decimal
 
 

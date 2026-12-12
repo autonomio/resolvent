@@ -204,7 +204,11 @@ class EnvelopeAdmissionTests(unittest.TestCase):
 
     def test_a_span_writes_the_decimals_sign_and_point(self):
         for written, decimal, valid in (('-0.50', '-0.50', True), ('\u22120.50', '-0.50', True), ('1,000', '1000', True),
-                                        ('+3', '3', True), ('-0.50', '0.50', False), ('0.50', '-0.50', False),
+                                        ('1,200,300.50', '1200300.50', True), ('12,3456', '123456', False),
+                                        ('4 120', '4120', False), ('1234,567', '1234567', False),
+                                        ('1.2,345', '1.2345', False), ('1,234\u2009567', '1234567', False),
+                                        ('−4\u202f120', '-4120', True), ('4\u00a0120', '4120', True),
+                                        ('4\u2009120', '4120', True), ('+3', '3', True), ('-0.50', '0.50', False), ('0.50', '-0.50', False),
                                         ('15', '1.5', False), ('0.5', '0.50', False)):
             with self.subTest(written=written, decimal=decimal):
                 p = enveloped()
