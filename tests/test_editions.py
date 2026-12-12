@@ -414,7 +414,9 @@ class EditionAdmissionTests(unittest.TestCase):
         for change, message in (
                 (lambda c: c['counts'].update(created_claims=9), 'closure counts disagree with dispositions'),
                 (lambda c: c['claim_dispositions'].pop(), 'every candidate needs a disposition'),
-                (older, 'is not a closure schema 1.3 naming edition 1')):
+                (older, 'is not a closure schema 1.3 naming edition 1'),
+                (lambda c: c.update(submission_id='RUN-' + '3' * 32), 'names another run or route'),
+                (lambda c: c.update(input_method='conversation'), 'names another run or route')):
             with self.subTest(message):
                 changed = copy.deepcopy(s)
                 change(changed[kept])

@@ -647,7 +647,7 @@ def check_editions(idx: dict[str, dict[str, dict]], submissions: dict[str, dict]
     closure under briefs/closed/editions/BC-x/, the last equal to the contribution's closure."""
     editions, kept = idx.get("edition", {}), idx.get("edition_closure", {})
     runs = {key.rsplit("/", 1)[0] for key in editions} | {kept[key]["submission_id"] for key in kept}
-    for run in runs | {sid for sid, p in submissions.items() if p["schema_version"] == "1.4"}:
+    for run in sorted(runs | {sid for sid, p in submissions.items() if p["schema_version"] == "1.4"}):
         fail(run in submissions, f"{run}: editions without the contribution")
         p = submissions[run]
         fail(p["schema_version"] == "1.4", f"{run}: only a schema 1.4 contribution keeps editions")
@@ -669,6 +669,8 @@ def check_editions(idx: dict[str, dict[str, dict]], submissions: dict[str, dict]
             fail(record is not None, f"{run}: the closure of edition {number} is missing")
             fail(record["schema_version"] == "1.3" and record.get("edition") == number,
                  f"{run}: the closure of edition {number} is not a closure schema 1.3 naming edition {number}")
+            fail(record["submission_id"] == run and record["input_method"] == editions[f"{run}/{number}"]["input_method"],
+                 f"{run}: the closure of edition {number} names another run or route")
             fail(record["submission_sha256"] == digest(editions[f"{run}/{number}"]),
                  f"{run}: the closure of edition {number} refers to different input")
         fail(not any(r["submission_id"] == run and r["edition"] > admitted for r in kept.values()),
