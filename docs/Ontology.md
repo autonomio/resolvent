@@ -451,7 +451,11 @@ the records it points to stay the same. Changing either gives it a new ID.
 Earlier claims and history entries still cite the original records.
 
 Each claim a 1.4 contribution creates or changes records that edition in
-`edition`. A later edition treats each claim the run sent before as follows:
+`edition`. When another run adds evidence, the claim’s `history` keeps the
+support it had before that run joined. A run using an older protocol can add
+evidence without changing the last 1.4 edition recorded on the claim.
+
+A later edition treats each claim the run sent before as follows:
 
 - **Sent again with the same statement, class and uncertainty**: the claim is
   updated in place if this run alone supports it. The new evidence, envelope

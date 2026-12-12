@@ -240,6 +240,50 @@ class EditionAdmissionTests(unittest.TestCase):
         delta(after, third)
         self.assertEqual(claim(third, RUN, 'c2')['history'], kept['history'])
 
+    def test_history_keeps_the_support_before_another_run_joins_leaves_and_returns(self):
+        p, q = first(), first()
+        q['id'] = 'RUN-' + '2' * 32
+        omitted = following(p, lambda r: r['claims'].pop(0))
+        restored = following(omitted, lambda r: r.update(claims=p['claims']))
+        state = admit({}, p)
+        expected = []
+        for run in (q, omitted, restored):
+            prior = claim(state, RUN, 'c1')
+            stamp = prior['edition']
+            expected.append(dict(submission_id=stamp['submission_id'], edition=stamp['number'],
+                                 evidence_ids=prior['evidence_ids']))
+            after = admit(copy.deepcopy(state), run)
+            delta(state, after)
+            self.assertEqual(claim(after, RUN, 'c1')['history'], expected)
+            state = after
+        self.assertEqual(claim(state, RUN, 'c1')['evidence_ids'], expected[1]['evidence_ids'])
+        unchanged = admit(copy.deepcopy(state), following(restored, lambda r: None))
+        delta(state, unchanged)
+        self.assertEqual(claim(unchanged, RUN, 'c1')['history'], expected)
+
+    def test_an_older_run_adding_evidence_preserves_the_last_edition(self):
+        p = first()
+        base = admit({}, p)
+        prior = claim(base, RUN, 'c1')
+        for version in ('1.0', '1.1', '1.2', '1.3'):
+            with self.subTest(version=version):
+                other = contribution(token='2' * 32)
+                other['schema_version'] = version
+                other['claims'][0]['statement'] = prior['statement']
+                joined = admit(copy.deepcopy(base), other)
+                delta(base, joined)
+                current = claim(joined, RUN, 'c1')
+                self.assertEqual(current['edition'], prior['edition'])
+                self.assertEqual(len(current['evidence_ids']), 2)
+                snapshot, = current['history']
+                self.assertEqual(snapshot, dict(submission_id=RUN, edition=1, evidence_ids=prior['evidence_ids']))
+
+                legacy = admit(admit({}, dict(other, id=RUN)), other)
+                merged = claim(legacy, RUN, 'c1')
+                self.assertEqual(len(merged['evidence_ids']), 2)
+                self.assertNotIn('edition', merged)
+                self.assertNotIn('history', merged)
+
     def test_an_unchanged_edition_updates_each_claim_without_history(self):
         s = admit({}, first())
         admit(s, following(s[f'input-artefacts/{RUN}.json'], lambda q: None))
@@ -590,7 +634,9 @@ class EditionAdmissionTests(unittest.TestCase):
         state = admit(copy.deepcopy(base), following(p, split))
         delta(base, state)
         old = claim(state, RUN, 'c1')
-        destinations = {entry['moved_to'] for entry in old['history']}
+        joined, *moves = old['history']
+        self.assertNotIn('moved_to', joined)
+        destinations = {entry['moved_to'] for entry in moves}
         self.assertEqual(len(destinations), 2)
         for cid in destinations:
             self.assertEqual(state[f'claims/{cid}.yaml']['history'][0]['moved_from'], old['id'])
@@ -627,7 +673,11 @@ class EditionAdmissionTests(unittest.TestCase):
                 state.update(plan_admission(state, q['id'], plan, ROOT))
                 delta(base, state)
                 self.assertEqual(claim(state, RUN, 'c1')['replaced_by'], target)
-                self.assertIn('envelope', state[f'claims/{target}.yaml'])
+                joined = state[f'claims/{target}.yaml']
+                self.assertIn('envelope', joined)
+                snapshot, = joined['history']
+                self.assertEqual(snapshot['evidence_ids'], base[f'claims/{target}.yaml']['evidence_ids'])
+                self.assertNotIn('envelope', snapshot)
 
     def test_a_transfer_into_a_legacy_claim_keeps_its_prior_evidence(self):
         legacy = contribution(token='4' * 32)
@@ -1032,8 +1082,9 @@ class EditionAdmissionTests(unittest.TestCase):
         validate_state(state, ROOT, True)
         delta(base, state)
         history = claim(state, RUN, 'c1')['history']
-        self.assertEqual(len(history), 2)
-        history[1]['evidence_ids'] = history[0]['evidence_ids']
+        self.assertEqual([len(h['evidence_ids']) for h in history], [1, 2, 2])
+        self.assertEqual(history[1]['evidence_ids'], claim(base, RUN, 'c1')['evidence_ids'])
+        history[2]['evidence_ids'] = history[1]['evidence_ids']
         with self.assertRaisesRegex(Invalid, 'differs from admission at /history'):
             delta(base, state)
 

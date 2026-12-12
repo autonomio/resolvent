@@ -247,16 +247,17 @@ class Admission:
 
         self.touched = held | self.released.keys()
         self.answer_rechecks: set[str] = set()
-        if sent['schema_version'] == '1.4':
-            withdrawn = {cid for cid in self.released if self.claims[cid]['state'] == 'withdrawn'}
-            links = history_links(previous, sent, self.dispositions, withdrawn) if previous else {}
-            for cid in self.touched:
-                prior = claims.get(cid) if cid in supported or cid in links else None
-                self.stamp(self.claims[cid], prior, links.get(cid))
+        withdrawn = {cid for cid in self.released if self.claims[cid]['state'] == 'withdrawn'}
+        links = history_links(previous, sent, self.dispositions, withdrawn) if previous else {}
+        for cid in self.touched:
+            claim = self.claims[cid]
+            if sent['schema_version'] == '1.4':
+                claim['edition'] = dict(submission_id=self.run, number=self.number)
+            if 'edition' in claim:
+                self._record_support(claim, claims.get(cid), links.get(cid))
 
-    def stamp(self, claim: dict, old: dict | None, links: set | None) -> None:
+    def _record_support(self, claim: dict, old: dict | None, links: set | None) -> None:
         """Save the previous support and any transfers in the claim’s history."""
-        claim['edition'] = dict(submission_id=self.run, number=self.number)
         if claim['state'] == 'withdrawn':
             return
         if 'answers' in claim:
