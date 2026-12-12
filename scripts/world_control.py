@@ -296,6 +296,9 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
     replacement = {earlier[d['candidate_id']]: d['claim_id'] for d in dispositions
                    if d['candidate_id'] in earlier and d['disposition'] in ('created', 'merged')
                    and released.get(earlier[d['candidate_id']]) not in (None, 'missing', 'not_admitted')}
+    restated = {earlier[c['id']]: c['statement'] != sent_before[c['id']]['statement']
+                for c in p['claims'] if c['id'] in earlier and c['id'] in sent_before}
+    moved: dict[str, str] = {}
     for target, reason in released.items():
         rec = current_claims[target]
         rec['edition'] = {'submission_id': submission_id, 'number': edition}
@@ -309,6 +312,8 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
                 rec['replaced_by'] = replacement[target]
                 successor = current_claims[replacement[target]]
                 successor['replaces'] = sorted({*successor.get('replaces', []), target})
+        elif target in replacement:
+            moved[target] = replacement[target]
     for target, rec in before.items():
         now_ = current_claims[target]
         held = ('evidence_ids', 'envelope', 'valid_time')
@@ -316,7 +321,17 @@ def plan_admission(state: dict[str, dict], submission_id: str, decisions: dict, 
             stamp = rec.get('edition', {'submission_id': submission_id, 'number': edition - 1})
             entry = {'submission_id': stamp['submission_id'], 'edition': stamp['number'],
                      **{k: copy.deepcopy(rec[k]) for k in held if k in rec}}
+            if target in moved:
+                entry.update(submission_id=submission_id, edition=edition, moved_to=moved[target],
+                             statement_changed=restated.get(target, False))
             now_['history'] = [*rec.get('history', []), entry]
+    for target, successor in sorted(moved.items()):
+        rec = current_claims[successor]
+        stood = idx.get('claims', {}).get(successor)
+        entry = {'submission_id': submission_id, 'edition': edition, 'moved_from': target}
+        if stood is not None:
+            entry.update({k: copy.deepcopy(stood[k]) for k in ('evidence_ids', 'envelope', 'valid_time') if k in stood})
+        rec['history'] = [*rec.get('history', []), entry]
     for target in [*before, *(cid for cid in replacement.values())]:
         set_record(f'claims/{target}.yaml', copy.deepcopy(current_claims[target]))
     if previous is not None:

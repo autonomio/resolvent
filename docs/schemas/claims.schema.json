@@ -118,13 +118,53 @@
           },
           "valid_time": {
             "$ref": "#/$defs/valid_time"
+          },
+          "moved_to": {
+            "description": "The claim this edition moved its run's support to; the entry holds this claim as it stood.",
+            "type": "string",
+            "pattern": "^C-[0-9a-f]{32}$"
+          },
+          "statement_changed": {
+            "description": "Whether the run's statement changed when its support moved.",
+            "type": "boolean"
+          },
+          "moved_from": {
+            "description": "The claim this edition moved its run's support from; the entry holds this claim as it stood, if it existed.",
+            "type": "string",
+            "pattern": "^C-[0-9a-f]{32}$"
           }
         },
         "required": [
           "submission_id",
-          "edition",
-          "evidence_ids"
+          "edition"
         ],
+        "anyOf": [
+          {
+            "required": [
+              "evidence_ids"
+            ]
+          },
+          {
+            "required": [
+              "moved_from"
+            ]
+          }
+        ],
+        "dependentRequired": {
+          "moved_to": [
+            "statement_changed",
+            "evidence_ids"
+          ],
+          "statement_changed": [
+            "moved_to"
+          ]
+        },
+        "not": {
+          "required": [
+            "moved_to",
+            "moved_from"
+          ]
+        },
         "additionalProperties": false
       }
     }

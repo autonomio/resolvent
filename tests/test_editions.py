@@ -170,6 +170,9 @@ class EditionAdmissionTests(unittest.TestCase):
         self.assertNotEqual(new['id'], old)
         [release] = s[CLOSURE]['releases']
         self.assertEqual((release['reason'], release['withdrawn'], release['replaced_by']), ('statement_changed', False, None))
+        self.assertEqual({k: kept['history'][-1][k] for k in ('submission_id', 'edition', 'moved_to', 'statement_changed')},
+                         {'submission_id': RUN, 'edition': 2, 'moved_to': new['id'], 'statement_changed': True})
+        self.assertEqual(new['history'], [{'submission_id': RUN, 'edition': 2, 'moved_from': old}])
 
     def test_an_earlier_release_stays_valid_after_another_run_withdraws_and_replaces_the_claim(self):
         s = admit({}, first())
@@ -977,6 +980,38 @@ class SharedClaimTests(unittest.TestCase):
                          (shared['id'], 'envelope_differs', False, None))
         self.assertTrue(any(gap.startswith(f"{shared['id']}: ") and 'maintenance reassesses its grade' in gap
                             for gap in s[CLOSURE]['follow_up_gaps']))
+        moved = kept['history'][-1]
+        self.assertEqual((moved['submission_id'], moved['edition'], moved['moved_to'], moved['statement_changed']),
+                         (a['id'], 2, own['id'], False))
+        self.assertEqual((moved['evidence_ids'], moved['envelope']), (shared['evidence_ids'], shared['envelope']))
+        self.assertEqual(own['history'], [{'submission_id': a['id'], 'edition': 2, 'moved_from': shared['id']}])
+        self.assertNotIn('replaced_by', kept)
+
+    def test_support_that_moves_into_an_existing_claim_is_recorded_on_both_claims(self):
+        changed = lambda q: q['claims'][0]['envelope']['outcome'].update(metric='mean change')
+        a, b, c = enveloped14('1'), enveloped14('2'), enveloped14('3')
+        changed(c)
+        s = admit(admit(admit({}, a), b), c)
+        shared, target = claim(s, a['id'], 'c1'), claim(s, c['id'], 'c1')
+        self.assertNotEqual(shared['id'], target['id'])
+        a2 = following(a, changed)
+        sent(s, a2)
+        d = decisions(a2)
+        d['claims']['c1'] = {'action': 'merge', 'target': target['id'], 'reason': 'Synthetic merge.'}
+        s.update(plan_admission(s, a2['id'], d, ROOT))
+        validate_state(s, ROOT, True)
+        joined = s[f"claims/{target['id']}.yaml"]
+        self.assertEqual(joined['history'][-1], {'submission_id': a['id'], 'edition': 2, 'moved_from': shared['id'],
+                                                 **{k: target[k] for k in ('evidence_ids', 'envelope') if k in target}})
+        self.assertEqual(s[f"claims/{shared['id']}.yaml"]['history'][-1]['moved_to'], target['id'])
+        for name, change in (
+                ('no matching entry', lambda t: t[f"claims/{target['id']}.yaml"]['history'][-1].update(moved_from=target['id'])),
+                ('another claim', lambda t: t[f"claims/{shared['id']}.yaml"]['history'][-1].update(moved_to=c['id'].replace('RUN-', 'C-')))):
+            with self.subTest(name):
+                broken = copy.deepcopy(s)
+                change(broken)
+                with self.assertRaisesRegex(Invalid, 'whose history does not record it'):
+                    validate_state(broken, ROOT, True)
 
     def test_a_new_study_record_never_takes_an_existing_records_id(self):
         x, y = 'nct:NCT01234567', 'nct:NCT00000002'

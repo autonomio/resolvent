@@ -465,7 +465,7 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
         fail(set(c["evidence_ids"]) <= set(evidence), f"{c['id']}: unresolved canonical evidence")
         no_duplicates(c["evidence_ids"], c["id"] + ".evidence_ids")
         for entry in c.get("history", []):
-            fail(set(entry["evidence_ids"]) <= set(evidence),
+            fail(set(entry.get("evidence_ids", [])) <= set(evidence),
                  f"{c['id']}: its history of edition {entry['edition']} names unresolved evidence")
             check_temporal({**entry, "id": f"{c['id']} as of edition {entry['edition']} of {entry['submission_id']}"})
         for run_id, number in [*([(c["edition"]["submission_id"], c["edition"]["number"])] if "edition" in c else []),
@@ -539,6 +539,7 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
             fail(stamp is not None and c["id"] in {d["claim_id"] for d in stamp["claim_dispositions"]}
                  | {r["claim_id"] for r in stamp.get("releases", [])},
                  f"{c['id']}: {what} edition {number} of {run_id}, whose closure neither admits nor releases it")
+    check_moves(claims, idx.get("edition_closure", {}))
     for p in submissions.values():
         if "report_passage_target" in p:
             parent = p["parent_run_id"].replace("RUN-", "BC-")
@@ -717,6 +718,28 @@ def edition_input(idx: dict[str, dict[str, dict]], submissions: dict[str, dict],
     if p["schema_version"] == "1.4":
         return idx.get("edition", {}).get(f"{run}/{number}")
     return p if number == 1 else None
+
+
+def check_moves(claims: dict[str, dict], edition_closures: dict[str, dict]) -> None:
+    """Each history entry saying a run's support moved to another claim is matched by that claim's entry saying it came
+    from this one, and the reverse, for the same run and edition; that edition's closure releases the claim the support
+    left without withdrawing it, and admits the claim it moved to."""
+    for c in claims.values():
+        for entry in c.get("history", []):
+            for here, there in (("moved_to", "moved_from"), ("moved_from", "moved_to")):
+                if here not in entry:
+                    continue
+                run, number, other = entry["submission_id"], entry["edition"], claims.get(entry[here])
+                fail(other is not None and any(e.get(there) == c["id"] and (e["submission_id"], e["edition"]) == (run, number)
+                                               for e in other.get("history", [])),
+                     f"{c['id']}: its support of {run} edition {number} {here.replace('_', ' ')} {entry[here]}, "
+                     f"whose history does not record it")
+                left, came = (c["id"], entry[here]) if here == "moved_to" else (entry[here], c["id"])
+                stamp = edition_closures.get(f"{run.replace('RUN-', 'BC-')}/{number}", {})
+                fail(any(r["claim_id"] == left and not r["withdrawn"] for r in stamp.get("releases", []))
+                     and came in {d["claim_id"] for d in stamp.get("claim_dispositions", [])},
+                     f"{c['id']}: records support of {run} moving from {left} to {came} in edition {number}, "
+                     "whose closure does not release the one and admit the other")
 
 
 def check_replacements(claims: dict[str, dict]) -> None:
