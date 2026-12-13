@@ -352,6 +352,8 @@ def closure_path(contribution_path, edition=None):
 
 
 def edition_number(record):
+    """The edition a contribution is, by the rule of core's `scripts/model.py` `edition_number`, copied because the
+    installed controller runs without core: `edition.number`, or 1 when absent."""
     found = record.get("edition", 1)
     number = found.get("number", 1) if isinstance(found, dict) else found
     return int(number) if isinstance(number, float) and number.is_integer() else number
@@ -372,6 +374,10 @@ def later_edition(api, head, base, contribution_path):
             return None, f"{contribution_path}: the {which} cannot be read ({value})"
         if not isinstance(value, dict):
             return None, f"{contribution_path}: the {which} is not a contribution record"
+    run = RUN_PATH.fullmatch(contribution_path).group(1)
+    if "multipart_version" not in admitted and "multipart_version" not in sent and (admitted.get("id"), sent.get("id")) != (run, run):
+        return None, (f"{contribution_path} must name its own run: the admitted edition names {admitted.get('id')} and "
+                      f"the later edition {sent.get('id')}")
     if "multipart_version" in admitted or "multipart_version" in sent:
         return None, (f"{contribution_path} is a run split into parts; a later edition of a split run is not "
                       "supported yet (autonomio/resolvent#93)")
@@ -454,9 +460,11 @@ def collect(api, number, policy, enrolled_path=None):
     runs = [x for x in snapshot["files"] if RUN_PATH.fullmatch(x["filename"]) and x["status"] in ("added", "modified")]
     target = enrolled_path or (runs[0]["filename"] if len(runs) == 1 else None)
     if target:
-        modified = any(x["filename"] == target and x["status"] == "modified" for x in snapshot["files"])
+        status = next((x["status"] for x in snapshot["files"] if x["filename"] == target), None)
+        existing = status == "modified" or (status is None and api.file(snapshot["base"], target, missing_ok=True,
+                                                                        limit=MAX_CONTRIBUTION) is not None)
         snapshot["admission_observation"] = inspect_closure(api, snapshot["head"], target,
-                                                            snapshot["base"] if modified else None)
+                                                            snapshot["base"] if existing else None)
     commits = api.pages(f"/repos/{api.repo}/pulls/{number}/commits")
     if len(commits) != rest["commits"]:
         raise Blocked("PR commits response incomplete")
@@ -700,14 +708,16 @@ def evaluate(snapshot, policy, state):
     if not RUN_PATH.fullmatch(path):
         return finish("BLOCKED", "Invalid enrolled contribution path")
     run = RUN_PATH.fullmatch(path).group(1)
-    later = any(x["filename"] == path and x["status"] == "modified" for x in snapshot["files"])
-    parts = [x["filename"] for x in snapshot["files"] if (RUN_PART.fullmatch(x["filename"]) and later)
-             or (EDITION_FILE.fullmatch(x["filename"]) and EDITION_FILE.fullmatch(x["filename"]).group(3) != ".json"
-                 and (later or EDITION_FILE.fullmatch(x["filename"]).group(2) != "1"))]
-    if parts:
-        return finish("BLOCKED", f"{parts[0]} sends a later edition of a run split into parts, which is not supported "
-                      "yet (autonomio/resolvent#93)")
     observation = snapshot.get("admission_observation") or {}
+    observed_later = observation.get("contribution_path") == path and (observation.get("edition") is not None
+                                                                       or bool(observation.get("edition_problem")))
+    later = observed_later or any(x["filename"] == path and x["status"] == "modified" for x in snapshot["files"])
+    copies = [(x, EDITION_FILE.fullmatch(x["filename"])) for x in snapshot["files"] if EDITION_FILE.fullmatch(x["filename"])]
+    later_parts = [x["filename"] for x in snapshot["files"] if RUN_PART.fullmatch(x["filename"]) and later]
+    later_parts += [x["filename"] for x, match in copies if match.group(3) != ".json" and (later or match.group(2) != "1")]
+    if later_parts:
+        return finish("BLOCKED", f"{later_parts[0]} sends a later edition of a run split into parts, which is not "
+                      "supported yet (autonomio/resolvent#93)")
     edition = None
     if later:
         if observation.get("contribution_path") == path and observation.get("edition_problem"):
@@ -716,9 +726,8 @@ def evaluate(snapshot, policy, state):
         if observation.get("contribution_path") != path or type(edition) is not int:
             return finish("BLOCKED", "The later edition has not been checked at the current head; recollect")
     admitted_copy = f"input-artefacts/editions/{run}/{edition}.json" if edition else None
-    for x in snapshot["files"]:
-        match = EDITION_FILE.fullmatch(x["filename"])
-        if not match or (match.group(2) == "1" and not later):
+    for x, match in copies:
+        if not later and (match.group(1), match.group(2), x["status"]) == (run, "1", "added"):
             continue
         if x["filename"] == admitted_copy and x["status"] == "added" and observation.get("closure_present"):
             continue
