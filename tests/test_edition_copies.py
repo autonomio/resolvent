@@ -231,6 +231,15 @@ class EditionCopyTests(unittest.TestCase):
         (root / f"input-artefacts/{p['id']}.json").write_bytes(json_payload(q))
         self.assertIn('autonomio/resolvent#100', self.refused(root, p['id'], '--verified'))
 
+    def test_an_invalid_contribution_gets_the_schema_refusal_first(self):
+        p = contribution()
+        del p['schema_version']
+        root = self.case('invalid')
+        (root / f"input-artefacts/{p['id']}.json").write_bytes(loose(p))
+        given = self.directory / 'invalid.json'
+        given.write_text(json.dumps(decisions(p)), encoding='utf-8')
+        self.assertIn("'schema_version' is a required property", self.refused(root, p['id'], '--decisions', str(given)))
+
     def test_a_missing_admitted_copy_is_named(self):
         p = from_canary()
         root = self.case('missing')

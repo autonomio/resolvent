@@ -416,8 +416,9 @@ def plan_maintenance(state, maintenance_id, decisions, policy_root):
 
 
 def check_sent(root: Path, state: dict[str, dict], submission_id: str) -> None:
-    """Refuse before planning what the delta gate would refuse after: a later edition of a run split into parts, and
-    an edition copy sent with the contribution whose bytes differ from it."""
+    """Refuse, after planning has validated the contribution and before anything is written, what the delta gate
+    would refuse later: a later edition of a run split into parts, and an edition copy sent with the contribution whose
+    bytes differ from it."""
     p = indexes(state).get('submission', {}).get(submission_id)
     if p is None or p['schema_version'] != '1.4':
         return
@@ -509,7 +510,6 @@ def main() -> int:
             os.close(fd)
             state = load_state(root)
             identity = Path(args.submission).stem
-            check_sent(root, state, identity)
             if args.verified:
                 from scripts.verified_admission import plan_verified
                 changes = plan_verified(state, identity, root)
@@ -518,6 +518,7 @@ def main() -> int:
                      'Multipart contributions require mechanical admission with --verified')
                 planner = plan_maintenance if identity.startswith('M-') else plan_admission
                 changes = planner(state, identity, decisions, root)
+            check_sent(root, state, identity)
             files = apply_changes(root, changes) if args.apply else sorted(encode_changes(root, changes))
             report = {'mode': 'applied' if args.apply else 'dry_run', 'files': files,
                       'already_processed': not bool(changes)}
