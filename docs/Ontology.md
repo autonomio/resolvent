@@ -433,7 +433,8 @@ digest a closure records as `submission_sha256`.
 An edition never changes once sent; a later one replaces it, and the earlier
 edition stays byte-identical. `parent_run_id` keeps its meaning: continued research
 is a new run linked to its parent. Until a world accepts 1.4, a correction is still
-a new run linked through `parent_run_id`.
+a new run linked through `parent_run_id`, and so is a correction of a run admitted
+under 1.0 to 1.3, which keeps no edition copies, until autonomio/resolvent#100.
 
 The latest edition is at `input-artefacts/RUN-x.json`. Every edition, the first
 included, is kept at `input-artefacts/editions/RUN-x/<n>.json`. The producer sends

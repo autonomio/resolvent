@@ -502,10 +502,13 @@ registry's submission protocol versions and the public workflow MCP's world
 protocols list 1.0 through 1.4, and the ingestion contract records what a 1.4
 contribution adds. Admission now writes the copy of each 1.4 edition it admits at
 `input-artefacts/editions/RUN-x/<n>.json`, byte for byte, so a producer sends only
-the contribution; a multipart contribution's copy keeps its manifest and parts,
-and the compiler refuses a new copy whose bytes differ from the contribution's. A
-later edition of a run split into parts is not supported yet
-(autonomio/resolvent#93). Worth is unchanged from core 1.17.1.
+the contribution; a multipart contribution's copy keeps its manifest and parts.
+The writer refuses a copy sent with the contribution whose bytes differ, and the
+compiler's delta check against the base refuses a new copy whose bytes differ from
+the contribution's. A later edition of a run split into parts is not supported
+yet (autonomio/resolvent#93), and a 1.4 edition of a run admitted under protocol
+1.0 to 1.3 is refused until autonomio/resolvent#100; send that correction as a new
+run linked by `parent_run_id`. Worth is unchanged from core 1.17.1.
 Contributions under 1.0 through 1.3 validate and admit exactly as before. A world
 accepts 1.4 when it adopts this core. Plugin 1.8.0 bundles the updated schema,
 names 1.4 in its contribution guidance and rebuilds both host packages. The fixed

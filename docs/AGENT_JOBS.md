@@ -85,9 +85,11 @@ opt in when the run is admitted. Single-file verified contributions up to
 10 MiB continue to use the ordinary run JSON.
 
 For a schema 1.4 run, admission copies the manifest and every part, byte for
-byte, to `input-artefacts/editions/RUN-<id>/1.json`, `1.part-01` and so on, and
-the compiler requires those bytes to match the run's. A later edition of a run
-split into parts is not yet admitted.
+byte, to `input-artefacts/editions/RUN-<id>/1.json`, `1.part-01` and so on. The
+writer refuses a copy sent with the run whose bytes differ, and the compiler's
+delta check against the base (`--base`, as CI runs it) refuses a new copy whose
+bytes differ from the run's. A later edition of a run split into parts is not
+supported yet (autonomio/resolvent#93): the writer refuses it by name.
 
 ## Admission
 
