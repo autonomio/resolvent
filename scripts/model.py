@@ -220,6 +220,15 @@ def edition_path(kind: str, record_id: str, number: int) -> str:
     return EDITION_FAMILIES[kind][1].format(record_id, number)
 
 
+class SentCopy(dict):
+    """A planned edition copy: the record admitted, written as the exact bytes of the file `source`, and of its
+    multipart parts, so its digest is the one the next edition's replaces_sha256 names."""
+
+    def __init__(self, record: dict, source: str):
+        super().__init__(record)
+        self.source = source
+
+
 CLOSURES = ('closure', 'edition_closure')
 
 
@@ -823,8 +832,9 @@ def check_replacements(claims: dict[str, dict]) -> None:
 
 def check_editions(idx: dict[str, dict[str, dict]], submissions: dict[str, dict], closures: dict[str, dict]) -> None:
     """A schema 1.4 contribution keeps every edition, the first included, under input-artefacts/editions/RUN-x/, each
-    replacing the one before by its digest, the last equal to the contribution; each admitted edition keeps its own
-    closure under briefs/closed/editions/BC-x/, the last equal to the contribution's closure."""
+    replacing the one before by its digest, the last equal to the contribution; admission writes the copy of the
+    edition it admits, so only an edition not yet admitted may lack one. Each admitted edition keeps its own closure
+    under briefs/closed/editions/BC-x/, the last equal to the contribution's closure."""
     from scripts.editions import canonical_id
 
     editions, kept = idx.get('edition', {}), idx.get('edition_closure', {})
@@ -841,7 +851,7 @@ def check_editions(idx: dict[str, dict[str, dict]], submissions: dict[str, dict]
         admitted = edition_number(closure) if closure else 0
         questions: dict[str, str] = {}
         for number in range(1, latest + 1):
-            edition = editions.get(f'{run}/{number}')
+            edition = editions.get(f'{run}/{number}', p if number == latest > admitted else None)
             if edition is None:
                 raise Invalid(f'{run}: edition {number} is missing from input-artefacts/editions/{run}/')
             for question in edition['questions']:
@@ -855,7 +865,8 @@ def check_editions(idx: dict[str, dict[str, dict]], submissions: dict[str, dict]
             replaced = edition.get('edition', {}).get('replaces_sha256')
             fail(replaced == (None if number == 1 else digest(editions[f'{run}/{number - 1}'])),
                  f"{run}: edition {number} does not replace edition {number - 1} by its digest")
-        fail(digest(editions[f"{run}/{latest}"]) == digest(p), f"{run}: the contribution differs from its edition {latest}")
+        fail(digest(editions.get(f"{run}/{latest}", p)) == digest(p),
+             f"{run}: the contribution differs from its edition {latest}")
         fail(not any(key.rsplit('/', 1)[0] == run and int(key.rsplit('/', 1)[1]) > latest for key in editions),
              f"{run}: an edition is newer than the contribution")
         fail(latest <= admitted + 1, f"{run}: edition {latest - 1} must be admitted before edition {latest}")
@@ -917,11 +928,20 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict], policy_root
     `current` is `load_state(root)`. The base reuses records whose files, including all multipart
     files, have the same bytes as the proposed ones.
     """
-    from scripts.multipart import multipart_parts
+    from scripts.multipart import multipart_parts, part_path
 
     before, after = tracked_files(base), tracked_files(root)
     changed = {p for p in set(before) | set(after) if before.get(p) != after.get(p)}
     old_parts, new_parts = multipart_parts(before), multipart_parts(after)
+    copies = (p for p in changed - before.keys() if p.startswith('input-artefacts/editions/') and p.endswith('.json'))
+    for path in sorted(copies):
+        sent = f"input-artefacts/{path.split('/')[2]}.json"
+        if sent not in current or edition_number(current[sent]) != int(Path(path).stem):
+            continue
+        count = len(new_parts.get(path, ()))
+        fail(count == len(new_parts.get(sent, ())) and after[path] == after.get(sent) and
+             all(after[part_path(path, i)] == after.get(part_path(sent, i)) for i in range(1, count + 1)),
+             f'{path}: an edition copy must be the exact bytes of the contribution and parts it copies')
     multipart_runs = old_parts.keys() | new_parts.keys()
     for path in multipart_runs & before.keys():
         frozen = {path} | old_parts.get(path, set()) | new_parts.get(path, set())

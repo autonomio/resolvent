@@ -21,8 +21,9 @@ from pathlib import Path
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from scripts.model import (MAX_FILE_BYTES, REVIEWED_RECORDS, Invalid, admission_closures, digest, edition_number,
-                           edition_path, fail, family, indexes, linkage_ids, load_state, read_data, validate_state)
+from scripts.model import (MAX_FILE_BYTES, REVIEWED_RECORDS, Invalid, SentCopy, admission_closures, digest,
+                           edition_number, edition_path, fail, family, indexes, linkage_ids, load_state, read_data,
+                           validate_state)
 from scripts.gap_finder import reviewed_editions
 from scripts.multipart import part_path
 from scripts.editions import Admission, canonical_id, dependents, local_ids, study_plan, transfers
@@ -319,6 +320,8 @@ def admission_changes(state: dict[str, dict], submission_id: str, decisions: dic
             closure['releases'] = releases
         set_record(edition_path('edition_closure', closure['id'], edition), closure)
     set_record(closed_path, closure)
+    if is_1_4 and edition_path('edition', submission_id, edition) not in state:
+        changes[edition_path('edition', submission_id, edition)] = SentCopy(p, f'input-artefacts/{submission_id}.json')
     check_merges(state, after)
     return changes
 
@@ -412,11 +415,20 @@ def plan_maintenance(state, maintenance_id, decisions, policy_root):
 
 
 def apply_changes(root: Path, changes: dict[str, dict | str]) -> None:
-    """Write validated data and nightly briefs (text). Roll back already written files on ordinary I/O failure."""
+    """Write validated data and nightly briefs (text), and copy each edition admitted byte for byte with its parts.
+    Roll back already written files on ordinary I/O failure."""
     originals: dict[Path, bytes | None] = {}
-    encoded={rel:value.encode('utf-8') if isinstance(value,str) else
-             yaml.dump(value,Dumper=RecordDumper,sort_keys=False,allow_unicode=True).encode('utf-8')
-             for rel,value in changes.items()}
+    encoded: dict[str, bytes] = {}
+    for rel, value in changes.items():
+        if isinstance(value, SentCopy):
+            sent = (root / value.source).read_bytes()
+            encoded[rel] = sent
+            manifest = json.loads(sent)
+            for index in range(1, len(manifest['parts']) + 1 if 'multipart_version' in manifest else 1):
+                encoded[part_path(rel, index)] = (root / part_path(value.source, index)).read_bytes()
+        else:
+            encoded[rel] = (value.encode('utf-8') if isinstance(value, str) else
+                            yaml.dump(value, Dumper=RecordDumper, sort_keys=False, allow_unicode=True).encode('utf-8'))
     fail(all(len(data)<=MAX_FILE_BYTES for data in encoded.values()), 'Planned record exceeds the 10 MiB file limit')
     try:
         for rel, data in encoded.items():
