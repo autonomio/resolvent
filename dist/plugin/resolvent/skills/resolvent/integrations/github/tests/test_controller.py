@@ -459,6 +459,7 @@ class ReadinessTests(unittest.TestCase):
                 decision = c.evaluate(self.s, self.p, state)
                 self.assertEqual(decision["status"], "BLOCKED")
                 self.assertIn("autonomio/resolvent#101", decision["reason"])
+                self.assertIn("parent_run_id", decision["reason"])
 
     def test_a_removed_or_renamed_run_keeps_the_enrolment_refusal(self):
         for status in ("removed", "renamed"):
