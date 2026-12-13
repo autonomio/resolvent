@@ -325,10 +325,11 @@ policy. This observer neither retains the original research session nor exposes 
 session-resume mechanism; it cannot provide the task continuity described in the
 shared skill.
 
-The observer picks up only a PR that adds a new run. A PR carrying a later
-edition of an existing run under contribution protocol 1.4 changes that run's
-file, and the observer reports it `BLOCKED`, naming autonomio/resolvent#101,
-whether or not the PR also adds a new run. The
+The observer picks up only a PR that adds a new run. It reports any PR that
+changes an existing run, or adds an edition copy numbered 2 or higher, `BLOCKED`,
+whether or not the PR also adds a new run. A later edition under contribution
+protocol 1.4 waits for autonomio/resolvent#101; a correction of a run under 1.0
+to 1.3 is sent as a new run linked by `parent_run_id`. The
 originating task admits a later edition without the observer: it runs
 admission, CI validates the change, and the task merges.
 

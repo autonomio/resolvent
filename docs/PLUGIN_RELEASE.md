@@ -503,14 +503,16 @@ protocols list 1.0 through 1.4, and the ingestion contract records what a 1.4
 contribution adds. Admission now writes the copy of each 1.4 edition it admits at
 `input-artefacts/editions/RUN-x/<n>.json`, byte for byte, so a producer sends only
 the contribution; a multipart contribution's copy keeps its manifest and parts.
-The writer refuses a copy sent with the contribution whose bytes differ, and the
-compiler's delta check against the base refuses a new copy whose bytes differ from
-the contribution's. A later edition of a run split into parts is not supported
+The writer copies the bytes it planned from, and refuses a contribution, or a copy
+sent with it, whose bytes differ. The compiler's delta check against the base
+refuses a new copy whose bytes differ from the contribution's, and a changed
+contribution whose bytes differ from its latest copy. A later edition of a run split into parts is not supported
 yet (autonomio/resolvent#93), and a 1.4 edition of a run admitted under protocol
 1.0 to 1.3 is refused until autonomio/resolvent#100; send that correction as a new
 run linked by `parent_run_id`. The optional GitHub controller picks up only new
-runs: it reports a PR carrying a later edition `BLOCKED`, naming
-autonomio/resolvent#101. Until then the originating task admits a later edition
+runs: it reports any PR that changes an existing run `BLOCKED`, naming
+autonomio/resolvent#101 for a later 1.4 edition and a new run linked by
+`parent_run_id` for a run under 1.0 to 1.3. Until then the originating task admits a later edition
 without the controller: it runs admission, CI validates the change, and the task
 merges. Worth is unchanged from core 1.17.1.
 Valid contributions under 1.0 through 1.3 admit exactly as before. A stray part

@@ -439,8 +439,8 @@ under 1.0 to 1.3, which keeps no edition copies, until autonomio/resolvent#100.
 The latest edition is at `input-artefacts/RUN-x.json`. Every edition, the first
 included, is kept at `input-artefacts/editions/RUN-x/<n>.json`. The producer sends
 only the contribution: admission writes the copy of the edition it admits as the
-exact bytes of the file it admitted, and CI refuses a new copy whose bytes differ
-from the contribution's. The next edition's `replaces_sha256` is that copy's
+exact bytes of the file it admitted. The contribution keeps the exact bytes of its
+latest copy: CI refuses a change that makes them differ. The next edition's `replaces_sha256` is that copy's
 digest, as defined above. A multipart
 contribution's copy keeps its manifest and parts, as `<n>.json`, `<n>.part-01` and
 so on. Each admitted edition has its own closure at
