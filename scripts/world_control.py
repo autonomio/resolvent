@@ -434,10 +434,9 @@ def check_sent(root: Path, state: dict[str, dict], submission_id: str) -> None:
                                             'remove it and admission writes the exact copy')
 
 
-def apply_changes(root: Path, changes: dict[str, dict | str]) -> None:
-    """Write validated data and nightly briefs (text), and copy each edition admitted byte for byte with its parts.
-    Roll back already written files on ordinary I/O failure."""
-    originals: dict[Path, bytes | None] = {}
+def encode_changes(root: Path, changes: dict[str, dict | str]) -> dict[str, bytes]:
+    """The bytes of every file the changes write: records as YAML, nightly briefs as text, and each edition admitted
+    as the exact bytes of its contribution with its parts."""
     encoded: dict[str, bytes] = {}
     for rel, value in changes.items():
         if isinstance(value, SentCopy):
@@ -454,6 +453,14 @@ def apply_changes(root: Path, changes: dict[str, dict | str]) -> None:
             encoded[rel] = (value.encode('utf-8') if isinstance(value, str) else
                             yaml.dump(value, Dumper=RecordDumper, sort_keys=False, allow_unicode=True).encode('utf-8'))
     fail(all(len(data)<=MAX_FILE_BYTES for data in encoded.values()), 'Planned record exceeds the 10 MiB file limit')
+    return encoded
+
+
+def apply_changes(root: Path, changes: dict[str, dict | str]) -> list[str]:
+    """Write the encoded changes and return every path written. Roll back already written files on ordinary I/O
+    failure."""
+    originals: dict[Path, bytes | None] = {}
+    encoded = encode_changes(root, changes)
     try:
         for rel, data in encoded.items():
             path = root / rel
@@ -470,6 +477,7 @@ def apply_changes(root: Path, changes: dict[str, dict | str]) -> None:
                 path.write_bytes(original)
             path.with_suffix(path.suffix + '.tmp').unlink(missing_ok=True)
         raise
+    return sorted(encoded)
 
 
 def main() -> int:
@@ -510,9 +518,8 @@ def main() -> int:
                      'Multipart contributions require mechanical admission with --verified')
                 planner = plan_maintenance if identity.startswith('M-') else plan_admission
                 changes = planner(state, identity, decisions, root)
-            if args.apply:
-                apply_changes(root, changes)
-            report = {'mode': 'applied' if args.apply else 'dry_run', 'files': sorted(changes),
+            files = apply_changes(root, changes) if args.apply else sorted(encode_changes(root, changes))
+            report = {'mode': 'applied' if args.apply else 'dry_run', 'files': files,
                       'already_processed': not bool(changes)}
             if identity.startswith('M-'):
                 receipts = indexes(state)['maintenance']

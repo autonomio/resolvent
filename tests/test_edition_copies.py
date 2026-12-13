@@ -93,10 +93,15 @@ class EditionCopyTests(unittest.TestCase):
         root = self.case('multipart')
         sent = root / f"input-artefacts/{p['id']}.json"
         parts = write_multipart(sent, raw, chunk_size=4 * 1024 * 1024)
-        self.admit(root, p['id'], '--verified')
+        with mock.patch('scripts.world_control.now', return_value='2026-01-01T00:00:00Z'):
+            code, out, error = invoke(world_control.main, sent.relative_to(root), '--root', root, '--verified')
+        self.assertEqual(code, 0, error)
+        listed = self.admit(root, p['id'], '--verified')
+        self.assertEqual(json.loads(out)['files'], listed)
         copy = root / edition_path('edition', p['id'], 1)
         self.assertEqual(copy.read_bytes(), sent.read_bytes())
         copies = sorted(copy.parent.glob('1.part-*'))
+        self.assertTrue({c.relative_to(root).as_posix() for c in (copy, *copies)} <= set(listed))
         self.assertEqual([c.read_bytes() for c in copies], [part.read_bytes() for part in parts])
         self.assertEqual(b''.join(base64.b64decode(c.read_bytes()) for c in copies), raw)
         self.assertEqual(load_state(root)[edition_path('edition', p['id'], 1)], p)
@@ -225,6 +230,16 @@ class EditionCopyTests(unittest.TestCase):
         root = self.case('corrected', first)
         (root / f"input-artefacts/{p['id']}.json").write_bytes(json_payload(q))
         self.assertIn('autonomio/resolvent#100', self.refused(root, p['id'], '--verified'))
+
+    def test_a_missing_admitted_copy_is_named(self):
+        p = from_canary()
+        root = self.case('missing')
+        (root / f"input-artefacts/{p['id']}.json").write_bytes(loose(p))
+        self.admit(root, p['id'], '--verified')
+        (root / edition_path('edition', p['id'], 1)).unlink()
+        code, error = self.compiles(root, self.empty)
+        self.assertEqual(code, 1)
+        self.assertIn(f"edition 1 is missing from input-artefacts/editions/{p['id']}/", error)
 
 
 if __name__ == '__main__':
