@@ -14,7 +14,7 @@ from scripts.model import Invalid, digest, validate_state
 SCHEMA = json.loads((ROOT / 'docs/schemas/submission.schema.json').read_bytes())
 
 
-def accepting_1_4():
+def schema_validator():
     return Draft202012Validator(SCHEMA)
 
 
@@ -59,7 +59,7 @@ def envelope():
 
 
 def errors(record):
-    return list(accepting_1_4().iter_errors(record))
+    return list(schema_validator().iter_errors(record))
 
 
 class EnvelopeVersionTests(unittest.TestCase):

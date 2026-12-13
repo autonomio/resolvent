@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
-from test_claim_envelope import accepting_1_4
+from test_claim_envelope import schema_validator
 from test_model import ROOT, state_for, write_state
 
 from scripts.model import Invalid, digest, edition_path, validate_delta, validate_state
@@ -123,7 +123,7 @@ class SynbioticRerunTests(unittest.TestCase):
 
     def test_the_latest_real_edition_is_a_valid_verified_1_4_contribution(self):
         p = joined()
-        self.assertEqual(list(accepting_1_4().iter_errors(p)), [])
+        self.assertEqual(list(schema_validator().iter_errors(p)), [])
         self.assertTrue(verified(p))
 
     def test_a_claim_graded_low_on_one_study_is_refused(self):
