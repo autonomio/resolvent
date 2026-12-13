@@ -45,7 +45,8 @@ topic evidence.
 The bundled schema supports protocols 1.0 through 1.4. In the selected world,
 valid time requires 1.1 or later, source ancestry requires 1.2 or later, a
 report passage target requires 1.3 or later, and claim envelopes, study records
-and editions require 1.4.
+and editions require 1.4. A low-uncertainty claim whose envelope names its
+studies needs a study worth of at least 1.8.
 The selected repository's approved contracts are authoritative, subject to host and user instructions.
 
 Discover actual read, branch, file-write, PR, review/check observation and guarded
