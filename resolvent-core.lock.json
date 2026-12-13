@@ -819,9 +819,9 @@
     },
     "scripts/model.py": {
       "bytes": 63646,
-      "git_blob": "8982f3b31c6eb053a9f39bbf674fee5ee2ac199e",
+      "git_blob": "f4d13ea0bf35b3f3fb42cb3867d5435dae2dae47",
       "mode": "100644",
-      "sha256": "9a600f9d6fb693c4dbd4865ff03ca709d4e4bca052c41341490b2a3a8d3d4356"
+      "sha256": "7fac5ed1154fc822428ad30a35aa1c7093cb66ddf7621b9bd5a0208c60e345dc"
     },
     "scripts/model_context.py": {
       "bytes": 11112,
@@ -1052,10 +1052,10 @@
       "sha256": "ef340c8aa91ce285966f59115578704d4d9c69227f4c4e4e8c5a0f2384bbb116"
     },
     "scripts/world_control.py": {
-      "bytes": 30906,
-      "git_blob": "ed6ec6cdf9c33b666dbbd3323967fc689e306093",
+      "bytes": 31238,
+      "git_blob": "ddde4ad3034130bfe300cf9e21b59509b6e31c68",
       "mode": "100644",
-      "sha256": "397931b04bc11d67437c8a9db375911768d84eee6bc968e8158ce3b46cbc2b0d"
+      "sha256": "1fea518666cbdf8a6b176c0d3bfcf6b391a17e595db0ce927f00fa0b45ecc69d"
     },
     "scripts/worth.py": {
       "bytes": 10013,
@@ -1280,10 +1280,10 @@
       "sha256": "9423554029775942e4f507cedbbcefa5f80b68a7e8497c3a33addbb1f2d990bc"
     },
     "tests/test_edition_copies.py": {
-      "bytes": 11517,
-      "git_blob": "023309bbd78bf4b62e60a846146947c6e423e18f",
+      "bytes": 12409,
+      "git_blob": "20ede0110623e76d6fce5d2c00501fe12984c086",
       "mode": "100644",
-      "sha256": "deb9a0809a7ef9d027751bd7d9494ab4e68c6a27f2e389ed2d81e844313f9711"
+      "sha256": "5564b16ba365f344b19def33767c47a9439dd0384ff373104f937cd03c45125d"
     },
     "tests/test_editions.py": {
       "bytes": 109120,
