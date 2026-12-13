@@ -205,6 +205,40 @@ class EditionCopyTests(unittest.TestCase):
             world_control.apply_changes(root, changes)
         self.assertFalse((root / edition_path('edition', p['id'], 1)).exists())
 
+    def test_a_copy_whose_bytes_change_after_planning_is_not_written(self):
+        p = from_canary()
+        root = self.case('rebytes')
+        sent = root / f"input-artefacts/{p['id']}.json"
+        sent.write_bytes(loose(p))
+        planned = world_control.sent_files(root, p['id'])
+        changes = plan_verified(load_state(root), p['id'], root)
+        for value in changes.values():
+            if isinstance(value, world_control.SentCopy):
+                value.planned = planned
+        sent.write_bytes(loose(p) + b'\n')
+        with self.assertRaisesRegex(Invalid, 'changed after its admission was planned'):
+            world_control.apply_changes(root, changes)
+        self.assertFalse((root / edition_path('edition', p['id'], 1)).exists())
+
+    def test_a_multipart_copy_rechunked_after_planning_is_not_written(self):
+        p = bundle()
+        p['schema_version'] = '1.4'
+        p['method_metadata']['synthetic_padding'] = 'x' * (MAX_FILE_BYTES + 1 - len(json_payload(p)))
+        root = self.case('rechunk')
+        sent = root / f"input-artefacts/{p['id']}.json"
+        write_multipart(sent, json_payload(p), chunk_size=4 * 1024 * 1024)
+        planned = world_control.sent_files(root, p['id'])
+        changes = plan_verified(load_state(root), p['id'], root)
+        for value in changes.values():
+            if isinstance(value, world_control.SentCopy):
+                value.planned = planned
+        for part in sent.parent.glob(f"{p['id']}.part-*"):
+            part.unlink()
+        write_multipart(sent, json_payload(p), chunk_size=5 * 1024 * 1024)
+        with self.assertRaisesRegex(Invalid, 'changed after its admission was planned'):
+            world_control.apply_changes(root, changes)
+        self.assertFalse((root / edition_path('edition', p['id'], 1)).exists())
+
     def test_a_stray_file_beside_the_copies_is_refused_by_location(self):
         p = from_canary()
         root = self.case('stray')

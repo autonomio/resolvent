@@ -222,11 +222,12 @@ def edition_path(kind: str, record_id: str, number: int) -> str:
 
 class SentCopy(dict):
     """A planned edition copy: the record admitted, written as the exact bytes of the file `source` and of its
-    multipart parts."""
+    multipart parts. `planned` holds the SHA-256 of each of those files as they were before planning, when known."""
 
     def __init__(self, record: dict, source: str):
         super().__init__(record)
         self.source = source
+        self.planned: dict[str, bytes] | None = None
 
 
 COPY = re.compile(r'input-artefacts/editions/(RUN-[0-9a-f]{32})/([1-9][0-9]*)\.json')

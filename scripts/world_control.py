@@ -435,6 +435,14 @@ def check_sent(root: Path, state: dict[str, dict], submission_id: str) -> None:
                                             'remove it and admission writes the exact copy')
 
 
+def sent_files(root: Path, submission_id: str) -> dict[str, bytes]:
+    """The SHA-256 of a contribution's file and of each of its multipart parts, as they are now."""
+    folder = root / 'input-artefacts'
+    paths = [folder / f'{submission_id}.json', *folder.glob(f'{submission_id}.part-*')]
+    return {path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).digest()
+            for path in paths if path.is_file()}
+
+
 def encode_changes(root: Path, changes: dict[str, dict | str]) -> dict[str, bytes]:
     """The bytes of every file the changes write: records as YAML, nightly briefs as text, and each edition admitted
     as the exact bytes of its contribution with its parts."""
@@ -449,7 +457,11 @@ def encode_changes(root: Path, changes: dict[str, dict | str]) -> dict[str, byte
                          for i in range(1, len(record['parts']) + 1)}
                 record = read_multipart(value.source, record, set(parts), parts.__getitem__)
                 encoded.update({part_path(rel, i): data for i, data in enumerate(parts.values(), 1)})
-            fail(digest(record) == digest(value), f'{value.source} changed after its admission was planned')
+            else:
+                parts = {}
+            read = {path: hashlib.sha256(data).digest() for path, data in {value.source: sent, **parts}.items()}
+            fail(digest(record) == digest(value) and value.planned in (None, read),
+                 f'{value.source} changed after its admission was planned')
         else:
             encoded[rel] = (value.encode('utf-8') if isinstance(value, str) else
                             yaml.dump(value, Dumper=RecordDumper, sort_keys=False, allow_unicode=True).encode('utf-8'))
@@ -508,8 +520,9 @@ def main() -> int:
             raise Invalid('Another admission is running in this checkout; use a separate worktree')
         try:
             os.close(fd)
-            state = load_state(root)
             identity = Path(args.submission).stem
+            planned = sent_files(root, identity)
+            state = load_state(root)
             if args.verified:
                 from scripts.verified_admission import plan_verified
                 changes = plan_verified(state, identity, root)
@@ -518,6 +531,9 @@ def main() -> int:
                      'Multipart contributions require mechanical admission with --verified')
                 planner = plan_maintenance if identity.startswith('M-') else plan_admission
                 changes = planner(state, identity, decisions, root)
+            for value in changes.values():
+                if isinstance(value, SentCopy):
+                    value.planned = planned
             if changes:
                 check_sent(root, state, identity)
             files = apply_changes(root, changes) if args.apply else sorted(encode_changes(root, changes))
