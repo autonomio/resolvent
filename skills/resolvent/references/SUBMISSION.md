@@ -35,6 +35,9 @@ every ordinary route field. Use the selected world's approved protocol: optional
 `valid_time` requires 1.1 or later, source `ancestry` requires 1.2 or later,
 and `report_passage_target` requires 1.3 or later. Claim envelopes, study
 records and editions require 1.4; the bundled schema defines their fields.
+An envelope is optional. A low-uncertainty claim whose envelope names its
+studies needs a study worth of at least 1.8, computed from the counts the
+studies share, and one whose studies are unstated cannot be low.
 Never silently omit a requested extension on an older world. Run the authoritative
 submission and canonical validators before publication. The plugin does not
 install or weaken repository governance.
