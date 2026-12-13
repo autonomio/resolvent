@@ -26,6 +26,7 @@ from schema_subset import Invalid, validate
 MAX_FILE = 2 * 1024 * 1024
 MAX_RESPONSE = 16 * 1024 * 1024
 RUN_PATH = re.compile(r"input-artefacts/(RUN-[0-9a-f]{32})\.json\Z")
+LATER_EDITION = re.compile(r"input-artefacts/editions/RUN-[0-9a-f]{32}/(?:[2-9]|[1-9][0-9]+)(?:\.json|\.part-[0-9]+)\Z")
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 STATE_MARKER = "<!-- resolvent-followup-state:v1\n"
 HERE = Path(__file__).resolve().parent
@@ -629,12 +630,12 @@ def evaluate(snapshot, policy, state):
     if pr["headRefName"] == pr["baseRefName"]:
         return finish("BLOCKED", "Refusing to write to the base branch")
     path = state.get("allowed_path")
-    changed = [x["filename"] for x in snapshot["files"]
-               if RUN_PATH.fullmatch(x["filename"]) and x["status"] == "modified" and x["filename"] != path]
+    changed = [x["filename"] for x in snapshot["files"] if LATER_EDITION.fullmatch(x["filename"]) or
+               (RUN_PATH.fullmatch(x["filename"]) and x["status"] == "modified")]
     if changed:
-        return finish("BLOCKED", f"{changed[0]} changes an existing run: this controller picks up only new runs, so a "
-                      "later edition is not picked up until autonomio/resolvent#101. The originating task admits it "
-                      "without this controller")
+        return finish("BLOCKED", f"{changed[0]} belongs to a later edition of an existing run: this controller picks up "
+                      "only new runs until autonomio/resolvent#101. The originating task admits it without this "
+                      "controller")
     if path is None:
         candidates = [x["filename"] for x in snapshot["files"] if RUN_PATH.fullmatch(x["filename"]) and x["status"] == "added"]
         if len(candidates) != 1:
