@@ -497,6 +497,8 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
         check_ancestry(source, sources.keys())
     acyclic([(source['id'], parent) for source in sources.values()
              for parent in source.get('ancestry', {}).get('parent_source_ids', [])], 'source ancestry')
+    closures = idx.get("closure", {})
+    check_editions(idx, submissions, closures)
     admitted = {c['submission_id']: c['edition'] for c in idx.get('closure', {}).values() if 'edition' in c}
     studies.check_canonical(claims, idx.get('studies', {}), sources, admitted,
                             lambda run, number: edition_input(idx, submissions, run, number))
@@ -541,8 +543,6 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
     for q in idx.get("questions", {}).values():
         check_space(q)
         fail(set(q["claim_ids"]) <= claims.keys(), f"{q['id']}: unresolved question claim")
-    closures = idx.get("closure", {})
-    check_editions(idx, submissions, closures)
     check_replacements(idx.get('claims', {}))
     closed = set()
     for c in closures.values():
