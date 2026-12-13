@@ -633,9 +633,10 @@ def evaluate(snapshot, policy, state):
     changed = [x["filename"] for x in snapshot["files"] if LATER_EDITION.fullmatch(x["filename"]) or
                (RUN_PATH.fullmatch(x["filename"]) and x["status"] == "modified")]
     if changed:
-        return finish("BLOCKED", f"{changed[0]} belongs to a later edition of an existing run: this controller picks up "
-                      "only new runs until autonomio/resolvent#101. The originating task admits it without this "
-                      "controller")
+        return finish("BLOCKED", f"{changed[0]} changes an existing run, and this controller picks up only new runs. "
+                      "The originating task admits a later 1.4 edition without this controller until "
+                      "autonomio/resolvent#101; a correction of a run under 1.0 to 1.3 is sent as a new run linked "
+                      "by parent_run_id")
     if path is None:
         candidates = [x["filename"] for x in snapshot["files"] if RUN_PATH.fullmatch(x["filename"]) and x["status"] == "added"]
         if len(candidates) != 1:
