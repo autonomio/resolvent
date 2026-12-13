@@ -241,7 +241,8 @@ variable `RESOLVENT_FOLLOWUP_ENABLED` to the string `true`.
 
 Create the enrollment label if needed and apply it to a contribution PR whose
 author is in `allowed_authors`. Initial enrollment requires exactly one newly
-added `input-artefacts/RUN-<32 lowercase hex>.json` proposal. A materialized PR can
+added `input-artefacts/RUN-<32 lowercase hex>.json` proposal, or one later edition
+of an admitted run, described below. A materialized PR can
 be enrolled when that input is still newly added and the explicit full-diff
 admission policy is configured. The controller reads the expected
 `briefs/closed/BC-<same UUID>.yaml` from the immutable current head, including
@@ -325,13 +326,24 @@ policy. This observer neither retains the original research session nor exposes 
 session-resume mechanism; it cannot provide the task continuity described in the
 shared skill.
 
-The observer picks up only a PR that adds a new run. It reports any PR that
-changes an existing run, or adds an edition copy numbered 2 or higher, `BLOCKED`,
-whether or not the PR also adds a new run. A later edition under contribution
-protocol 1.4 waits for autonomio/resolvent#101; a correction of a run under 1.0
-to 1.3 is sent as a new run linked by `parent_run_id`. The
-originating task admits a later edition without the observer: it runs
-admission, CI validates the change, and the task merges.
+The observer picks up a PR that adds a new run, or one that changes an admitted
+run's `input-artefacts/RUN-<id>.json` to carry a later edition under contribution
+protocol 1.4. The changed file is a later edition when it is a 1.4 contribution
+whose `edition.number` is one above the edition on the base branch and whose
+`edition.replaces_sha256` is the canonical digest of that edition. The observer
+checks this at the current head and then looks for the closure admission archives
+for that edition at `briefs/closed/editions/BC-<id>/<n>.yaml`. Admission writes the
+edition copy at `input-artefacts/editions/RUN-<id>/<n>.json` beside that closure;
+the observer accepts that copy and refuses a PR that sends or changes any other
+file under `input-artefacts/editions/`.
+
+Any other change to an existing run is reported `BLOCKED` with its reason: an edition
+number that does not follow the admitted one, a digest that differs, a contribution
+under an earlier protocol, or a 1.4 edition of a run admitted under 1.0 to 1.3
+(autonomio/resolvent#100). A correction of a run under 1.0 to 1.3 is sent as a new
+run linked by `parent_run_id`. A later edition of a run split into parts is refused
+until autonomio/resolvent#93, and a PR that adds or changes more than one run file
+is refused.
 
 Only the separately enabled legacy publisher and model jobs execute the repair
 path. The model runs in

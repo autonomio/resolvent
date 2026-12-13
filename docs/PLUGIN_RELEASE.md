@@ -1,6 +1,6 @@
 # Resolvent plugin releases
 
-Resolvent 1.8.0 is the generic Autonomio plugin. The developer and website are
+Resolvent 1.9.0 is the generic Autonomio plugin. The developer and website are
 Autonomio and https://autonom.io. Its description identifies the supported task:
 update a Resolvent world model in a GitHub repository the user can access from
 the chat where the plugin is invoked.
@@ -51,7 +51,7 @@ repository operations remain in the invoking host or local session.
 - `.claude-plugin/marketplace.json`: local Claude catalog.
 - `assets/resolvent.svg` and `assets/resolvent.png`: original icon and directory PNG.
 - `docs/PLUGIN_README.md`: standalone README included in each plugin package.
-- `dist/chatgpt/resolvent-1.8.0.zip` and `dist/claude/resolvent-1.8.0.zip`: identical
+- `dist/chatgpt/resolvent-1.9.0.zip` and `dist/claude/resolvent-1.9.0.zip`: identical
   self-contained plugin distributions, with both host manifests.
 - `dist/plugin/resolvent/`: standalone local catalog source, generated from the same files.
 - `dist/resolvent.zip`: optional standalone Claude skill compatibility artifact.
@@ -509,12 +509,12 @@ refuses a new copy whose bytes differ from the contribution's, and a changed
 contribution whose bytes differ from its latest copy. A later edition of a run split into parts is not supported
 yet (autonomio/resolvent#93), and a 1.4 edition of a run admitted under protocol
 1.0 to 1.3 is refused until autonomio/resolvent#100; send that correction as a new
-run linked by `parent_run_id`. The optional GitHub controller picks up only new
+run linked by `parent_run_id`. Plugin 1.8.0's optional GitHub controller picks up only new
 runs: it reports any PR that changes an existing run `BLOCKED`, naming
 autonomio/resolvent#101 for a later 1.4 edition and a new run linked by
-`parent_run_id` for a run under 1.0 to 1.3. Until then the originating task admits a later edition
-without the controller: it runs admission, CI validates the change, and the task
-merges. Worth is unchanged from core 1.17.1.
+`parent_run_id` for a run under 1.0 to 1.3. With that controller the originating task admits a later edition
+without it: it runs admission, CI validates the change, and the task merges.
+Plugin 1.9.0 removes this limit; see below. Worth is unchanged from core 1.17.1.
 Valid contributions under 1.0 through 1.3 admit exactly as before. A stray part
 under `input-artefacts/editions/` is still refused, now as parts without a run
 manifest rather than as an unsupported data file. A dry run of admission now
@@ -523,3 +523,29 @@ did, and lists every file it would write. A world
 accepts 1.4 when it adopts this core. Plugin 1.8.0 bundles the updated schema,
 names 1.4 in its contribution guidance and rebuilds both host packages. The fixed
 client protocol and live workflow remain at 1.0 and 1.0.3.
+
+## Later editions through the GitHub controller (plugin 1.9.0)
+
+Plugin 1.9.0's optional GitHub controller picks up a PR that carries a later
+edition of an admitted run under contribution protocol 1.4 (autonomio/resolvent#101).
+Such a PR modifies `input-artefacts/RUN-x.json`. The controller checks, at the
+current head, that the file is a 1.4 contribution whose `edition.number` is one above
+the edition on the base and whose `edition.replaces_sha256` is that edition's
+canonical digest. It then observes admission through the closure archived for that
+edition at `briefs/closed/editions/BC-x/<n>.yaml`. It accepts the edition copy
+admission writes at `input-artefacts/editions/RUN-x/<n>.json` and refuses a PR that
+sends or changes any other file under `input-artefacts/editions/`. Any other change to
+an existing run is refused with its reason: an edition number that does not follow
+the admitted one, a digest that differs, a contribution under an earlier protocol, or
+a 1.4 edition of a run admitted under 1.0 to 1.3 (autonomio/resolvent#100). A later
+edition of a run split into parts stays refused until autonomio/resolvent#93, as does
+a PR that adds or changes more than one run file. New runs are picked up as before.
+
+**Knowledge repositories must update their installed controller** to accept later
+editions. The controller is copied into each repository by
+`integrations/github/install.py`, and installing the new plugin does not change that
+copy. Until a repository applies the reviewed update of
+`.github/resolvent/controller.py`, its controller keeps reporting a later edition
+`BLOCKED` and the originating task admits it without the controller. The policy,
+checkpoint, packet and contribution protocol versions do not change, so the update
+replaces the controller file alone. Core 1.19.0 carries the updated controller; admission and validation are unchanged from 1.18.0.

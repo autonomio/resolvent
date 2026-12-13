@@ -448,36 +448,88 @@ class ReadinessTests(unittest.TestCase):
         self.s["checks"] = self.s["checks"][:1]
         self.assertEqual(self.status({"allowed_path": PATH}), "BLOCKED")
 
-    def test_a_later_edition_is_refused_by_name(self):
+    def later(self, edition=2, closure=True, extra=()):
+        copy_path = "input-artefacts/editions/" + RUN + "/" + str(edition) + ".json"
+        kept = "briefs/closed/editions/BC-" + RUN[4:] + "/" + str(edition) + ".yaml"
+        self.s["files"] = [{"filename": PATH, "status": "modified"}, *extra]
+        if closure:
+            self.s["files"] += [{"filename": copy_path, "status": "added"}, {"filename": kept, "status": "added"},
+                                {"filename": CLOSURE, "status": "modified"}]
+        self.s["admission_observation"] = {"contribution_path": PATH, "head": HEAD, "edition": edition,
+                                           "edition_problem": None, "closure_path": kept, "closure_present": closure,
+                                           "closure_sha256": "f" * 64 if closure else None}
+        return copy_path
+
+    def test_an_admitted_later_edition_is_picked_up(self):
+        self.later()
+        for state in ({}, {"allowed_path": PATH}):
+            with self.subTest(state=state):
+                decision = c.evaluate(self.s, self.p, state)
+                self.assertEqual(decision["status"], "READY_FOR_MERGE", decision["reason"])
+                self.assertEqual(decision["allowed_path"], PATH)
+
+    def test_a_later_edition_waits_for_admission_and_its_edition_closure(self):
+        self.later(closure=False)
+        decision = c.evaluate(self.s, self.p, {})
+        self.assertEqual(decision["status"], "BLOCKED")
+        self.assertIn("briefs/closed/editions/BC-" + RUN[4:] + "/2.yaml", decision["reason"])
+
+    def test_a_later_edition_that_is_not_one_is_refused_with_its_reason(self):
+        self.later(closure=False)
+        self.s["admission_observation"].update(edition=None, closure_path=None, edition_problem="the reason")
+        decision = c.evaluate(self.s, self.p, {})
+        self.assertEqual((decision["status"], decision["reason"]), ("BLOCKED", "the reason"))
+        self.s["admission_observation"] = None
+        self.assertIn("recollect", c.evaluate(self.s, self.p, {})["reason"])
+
+    def test_a_pr_that_sends_or_changes_an_edition_copy_itself_is_refused(self):
+        other = "input-artefacts/editions/" + RUN + "/1.json"
+        for name, edition, closure, extra in (
+                ("copy before admission", 2, False, [{"filename": "input-artefacts/editions/" + RUN + "/2.json", "status": "added"}]),
+                ("copy of another number", 2, True, [{"filename": "input-artefacts/editions/" + RUN + "/3.json", "status": "added"}]),
+                ("earlier copy changed", 2, True, [{"filename": other, "status": "modified"}]),
+                ("copy for another run", 2, True, [{"filename": "input-artefacts/editions/RUN-" + "f" * 32 + "/2.json", "status": "added"}])):
+            with self.subTest(name):
+                self.later(edition, closure, extra)
+                decision = c.evaluate(self.s, self.p, {})
+                self.assertEqual(decision["status"], "BLOCKED")
+                self.assertIn("edition copy", decision["reason"])
+        for name, files in (("later copy beside a new run", [*snapshot()["files"], {"filename": "input-artefacts/editions/" + RUN + "/2.json", "status": "added"}]),
+                            ("copy alone", [{"filename": "input-artefacts/editions/" + RUN + "/2.json", "status": "added"}])):
+            with self.subTest(name):
+                self.s = snapshot()
+                self.s["files"] = files
+                decision = c.evaluate(self.s, self.p, {})
+                self.assertEqual(decision["status"], "BLOCKED")
+                self.assertTrue("edition copy" in decision["reason"] or "Enrollment requires" in decision["reason"],
+                                decision["reason"])
+
+    def test_a_pr_that_adds_one_run_and_changes_another_is_refused(self):
         other = "input-artefacts/RUN-" + "f" * 32 + ".json"
-        alone = [{"filename": PATH, "status": "modified"}]
-        beside = [*self.s["files"], {"filename": other, "status": "modified"}]
-        for name, files, state in (("alone", alone, {}), ("beside a new run", beside, {}),
-                                   ("beside the enrolled run", beside, {"allowed_path": PATH})):
+        for name, files, state in ((
+                "adds one, changes another", [*self.s["files"], {"filename": other, "status": "modified"}], {}),
+                ("two later editions", [{"filename": PATH, "status": "modified"}, {"filename": other, "status": "modified"}], {}),
+                ("beside the enrolled run", [*self.s["files"], {"filename": other, "status": "modified"}], {"allowed_path": PATH})):
             with self.subTest(name):
                 self.s["files"] = files
                 decision = c.evaluate(self.s, self.p, state)
                 self.assertEqual(decision["status"], "BLOCKED")
-                self.assertIn("autonomio/resolvent#101", decision["reason"])
-                self.assertIn("parent_run_id", decision["reason"])
+                self.assertIn("more than one run file", decision["reason"])
+
+    def test_a_later_edition_of_a_split_run_is_refused_toward_its_issue(self):
+        for part in ("input-artefacts/" + RUN + ".part-01", "input-artefacts/editions/" + RUN + "/2.part-01"):
+            with self.subTest(part):
+                self.later(extra=[{"filename": part, "status": "added"}])
+                decision = c.evaluate(self.s, self.p, {})
+                self.assertEqual(decision["status"], "BLOCKED")
+                self.assertIn("autonomio/resolvent#93", decision["reason"])
 
     def test_a_removed_or_renamed_run_keeps_the_enrolment_refusal(self):
         for status in ("removed", "renamed"):
             with self.subTest(status):
                 self.s["files"] = [{"filename": PATH, "status": status}]
                 decision = c.evaluate(self.s, self.p, {})
-                self.assertEqual(decision["reason"], "Enrollment requires exactly one newly added RUN contribution JSON")
-
-    def test_an_enrolled_run_that_exists_on_the_base_or_a_later_copy_is_refused(self):
-        later = "input-artefacts/editions/" + RUN + "/2.json"
-        for name, files in (("existing", [{"filename": PATH, "status": "modified"}]),
-                            ("later copy", [*self.s["files"], {"filename": later, "status": "added"}]),
-                            ("later part", [*self.s["files"], {"filename": later[:-5] + ".part-01", "status": "added"}])):
-            with self.subTest(name):
-                self.s["files"] = files
-                decision = c.evaluate(self.s, self.p, {"allowed_path": PATH})
-                self.assertEqual(decision["status"], "BLOCKED")
-                self.assertIn("autonomio/resolvent#101", decision["reason"])
+                self.assertTrue(decision["reason"].startswith("Enrollment requires exactly one newly added RUN contribution JSON"))
 
     def test_a_first_edition_copy_is_not_a_later_edition(self):
         self.s["files"].append({"filename": "input-artefacts/editions/" + RUN + "/1.json", "status": "added"})
@@ -1116,3 +1168,104 @@ class ProviderAndDataTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LaterEditionAPI(CollectionAPI):
+    """Serves the admitted edition at the base and a later edition at the head."""
+
+    def __init__(self, sent=None, admitted=None):
+        super().__init__()
+        self.admitted = admitted or {"id": RUN, "schema_version": "1.4", "edition": {"number": 1, "replaces_sha256": None},
+                                     "claims": [{"id": "C1", "statement": "First wording."}]}
+        self.sent = sent or {"id": RUN, "schema_version": "1.4",
+                             "edition": {"number": 2, "replaces_sha256": c.digest(self.admitted)},
+                             "claims": [{"id": "C1", "statement": "Corrected wording."}]}
+        self.kept = "briefs/closed/editions/BC-" + RUN[4:] + "/2.yaml"
+        self.s["files"] = [{"filename": PATH, "status": "modified"},
+                           {"filename": "input-artefacts/editions/" + RUN + "/2.json", "status": "added"},
+                           {"filename": self.kept, "status": "added"}, {"filename": CLOSURE, "status": "modified"}]
+
+    def file(self, sha, path, missing_ok=False, limit=c.MAX_FILE):
+        self.closure_reads.append((sha, path, missing_ok))
+        if path == PATH:
+            self.assert_limit = limit
+            return json.dumps({BASE: self.admitted, HEAD: self.sent}[sha]).encode()
+        if (sha, path, missing_ok) == (HEAD, self.kept, True):
+            return self.closure_content
+        raise AssertionError((sha, path))
+
+
+class LaterEditionCollectionTests(CollectionTests):
+    def observed(self, api):
+        result = self.collect(api)
+        result["reviews"] = []
+        return result["admission_observation"], c.evaluate(result, policy(), {})
+
+    def test_a_valid_edition_2_is_checked_through_admission_and_picked_up(self):
+        api = LaterEditionAPI()
+        observation, decision = self.observed(api)
+        self.assertEqual((observation["edition"], observation["edition_problem"]), (2, None))
+        self.assertEqual(observation["closure_path"], api.kept)
+        self.assertEqual(api.assert_limit, c.MAX_CONTRIBUTION)
+        self.assertEqual(api.closure_reads, [(BASE, PATH, False), (HEAD, PATH, False), (HEAD, api.kept, True)])
+        self.assertEqual(decision["allowed_path"], PATH)
+        self.assertEqual(decision["status"], "WAITING_REVIEW", decision["reason"])
+
+    def test_a_later_edition_waits_for_its_edition_closure(self):
+        api = LaterEditionAPI()
+        api.closure_content = None
+        api.s["files"] = api.s["files"][:1]
+        observation, decision = self.observed(api)
+        self.assertFalse(observation["closure_present"])
+        self.assertEqual(decision["status"], "BLOCKED")
+        self.assertIn(api.kept, decision["reason"])
+
+    def refused(self, api, *expected):
+        observation, decision = self.observed(api)
+        self.assertIsNone(observation["edition"])
+        self.assertEqual(decision["status"], "BLOCKED")
+        for text in expected:
+            self.assertIn(text, decision["reason"])
+        self.assertEqual(api.closure_reads[-1][1], PATH)
+
+    def test_a_wrong_edition_number_is_refused_with_both_numbers(self):
+        for number in (1, 3, "2", None):
+            with self.subTest(number=number):
+                api = LaterEditionAPI()
+                api.sent["edition"]["number"] = number
+                self.refused(api, f"sends edition {number}", "admitted edition is 1", "must be edition 2")
+
+    def test_a_wrong_digest_is_refused_with_the_expected_digest(self):
+        for named in ("0" * 64, None, c.digest(dict(LaterEditionAPI().admitted, claims=[]))):
+            with self.subTest(named=named):
+                api = LaterEditionAPI()
+                api.sent["edition"]["replaces_sha256"] = named
+                self.refused(api, "not the canonical digest of the admitted edition 1", c.digest(api.admitted))
+
+    def test_a_modified_run_under_an_earlier_protocol_is_refused(self):
+        api = LaterEditionAPI()
+        api.sent = {"id": RUN, "schema_version": "1.3", "claims": []}
+        self.refused(api, "under protocol 1.3", "only a protocol 1.4 later edition", "parent_run_id")
+        api = LaterEditionAPI(admitted={"id": RUN, "schema_version": "1.0", "claims": []})
+        self.refused(api, "admitted under protocol 1.0", "autonomio/resolvent#100")
+
+    def test_a_split_run_or_an_unreadable_edition_is_refused(self):
+        api = LaterEditionAPI(admitted={"multipart_version": 1, "sha256": "a" * 64, "parts": ["b" * 64, "c" * 64]})
+        self.refused(api, "split into parts", "autonomio/resolvent#93")
+        for sent in ([], "text"):
+            with self.subTest(sent=sent):
+                api = LaterEditionAPI()
+                api.sent = sent
+                self.refused(api, "is not a contribution record")
+        api = LaterEditionAPI()
+        api.file = lambda sha, path, missing_ok=False, limit=c.MAX_FILE: (_ for _ in ()).throw(c.Blocked("Repository JSON exceeds 10 MiB"))
+        observation, decision = self.observed(api)
+        self.assertIn("cannot be read (Repository JSON exceeds 10 MiB)", decision["reason"])
+
+    def test_one_new_run_beside_a_changed_run_observes_no_closure(self):
+        api = LaterEditionAPI()
+        api.s["files"] = [{"filename": PATH, "status": "added"},
+                          {"filename": "input-artefacts/RUN-" + "f" * 32 + ".json", "status": "modified"}]
+        result = self.collect(api)
+        self.assertIsNone(result["admission_observation"])
+        self.assertIn("more than one run file", c.evaluate(result, policy(), {})["reason"])

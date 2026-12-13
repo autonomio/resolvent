@@ -24,9 +24,11 @@ import urllib.request
 from schema_subset import Invalid, validate
 
 MAX_FILE = 2 * 1024 * 1024
+MAX_CONTRIBUTION = 10 * 1024 * 1024
 MAX_RESPONSE = 16 * 1024 * 1024
 RUN_PATH = re.compile(r"input-artefacts/(RUN-[0-9a-f]{32})\.json\Z")
-LATER_EDITION = re.compile(r"input-artefacts/editions/RUN-[0-9a-f]{32}/(?:[2-9]|[1-9][0-9]+)(?:\.json|\.part-[0-9]+)\Z")
+EDITION_FILE = re.compile(r"input-artefacts/editions/(RUN-[0-9a-f]{32})/([1-9][0-9]*)(\.json|\.part-[0-9]+)\Z")
+RUN_PART = re.compile(r"input-artefacts/(RUN-[0-9a-f]{32})\.part-[0-9]+\Z")
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 STATE_MARKER = "<!-- resolvent-followup-state:v1\n"
 HERE = Path(__file__).resolve().parent
@@ -219,7 +221,7 @@ class GitHub:
             raise Blocked("GitHub GraphQL response incomplete or denied")
         return result["data"]
 
-    def file(self, sha, path, missing_ok=False):
+    def file(self, sha, path, missing_ok=False, limit=MAX_FILE):
         if not SHA.fullmatch(sha):
             raise Blocked("File reads require an exact commit SHA")
         # Walk Git tree entries instead of the Contents API, which may dereference
@@ -242,14 +244,14 @@ class GitHub:
             else:
                 if entry["mode"] != "100644" or entry["type"] != "blob":
                     raise Blocked("Contribution/schema must be a regular non-executable file")
-                if entry.get("size", 0) > MAX_FILE:
-                    raise Blocked("Repository JSON exceeds 2 MiB")
+                if entry.get("size", 0) > limit:
+                    raise Blocked(f"Repository JSON exceeds {limit // (1024 * 1024)} MiB")
                 blob = self.get(f"/repos/{self.repo}/git/blobs/{entry['sha']}")
                 if blob.get("encoding") != "base64":
                     raise Blocked("Unexpected blob encoding")
                 raw = base64.b64decode(blob["content"])
-                if len(raw) > MAX_FILE:
-                    raise Blocked("Repository JSON exceeds 2 MiB")
+                if len(raw) > limit:
+                    raise Blocked(f"Repository JSON exceeds {limit // (1024 * 1024)} MiB")
                 return raw
 
     def logs(self, job_id, limit=65536):
@@ -338,15 +340,68 @@ def checks_at(api, sha):
     return result
 
 
-def closure_path(contribution_path):
+def closure_path(contribution_path, edition=None):
+    """The closure that records admission of `contribution_path`: the run's closure, or for a later edition the
+    closure archived for that edition, which admission writes beside it."""
     match = RUN_PATH.fullmatch(contribution_path)
     if not match:
         raise Blocked("Invalid contribution path for admission observation")
+    if edition is not None:
+        return "briefs/closed/editions/BC-" + match.group(1)[4:] + "/" + str(edition) + ".yaml"
     return "briefs/closed/BC-" + match.group(1)[4:] + ".yaml"
 
 
-def inspect_closure(api, head, contribution_path):
-    path = closure_path(contribution_path)
+def edition_number(record):
+    found = record.get("edition", 1)
+    number = found.get("number", 1) if isinstance(found, dict) else found
+    return int(number) if isinstance(number, float) and number.is_integer() else number
+
+
+def later_edition(api, head, base, contribution_path):
+    """The edition number `contribution_path` sends at `head` as a later edition of the run admitted at `base`, or the
+    reason it is not one: it must be a protocol 1.4 contribution numbered one above the admitted edition and naming
+    the canonical digest of that edition in `edition.replaces_sha256`."""
+    def read(sha):
+        try:
+            return strict_json(api.file(sha, contribution_path, limit=MAX_CONTRIBUTION))
+        except Blocked as error:
+            return error
+    admitted, sent = read(base), read(head)
+    for value, which in ((admitted, "admitted edition"), (sent, "later edition")):
+        if isinstance(value, Blocked):
+            return None, f"{contribution_path}: the {which} cannot be read ({value})"
+        if not isinstance(value, dict):
+            return None, f"{contribution_path}: the {which} is not a contribution record"
+    if "multipart_version" in admitted or "multipart_version" in sent:
+        return None, (f"{contribution_path} is a run split into parts; a later edition of a split run is not "
+                      "supported yet (autonomio/resolvent#93)")
+    if sent.get("schema_version") != "1.4":
+        return None, (f"{contribution_path} changes an existing run under protocol {sent.get('schema_version')}; only "
+                      "a protocol 1.4 later edition may change a run. A correction of a run under 1.0 to 1.3 is "
+                      "sent as a new run linked by parent_run_id")
+    if admitted.get("schema_version") != "1.4":
+        return None, (f"{contribution_path} sends a 1.4 edition of a run admitted under protocol "
+                      f"{admitted.get('schema_version')}, which is not supported yet (autonomio/resolvent#100)")
+    number, previous = edition_number(sent), edition_number(admitted)
+    if type(number) is not int or type(previous) is not int or number != previous + 1:
+        return None, (f"{contribution_path} sends edition {number}, but the admitted edition is {previous}; a later "
+                      f"edition must be edition {previous + 1 if type(previous) is int else 'one above it'}")
+    named = (sent.get("edition") or {}).get("replaces_sha256") if isinstance(sent.get("edition"), dict) else None
+    expected = digest(admitted)
+    if named != expected:
+        return None, (f"{contribution_path} edition {number} names replaces_sha256 {named}, which is not the canonical "
+                      f"digest of the admitted edition {previous} ({expected})")
+    return number, None
+
+
+def inspect_closure(api, head, contribution_path, base=None):
+    """What `head` holds to show `contribution_path` admitted. With `base`, the path changes a run admitted there, so
+    it is first checked as a later edition; one that is not names its reason and has no closure to look for."""
+    edition, problem = later_edition(api, head, base, contribution_path) if base else (None, None)
+    if problem:
+        return {"contribution_path": contribution_path, "head": head, "edition": None, "edition_problem": problem,
+                "closure_path": None, "closure_present": False, "closure_sha256": None}
+    path = closure_path(contribution_path, edition)
     # Read the exact immutable head, including closures inherited from the base
     # or absent from the PR diff. Git tree absence is the only missing result;
     # denied/truncated/non-regular reads must fail, never mean "not admitted".
@@ -360,14 +415,15 @@ def inspect_closure(api, head, contribution_path):
             raise Blocked("Closure is empty; the authoring agent must regenerate and validate admission")
     # Presence is not semantic validation. Readiness still requires the trusted
     # compiler/admission check, including schema, digest, and actual-delta checks.
-    return {"contribution_path": contribution_path, "head": head,
+    return {"contribution_path": contribution_path, "head": head, "edition": edition, "edition_problem": None,
             "closure_path": path, "closure_present": raw is not None,
             "closure_sha256": hashlib.sha256(raw).hexdigest() if raw is not None else None}
 
 
 def observed_closure(snapshot, contribution_path):
     observation = snapshot.get("admission_observation") or {}
-    if (observation.get("contribution_path"), observation.get("head"), observation.get("closure_path")) != (contribution_path, snapshot["head"], closure_path(contribution_path)) or type(observation.get("closure_present")) is not bool:
+    edition = observation.get("edition")
+    if (observation.get("contribution_path"), observation.get("head"), observation.get("closure_path")) != (contribution_path, snapshot["head"], closure_path(contribution_path, edition)) or type(observation.get("closure_present")) is not bool:
         raise Blocked("Current-head closure observation is incomplete; recollect before follow-up")
     if observation["closure_present"] and not re.fullmatch(r"[0-9a-f]{64}", observation.get("closure_sha256") or ""):
         raise Blocked("Current-head closure digest is unavailable; recollect before follow-up")
@@ -395,10 +451,12 @@ def collect(api, number, policy, enrolled_path=None):
     snapshot["files"] = api.pages(f"/repos/{api.repo}/pulls/{number}/files")
     if len(snapshot["files"]) != rest["changed_files"]:
         raise Blocked("PR files response incomplete")
-    candidates = [x["filename"] for x in snapshot["files"] if RUN_PATH.fullmatch(x["filename"]) and x["status"] == "added"]
-    target = enrolled_path or (candidates[0] if len(candidates) == 1 else None)
+    runs = [x for x in snapshot["files"] if RUN_PATH.fullmatch(x["filename"]) and x["status"] in ("added", "modified")]
+    target = enrolled_path or (runs[0]["filename"] if len(runs) == 1 else None)
     if target:
-        snapshot["admission_observation"] = inspect_closure(api, snapshot["head"], target)
+        modified = any(x["filename"] == target and x["status"] == "modified" for x in snapshot["files"])
+        snapshot["admission_observation"] = inspect_closure(api, snapshot["head"], target,
+                                                            snapshot["base"] if modified else None)
     commits = api.pages(f"/repos/{api.repo}/pulls/{number}/commits")
     if len(commits) != rest["commits"]:
         raise Blocked("PR commits response incomplete")
@@ -630,20 +688,42 @@ def evaluate(snapshot, policy, state):
     if pr["headRefName"] == pr["baseRefName"]:
         return finish("BLOCKED", "Refusing to write to the base branch")
     path = state.get("allowed_path")
-    changed = [x["filename"] for x in snapshot["files"] if LATER_EDITION.fullmatch(x["filename"]) or
-               (RUN_PATH.fullmatch(x["filename"]) and x["status"] == "modified")]
-    if changed:
-        return finish("BLOCKED", f"{changed[0]} changes an existing run, and this controller picks up only new runs. "
-                      "The originating task admits a later 1.4 edition without this controller until "
-                      "autonomio/resolvent#101; a correction of a run under 1.0 to 1.3 is sent as a new run linked "
-                      "by parent_run_id")
+    runs = [x for x in snapshot["files"] if RUN_PATH.fullmatch(x["filename"]) and x["status"] in ("added", "modified")]
+    if len(runs) > 1:
+        return finish("BLOCKED", "This PR adds or changes more than one run file (" + ", ".join(x["filename"] for x in runs)
+                      + "); a PR carries one new run or one later edition of one run")
     if path is None:
-        candidates = [x["filename"] for x in snapshot["files"] if RUN_PATH.fullmatch(x["filename"]) and x["status"] == "added"]
-        if len(candidates) != 1:
-            return finish("BLOCKED", "Enrollment requires exactly one newly added RUN contribution JSON")
-        path = candidates[0]
+        if len(runs) != 1:
+            return finish("BLOCKED", "Enrollment requires exactly one newly added RUN contribution JSON or one "
+                          "later edition of an admitted run")
+        path = runs[0]["filename"]
     if not RUN_PATH.fullmatch(path):
         return finish("BLOCKED", "Invalid enrolled contribution path")
+    run = RUN_PATH.fullmatch(path).group(1)
+    later = any(x["filename"] == path and x["status"] == "modified" for x in snapshot["files"])
+    parts = [x["filename"] for x in snapshot["files"] if (RUN_PART.fullmatch(x["filename"]) and later)
+             or (EDITION_FILE.fullmatch(x["filename"]) and EDITION_FILE.fullmatch(x["filename"]).group(3) != ".json"
+                 and (later or EDITION_FILE.fullmatch(x["filename"]).group(2) != "1"))]
+    if parts:
+        return finish("BLOCKED", f"{parts[0]} sends a later edition of a run split into parts, which is not supported "
+                      "yet (autonomio/resolvent#93)")
+    observation = snapshot.get("admission_observation") or {}
+    edition = None
+    if later:
+        if observation.get("contribution_path") == path and observation.get("edition_problem"):
+            return finish("BLOCKED", observation["edition_problem"])
+        edition = observation.get("edition")
+        if observation.get("contribution_path") != path or type(edition) is not int:
+            return finish("BLOCKED", "The later edition has not been checked at the current head; recollect")
+    admitted_copy = f"input-artefacts/editions/{run}/{edition}.json" if edition else None
+    for x in snapshot["files"]:
+        match = EDITION_FILE.fullmatch(x["filename"])
+        if not match or (match.group(2) == "1" and not later):
+            continue
+        if x["filename"] == admitted_copy and x["status"] == "added" and observation.get("closure_present"):
+            continue
+        return finish("BLOCKED", f"{x['filename']} adds or changes an edition copy. Admission writes the copy of the "
+                      "edition it admits, together with its closure; a PR that sends or changes one itself is refused")
     result["allowed_path"] = path
     try:
         closure_present = observed_closure(snapshot, path)
@@ -664,7 +744,7 @@ def evaluate(snapshot, policy, state):
     result["failures"] = groups["failed"]
     if groups["ambiguous"]:
         return finish("BLOCKED", "Required check origin is ambiguous; pin the expected App")
-    missing_closure_reason = ("Materialized closure is missing at " + closure_path(path) + ". "
+    missing_closure_reason = ("Materialized closure is missing at " + closure_path(path, edition) + ". "
                               "The authoring agent must perform PR-side admission, commit the canonical outputs and closure, "
                               "and run the trusted compiler. This optional worker cannot perform or hand off that job")
     if result["feedback"] or groups["failed"]:
