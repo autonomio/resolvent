@@ -1,6 +1,6 @@
 # Resolvent plugin releases
 
-Resolvent 1.7.0 is the generic Autonomio plugin. The developer and website are
+Resolvent 1.8.0 is the generic Autonomio plugin. The developer and website are
 Autonomio and https://autonom.io. Its description identifies the supported task:
 update a Resolvent world model in a GitHub repository the user can access from
 the chat where the plugin is invoked.
