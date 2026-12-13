@@ -221,8 +221,8 @@ def edition_path(kind: str, record_id: str, number: int) -> str:
 
 
 class SentCopy(dict):
-    """A planned edition copy: the record admitted, written as the exact bytes of the file `source`, and of its
-    multipart parts, so its digest is the one the next edition's replaces_sha256 names."""
+    """A planned edition copy: the record admitted, written as the exact bytes of the file `source` and of its
+    multipart parts."""
 
     def __init__(self, record: dict, source: str):
         super().__init__(record)
