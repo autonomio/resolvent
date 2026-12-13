@@ -240,6 +240,18 @@ class EditionCopyTests(unittest.TestCase):
         given.write_text(json.dumps(decisions(p)), encoding='utf-8')
         self.assertIn("'schema_version' is a required property", self.refused(root, p['id'], '--decisions', str(given)))
 
+    def test_a_rerun_after_admission_is_already_processed(self):
+        p = from_canary()
+        root = self.case('rerun')
+        sent = root / f"input-artefacts/{p['id']}.json"
+        sent.write_bytes(loose(p))
+        self.admit(root, p['id'], '--verified')
+        sent.write_bytes(loose(p) + b'\n')
+        with mock.patch('scripts.world_control.now', return_value='2026-01-01T00:00:00Z'):
+            code, out, error = invoke(world_control.main, sent.relative_to(root), '--root', root, '--verified')
+        self.assertEqual(code, 0, error)
+        self.assertTrue(json.loads(out)['already_processed'])
+
     def test_a_missing_admitted_copy_is_named(self):
         p = from_canary()
         root = self.case('missing')

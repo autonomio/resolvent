@@ -518,7 +518,8 @@ def main() -> int:
                      'Multipart contributions require mechanical admission with --verified')
                 planner = plan_maintenance if identity.startswith('M-') else plan_admission
                 changes = planner(state, identity, decisions, root)
-            check_sent(root, state, identity)
+            if changes:
+                check_sent(root, state, identity)
             files = apply_changes(root, changes) if args.apply else sorted(encode_changes(root, changes))
             report = {'mode': 'applied' if args.apply else 'dry_run', 'files': files,
                       'already_processed': not bool(changes)}
