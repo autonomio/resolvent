@@ -541,11 +541,17 @@ a 1.4 edition of a run admitted under 1.0 to 1.3 (autonomio/resolvent#100). A la
 edition of a run split into parts stays refused until autonomio/resolvent#93, as does
 a PR that adds or changes more than one run file. New runs are picked up as before.
 
-**Knowledge repositories must update their installed controller** to accept later
-editions. The controller is copied into each repository by
-`integrations/github/install.py`, and installing the new plugin does not change that
-copy. Until a repository applies the reviewed update of
-`.github/resolvent/controller.py`, its controller keeps reporting a later edition
-`BLOCKED` and the originating task admits it without the controller. The policy,
-checkpoint, packet and contribution protocol versions do not change, so the update
-replaces the controller file alone. Core 1.19.0 carries the updated controller; admission and validation are unchanged from 1.18.0.
+**Existing knowledge repositories keep the old controller until it is updated.**
+`integrations/github/install.py` copies the controller into each repository as
+`.github/resolvent/controller.py`, and installing plugin 1.9.0 leaves that copy
+unchanged. To update a repository, re-run the installer from plugin 1.9.0, or copy
+plugin 1.9.0's `.github/resolvent/controller.py` into the repository through a
+reviewed PR. The policy, checkpoint, packet and contribution protocol versions do not
+change, so the controller file is the only file that changes.
+
+Until then, the old controller reports every PR that carries a later 1.4 edition
+`BLOCKED`, naming autonomio/resolvent#101, and the originating task admits the edition
+without the controller. New runs are unaffected.
+
+Core 1.19.0 carries the updated controller; admission and validation are unchanged
+from 1.18.0. Core 1.19.1 changes only these release notes.
