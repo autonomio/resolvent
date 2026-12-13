@@ -500,7 +500,12 @@ protocol and live workflow remain at 1.0 and 1.0.3.
 Core 1.18.0 accepts contribution protocol 1.4. The submission schema, the contract
 registry's submission protocol versions and the public workflow MCP's world
 protocols list 1.0 through 1.4, and the ingestion contract records what a 1.4
-contribution adds. Admission, worth and editions are unchanged from core 1.17.1.
+contribution adds. Admission now writes the copy of each 1.4 edition it admits at
+`input-artefacts/editions/RUN-x/<n>.json`, byte for byte, so a producer sends only
+the contribution; a multipart contribution's copy keeps its manifest and parts,
+and the compiler refuses a new copy whose bytes differ from the contribution's. A
+later edition of a run split into parts is not supported yet
+(autonomio/resolvent#93). Worth is unchanged from core 1.17.1.
 Contributions under 1.0 through 1.3 validate and admit exactly as before. A world
 accepts 1.4 when it adopts this core. Plugin 1.8.0 bundles the updated schema,
 names 1.4 in its contribution guidance and rebuilds both host packages. The fixed
