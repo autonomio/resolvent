@@ -1291,13 +1291,15 @@ class LaterEditionCollectionTests(unittest.TestCase):
     def test_an_enrolled_later_edition_whose_run_change_is_gone_is_not_judged_by_the_inherited_closure(self):
         p = policy()
         p.update(admission_attests_entire_diff=True, admission_may_consume_proposal=True)
-        for name, consumed in (("reverted", False), ("consumed", True)):
+        for name, consumed in (("reverted", False), ("consumed", True), ("deleted", True)):
             with self.subTest(name):
                 api = LaterEditionAPI()
                 api.consumed = consumed
                 if not consumed:
                     api.sent = copy.deepcopy(api.admitted)
                 api.s["files"] = [{"filename": "claims/C-x.yaml", "status": "modified"}]
+                if name == "deleted":
+                    api.s["files"].append({"filename": PATH, "status": "removed"})
                 with patch.object(c, "pr_graph", side_effect=lambda _api, _n: api.graph()), \
                      patch.object(c, "all_threads", return_value=[]), \
                      patch.object(c, "checks_at", return_value=snapshot()["checks"]):
@@ -1306,6 +1308,8 @@ class LaterEditionCollectionTests(unittest.TestCase):
                 decision = c.evaluate(result, p, {"allowed_path": PATH})
                 self.assertEqual(decision["status"], "BLOCKED")
                 self.assertNotIn(CLOSURE, [x[1] for x in api.closure_reads])
+                if name == "deleted":
+                    self.assertIn("never remove an admitted run", decision["reason"])
 
 
 if __name__ == "__main__":

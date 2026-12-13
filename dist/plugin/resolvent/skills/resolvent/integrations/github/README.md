@@ -243,10 +243,12 @@ Create the enrollment label if needed and apply it to a contribution PR whose
 author is in `allowed_authors`. Initial enrollment requires exactly one newly
 added `input-artefacts/RUN-<32 lowercase hex>.json` proposal, or one later edition
 of an admitted run, described below. A materialized PR can
-be enrolled when that input is still newly added and the explicit full-diff
-admission policy is configured. The controller reads the expected
-`briefs/closed/BC-<same UUID>.yaml` from the immutable current head, including
-when it is absent from the changed-file list. Closure presence never proves
+be enrolled when that input is still newly added, or still changed as a later
+edition, and the explicit full-diff admission policy is configured. The
+controller reads the expected closure from the immutable current head, including
+when it is absent from the changed-file list: `briefs/closed/BC-<same UUID>.yaml`
+for a new run, and `briefs/closed/editions/BC-<same UUID>/<n>.yaml` for edition
+`<n>` of an admitted run. Closure presence never proves
 validity: the configured compiler/admission check must verify it and the full delta.
 
 The originating task retains admission, corrections, and authorized merge work
