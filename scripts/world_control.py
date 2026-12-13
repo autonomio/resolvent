@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
 import json
 import os
 import sys
@@ -22,10 +23,10 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from scripts.model import (MAX_FILE_BYTES, REVIEWED_RECORDS, Invalid, SentCopy, admission_closures, digest,
-                           edition_number, edition_path, fail, family, indexes, linkage_ids, load_state, read_data,
-                           validate_state)
+                           edition_number, edition_path, exact_copy, fail, family, indexes, linkage_ids, load_state,
+                           parse_data, read_data, validate_state)
 from scripts.gap_finder import reviewed_editions
-from scripts.multipart import part_path
+from scripts.multipart import part_path, read_multipart
 from scripts.editions import Admission, canonical_id, dependents, local_ids, study_plan, transfers
 from scripts.model_operations import (MAX_SUBJECTS, GroupedCycle, apply_operations, check_merges, current_assessments, equivalence_groups,
                                      model_digest, operation_records)
@@ -414,6 +415,25 @@ def plan_maintenance(state, maintenance_id, decisions, policy_root):
     return changes
 
 
+def check_sent(root: Path, state: dict[str, dict], submission_id: str) -> None:
+    """Refuse before planning what the delta gate would refuse after: a later edition of a run split into parts, and
+    an edition copy sent with the contribution whose bytes differ from it."""
+    p = indexes(state).get('submission', {}).get(submission_id)
+    if p is None or p['schema_version'] != '1.4':
+        return
+    number = edition_number(p)
+    sent, kept = f'input-artefacts/{submission_id}.json', edition_path('edition', submission_id, number)
+    folder = root / 'input-artefacts'
+    split = [*folder.glob(f'{submission_id}.part-*'), *(folder / 'editions' / submission_id).glob('*.part-*')]
+    fail(number == 1 or not split,
+         f'{submission_id}: a later edition of a run split into parts is not supported yet (autonomio/resolvent#93)')
+    if kept in state:
+        files = {path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).digest()
+                 for path in (root / sent, root / kept, *split) if path.is_file()}
+        fail(exact_copy(files, kept, sent), f'{kept}: the copy sent with edition {number} differs from {sent}; '
+                                            'remove it and admission writes the exact copy')
+
+
 def apply_changes(root: Path, changes: dict[str, dict | str]) -> None:
     """Write validated data and nightly briefs (text), and copy each edition admitted byte for byte with its parts.
     Roll back already written files on ordinary I/O failure."""
@@ -423,9 +443,13 @@ def apply_changes(root: Path, changes: dict[str, dict | str]) -> None:
         if isinstance(value, SentCopy):
             sent = (root / value.source).read_bytes()
             encoded[rel] = sent
-            manifest = json.loads(sent)
-            for index in range(1, len(manifest['parts']) + 1 if 'multipart_version' in manifest else 1):
-                encoded[part_path(rel, index)] = (root / part_path(value.source, index)).read_bytes()
+            record = parse_data(sent.decode('utf-8'), Path(value.source))
+            if 'multipart_version' in record:
+                parts = {part_path(value.source, i): (root / part_path(value.source, i)).read_bytes()
+                         for i in range(1, len(record['parts']) + 1)}
+                record = read_multipart(value.source, record, set(parts), parts.__getitem__)
+                encoded.update({part_path(rel, i): data for i, data in enumerate(parts.values(), 1)})
+            fail(digest(record) == digest(value), f'{value.source} changed after its admission was planned')
         else:
             encoded[rel] = (value.encode('utf-8') if isinstance(value, str) else
                             yaml.dump(value, Dumper=RecordDumper, sort_keys=False, allow_unicode=True).encode('utf-8'))
@@ -477,6 +501,7 @@ def main() -> int:
             os.close(fd)
             state = load_state(root)
             identity = Path(args.submission).stem
+            check_sent(root, state, identity)
             if args.verified:
                 from scripts.verified_admission import plan_verified
                 changes = plan_verified(state, identity, root)

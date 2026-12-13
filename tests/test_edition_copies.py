@@ -1,5 +1,6 @@
 """Admission writes each 1.4 edition's copy as the exact bytes of the file it admitted, with any multipart parts."""
 import base64
+import copy
 import json
 from pathlib import Path
 import shutil
@@ -10,8 +11,9 @@ from unittest import mock
 
 from scripts import compiler, world_control
 from scripts.build_knowledge import build
-from scripts.model import MAX_FILE_BYTES, digest, edition_path, load_state
+from scripts.model import MAX_FILE_BYTES, Invalid, digest, edition_path, load_state
 from scripts.query_knowledge import Knowledge
+from scripts.verified_admission import plan_verified
 from test_model import ROOT, contribution, decisions
 from test_multipart_admission import invoke, json_payload, write_multipart
 from test_synbiotic_rerun import corrected, from_canary
@@ -135,6 +137,94 @@ class EditionCopyTests(unittest.TestCase):
         code, error = self.compiles(parts, self.empty)
         self.assertEqual(code, 1)
         self.assertIn('an edition copy must be the exact bytes', error)
+
+    def refused(self, root: Path, run: str, *args: str) -> str:
+        code, _, error = invoke(world_control.main, f'input-artefacts/{run}.json', '--root', root, *args, '--apply')
+        self.assertEqual(code, 1, error)
+        return error
+
+    def split(self) -> tuple[dict, Path]:
+        p = bundle()
+        p['schema_version'] = '1.4'
+        p['method_metadata']['synthetic_padding'] = 'x' * (MAX_FILE_BYTES + 1 - len(json_payload(p)))
+        root = self.case('split')
+        write_multipart(root / f"input-artefacts/{p['id']}.json", json_payload(p), chunk_size=4 * 1024 * 1024)
+        self.admit(root, p['id'], '--verified')
+        return p, root
+
+    def test_admission_refuses_a_sent_copy_with_other_bytes(self):
+        p = from_canary()
+        root = self.case('sent')
+        (root / f"input-artefacts/{p['id']}.json").write_bytes(loose(p))
+        copy = root / edition_path('edition', p['id'], 1)
+        copy.parent.mkdir(parents=True)
+        copy.write_bytes(json_payload(p))
+        self.assertIn('differs from input-artefacts/', self.refused(root, p['id'], '--verified'))
+        self.assertFalse((root / 'briefs').exists())
+        copy.write_bytes(loose(p))
+        self.admit(root, p['id'], '--verified')
+        self.assertEqual(self.compiles(root, self.empty), (0, ''))
+
+    def test_a_later_edition_of_a_split_run_is_refused_by_name(self):
+        p, first = self.split()
+        q = copy.deepcopy(p)
+        q['title'] += ' Corrected.'
+        q['edition'] = {'number': 2, 'replaces_sha256': digest(p)}
+        for name, raw in (('split-again', json_payload(q)), ('one-file', loose({**q, 'method_metadata': {
+                **q['method_metadata'], 'synthetic_padding': ''}}))):
+            root = self.case(name, first)
+            sent = root / f"input-artefacts/{p['id']}.json"
+            for part in sent.parent.glob(f"{p['id']}.part-*"):
+                part.unlink()
+            if len(raw) > MAX_FILE_BYTES:
+                write_multipart(sent, raw, chunk_size=4 * 1024 * 1024)
+            else:
+                sent.write_bytes(raw)
+            with self.subTest(name=name):
+                self.assertIn('autonomio/resolvent#93', self.refused(root, p['id'], '--verified'))
+                code, _, error = invoke(compiler.main, '--root', root, '--policy-root', ROOT, '--base', first)
+                self.assertEqual(code, 1)
+                self.assertIn('autonomio/resolvent#93', error)
+
+    def test_a_copy_that_changes_after_planning_is_not_written(self):
+        p = from_canary()
+        root = self.case('planned')
+        sent = root / f"input-artefacts/{p['id']}.json"
+        sent.write_bytes(loose(p))
+        state = load_state(root)
+        changes = plan_verified(state, p['id'], root)
+        changed = copy.deepcopy(p)
+        changed['title'] += ' Changed.'
+        sent.write_bytes(loose(changed))
+        with self.assertRaisesRegex(Invalid, 'changed after its admission was planned'):
+            world_control.apply_changes(root, changes)
+        self.assertFalse((root / edition_path('edition', p['id'], 1)).exists())
+
+    def test_a_stray_file_beside_the_copies_is_refused_by_location(self):
+        p = from_canary()
+        root = self.case('stray')
+        (root / f"input-artefacts/{p['id']}.json").write_bytes(loose(p))
+        self.admit(root, p['id'], '--verified')
+        (root / f"input-artefacts/editions/{p['id']}/first.json").write_bytes(loose(p))
+        code, error = self.compiles(root, self.empty)
+        self.assertEqual(code, 1)
+        self.assertIn('Unexpected record location', error)
+
+    def test_a_correction_of_a_run_admitted_before_1_4_names_the_follow_up(self):
+        p = from_canary()
+        earlier = copy.deepcopy(p)
+        earlier['schema_version'] = '1.0'
+        del earlier['studies'], earlier['edition']
+        for claim in earlier['claims']:
+            claim.pop('envelope', None)
+        first = self.case('earlier')
+        (first / f"input-artefacts/{p['id']}.json").write_bytes(loose(earlier))
+        self.admit(first, p['id'], '--verified')
+        q = corrected(p)
+        q['edition']['replaces_sha256'] = digest(earlier)
+        root = self.case('corrected', first)
+        (root / f"input-artefacts/{p['id']}.json").write_bytes(json_payload(q))
+        self.assertIn('autonomio/resolvent#100', self.refused(root, p['id'], '--verified'))
 
 
 if __name__ == '__main__':

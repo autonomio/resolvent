@@ -229,6 +229,19 @@ class SentCopy(dict):
         self.source = source
 
 
+COPY = re.compile(r'input-artefacts/editions/(RUN-[0-9a-f]{32})/([1-9][0-9]*)\.json')
+
+
+def exact_copy(files: dict[str, bytes], copy: str, sent: str) -> bool:
+    """Whether the file digests in `files` show the edition copy `copy` and its parts as the exact bytes of the
+    contribution `sent` and its parts."""
+    from scripts.multipart import multipart_parts, part_path
+    parts = multipart_parts(files)
+    count = len(parts.get(copy, ()))
+    return (sent in files and files.get(copy) == files[sent] and count == len(parts.get(sent, ())) and
+            all(files.get(part_path(copy, i)) == files.get(part_path(sent, i)) for i in range(1, count + 1)))
+
+
 CLOSURES = ('closure', 'edition_closure')
 
 
@@ -849,6 +862,9 @@ def check_editions(idx: dict[str, dict[str, dict]], submissions: dict[str, dict]
         latest = edition_number(p)
         closure = closures.get(run.replace('RUN-', 'BC-'))
         admitted = edition_number(closure) if closure else 0
+        fail(closure is None or 'edition' in closure,
+             f'{run}: edition {latest} corrects a run admitted under protocol 1.0 to 1.3, which keeps no edition '
+             'copies; send it as a new run linked by parent_run_id until autonomio/resolvent#100')
         questions: dict[str, str] = {}
         for number in range(1, latest + 1):
             edition = editions.get(f'{run}/{number}', p if number == latest > admitted else None)
@@ -928,24 +944,24 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict], policy_root
     `current` is `load_state(root)`. The base reuses records whose files, including all multipart
     files, have the same bytes as the proposed ones.
     """
-    from scripts.multipart import multipart_parts, part_path
+    from scripts.multipart import multipart_parts
 
     before, after = tracked_files(base), tracked_files(root)
     changed = {p for p in set(before) | set(after) if before.get(p) != after.get(p)}
     old_parts, new_parts = multipart_parts(before), multipart_parts(after)
-    copies = (p for p in changed - before.keys() if p.startswith('input-artefacts/editions/') and p.endswith('.json'))
-    for path in sorted(copies):
-        sent = f"input-artefacts/{path.split('/')[2]}.json"
-        if sent not in current or edition_number(current[sent]) != int(Path(path).stem):
-            continue
-        count = len(new_parts.get(path, ()))
-        fail(count == len(new_parts.get(sent, ())) and after[path] == after.get(sent) and
-             all(after[part_path(path, i)] == after.get(part_path(sent, i)) for i in range(1, count + 1)),
-             f'{path}: an edition copy must be the exact bytes of the contribution and parts it copies')
+    for path in sorted(changed - before.keys()):
+        found = COPY.fullmatch(path)
+        sent = f'input-artefacts/{found[1]}.json' if found else None
+        if sent in current and edition_number(current[sent]) == int(found[2]):
+            fail(exact_copy(after, path, sent),
+                 f'{path}: an edition copy must be the exact bytes of the contribution and parts it copies')
     multipart_runs = old_parts.keys() | new_parts.keys()
     for path in multipart_runs & before.keys():
         frozen = {path} | old_parts.get(path, set()) | new_parts.get(path, set())
-        fail(not (changed & frozen), f"Merged multipart provenance is immutable; use a new run: {path}")
+        later = path in current and family(path) == 'submission' and edition_number(current[path]) > 1
+        fail(not (changed & frozen), f'{path}: a later edition of a run split into parts is not supported yet '
+                                     '(autonomio/resolvent#93)' if later else
+             f"Merged multipart provenance is immutable; use a new run: {path}")
     old = load_state(base, {p: r for p, r in current.items() if p in before and p not in changed})
     data_changes = changed & (current.keys() | old.keys() | set().union(*new_parts.values()))
     # Nightly briefs are reports kept beside the data: neither model data nor governance.
