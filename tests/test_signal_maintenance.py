@@ -79,6 +79,17 @@ class PublisherTests(unittest.TestCase):
     def clean_retry(self):
         self.git('reset','--hard','-q','HEAD')
 
+    def test_a_later_edition_signals_and_a_first_edition_copy_alone_does_not(self):
+        run='RUN-'+'a'*32
+        for number,expected in ((1,False),(2,True)):
+            copy=self.root/'input-artefacts/editions'/run/f'{number}.json'
+            copy.parent.mkdir(parents=True,exist_ok=True)
+            copy.write_text('{}\n')
+            before=self.git('rev-parse','HEAD')
+            self.commit(f'Synthetic edition {number} copy')
+            with self.subTest(number=number):
+                self.assertEqual(model_signal(self.root,'example/world',before=before) is not None,expected)
+
     def test_new_admitted_run_creates_only_a_pending_record_and_ready_pr(self):
         event=model_signal(self.root,'example/world',before=self.before)
         self.assertEqual(event['before_revision'],self.before)
