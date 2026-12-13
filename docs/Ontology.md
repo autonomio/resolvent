@@ -436,8 +436,13 @@ is a new run linked to its parent. Until a world accepts 1.4, a correction is st
 a new run linked through `parent_run_id`.
 
 The latest edition is at `input-artefacts/RUN-x.json`. Every edition, the first
-included, is kept at `input-artefacts/editions/RUN-x/<n>.json`, and each admitted
-edition has its own closure at `briefs/closed/editions/BC-x/<n>.yaml`; the closure
+included, is kept at `input-artefacts/editions/RUN-x/<n>.json`. The producer sends
+only the contribution: admission writes the copy of the edition it admits, byte
+for byte, so its digest is the one the next edition's `replaces_sha256` names, and
+CI refuses a new copy whose bytes differ from the contribution's. A multipart
+contribution's copy keeps its manifest and parts, as `<n>.json`, `<n>.part-01` and
+so on. Each admitted edition has its own closure at
+`briefs/closed/editions/BC-x/<n>.yaml`; the closure
 of the latest admitted edition is also at `briefs/closed/BC-x.yaml`. A closure of
 a 1.4 contribution is closure schema 1.3 and names its `edition`. The next edition
 can be sent once the one before it is closed; until it is admitted, the run awaits

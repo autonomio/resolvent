@@ -1,5 +1,5 @@
 {
-  "version": "1.4",
+  "version": "1.5",
   "activity_type": "admission",
   "authority": "PR-side curator, independently reviewed; mechanical for verified contributions where the world opts in",
   "hard_rules": [
@@ -43,7 +43,8 @@
     "multipart": {
       "manifest_version": 1,
       "path": "input-artefacts/RUN-<id>.json",
-      "contract": "docs/AGENT_JOBS.md#multipart-verified-contributions"
+      "contract": "docs/AGENT_JOBS.md#multipart-verified-contributions",
+      "edition_copy": "a 1.4 run's manifest and parts copied byte for byte to input-artefacts/editions/RUN-<id>/1.json, 1.part-01 and so on; a later edition of a multipart run is not yet admitted"
     },
     "review": "none; merge when CI passes",
     "hard_rules": [

@@ -84,6 +84,11 @@ the reconstructed JSON. The trusted base must support the format and
 opt in when the run is admitted. Single-file verified contributions up to
 10 MiB continue to use the ordinary run JSON.
 
+For a schema 1.4 run, admission copies the manifest and every part, byte for
+byte, to `input-artefacts/editions/RUN-<id>/1.json`, `1.part-01` and so on, and
+the compiler requires those bytes to match the run's. A later edition of a run
+split into parts is not yet admitted.
+
 ## Admission
 
 Read the incoming contribution and selected route contract. A red `World model

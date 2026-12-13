@@ -69,7 +69,7 @@
     "envelope": "each claim may carry an envelope of its scope, outcome, assertion, design, provenance and assessments; admission keeps it on the canonical claim",
     "studies": "each study a contribution names is stored once as a study record and matched across runs by its identifiers",
     "worth": "a low-uncertainty claim whose envelope names its studies needs a worth of at least 1.8, computed exactly from the count each pair of studies shares and both studies' sizes",
-    "editions": "a later edition of the same run replaces the one before it once that edition is closed; every edition and its closure are kept",
+    "editions": "a later edition of the same run replaces the one before it once that edition is closed; the producer sends only the contribution, admission writes the copy of each edition it admits byte for byte, and every edition and its closure are kept",
     "review": "ordinary admission and independent review, or mechanical admission without review for a verified contribution where the world opts in"
   },
   "write_interface": {
