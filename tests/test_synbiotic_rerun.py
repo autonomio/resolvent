@@ -180,7 +180,7 @@ class SynbioticRerunTests(unittest.TestCase):
                          {'created_claims': 1, 'updated_claims': 11, 'withdrawn_claims': 0})
         for number in (1, 2, 3):
             self.assertIn(edition_path('edition', p['id'], number), states[-1])
-        for before, after in zip(states[1:], states[2:]):
+        for before, after in zip(states, states[1:]):
             with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
                 for root, state in ((Path(a), before), (Path(b), after)):
                     write_state(root, state)
