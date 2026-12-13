@@ -482,6 +482,29 @@ class ReadinessTests(unittest.TestCase):
         self.s["admission_observation"] = None
         self.assertIn("recollect", c.evaluate(self.s, self.p, {})["reason"])
 
+    def test_an_enrolled_pr_that_switches_to_another_run_is_refused(self):
+        self.p.update(admission_attests_entire_diff=True, admission_may_consume_proposal=True)
+        for other, status in (("input-artefacts/RUN-" + "f" * 32 + ".json", "added"),
+                              ("input-artefacts/RUN-" + "f" * 32 + ".json", "modified"),
+                              ("input-artefacts/RUN-" + "f" * 32 + ".part-01", "added")):
+            with self.subTest(other=other, status=status):
+                self.s = snapshot()
+                self.s["files"] = [{"filename": CLOSURE, "status": "added"}, {"filename": other, "status": status}]
+                decision = c.evaluate(self.s, self.p, {"allowed_path": PATH})
+                self.assertEqual(decision["status"], "BLOCKED")
+                self.assertIn(other, decision["reason"])
+
+    def test_any_other_file_under_editions_is_refused(self):
+        for name in ("input-artefacts/editions/" + RUN + "/notes.txt", "input-artefacts/editions/" + RUN + "/01.json",
+                     "input-artefacts/editions/" + RUN + "/1.JSON", "input-artefacts/editions/README.md",
+                     "input-artefacts/editions/" + RUN + "/sub/1.json"):
+            with self.subTest(name):
+                self.s = snapshot()
+                self.s["files"].append({"filename": name, "status": "added"})
+                decision = c.evaluate(self.s, self.p, {})
+                self.assertEqual(decision["status"], "BLOCKED")
+                self.assertIn(name, decision["reason"])
+
     def test_a_pr_that_sends_or_changes_an_edition_copy_itself_is_refused(self):
         other = "input-artefacts/editions/" + RUN + "/1.json"
         for name, edition, closure, extra in (

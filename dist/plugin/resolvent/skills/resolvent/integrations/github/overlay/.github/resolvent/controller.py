@@ -708,12 +708,23 @@ def evaluate(snapshot, policy, state):
     if not RUN_PATH.fullmatch(path):
         return finish("BLOCKED", "Invalid enrolled contribution path")
     run = RUN_PATH.fullmatch(path).group(1)
+    switched = [x["filename"] for x in runs if x["filename"] != path]
+    switched += [x["filename"] for x in snapshot["files"]
+                 if RUN_PART.fullmatch(x["filename"]) and RUN_PART.fullmatch(x["filename"]).group(1) != run]
+    if switched:
+        return finish("BLOCKED", f"{switched[0]} adds or changes a run other than the enrolled {path}; a PR carries one "
+                      "new run or one later edition of one run")
     if any(x["filename"] == path and x["status"] == "removed" for x in snapshot["files"]):
         return finish("BLOCKED", f"{path} is deleted; a PR may add a run or send its next edition, never remove an admitted run")
     observation = snapshot.get("admission_observation") or {}
     observed_later = observation.get("contribution_path") == path and (observation.get("edition") is not None
                                                                        or bool(observation.get("edition_problem")))
     later = observed_later or any(x["filename"] == path and x["status"] == "modified" for x in snapshot["files"])
+    stray = [x["filename"] for x in snapshot["files"]
+             if x["filename"].startswith("input-artefacts/editions/") and not EDITION_FILE.fullmatch(x["filename"])]
+    if stray:
+        return finish("BLOCKED", f"{stray[0]} is not an edition copy; admission writes only "
+                      "input-artefacts/editions/RUN-<id>/<n>.json or its parts there")
     copies = [(x, EDITION_FILE.fullmatch(x["filename"])) for x in snapshot["files"] if EDITION_FILE.fullmatch(x["filename"])]
     later_parts = [x["filename"] for x in snapshot["files"] if RUN_PART.fullmatch(x["filename"]) and later]
     later_parts += [x["filename"] for x, match in copies if match.group(3) != ".json" and (later or match.group(2) != "1")]
