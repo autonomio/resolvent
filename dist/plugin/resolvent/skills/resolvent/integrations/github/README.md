@@ -325,6 +325,12 @@ policy. This observer neither retains the original research session nor exposes 
 session-resume mechanism; it cannot provide the task continuity described in the
 shared skill.
 
+The observer picks up only a PR that adds a new run. A PR carrying a later
+edition of an existing run under contribution protocol 1.4 changes that run's
+file, and the observer reports it `BLOCKED`, naming autonomio/resolvent#101. The
+originating task admits a later edition without the observer: it runs
+admission, CI validates the change, and the task merges.
+
 Only the separately enabled legacy publisher and model jobs execute the repair
 path. The model runs in
 a separate job and receives a bounded JSON packet and trusted instructions; PR
