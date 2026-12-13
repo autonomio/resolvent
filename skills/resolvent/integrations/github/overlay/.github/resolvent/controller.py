@@ -392,7 +392,7 @@ def later_edition(api, head, base, contribution_path):
     if type(number) is not int or type(previous) is not int or number != previous + 1:
         return None, (f"{contribution_path} sends edition {number}, but the admitted edition is {previous}; a later "
                       f"edition must be edition {previous + 1 if type(previous) is int else 'one above it'}")
-    named = (sent.get("edition") or {}).get("replaces_sha256") if isinstance(sent.get("edition"), dict) else None
+    named = sent["edition"].get("replaces_sha256") if isinstance(sent.get("edition"), dict) else None
     expected = digest(admitted)
     if named != expected:
         return None, (f"{contribution_path} edition {number} names replaces_sha256 {named}, which is not the canonical "
@@ -461,7 +461,7 @@ def collect(api, number, policy, enrolled_path=None):
     target = enrolled_path or (runs[0]["filename"] if len(runs) == 1 else None)
     if target:
         status = next((x["status"] for x in snapshot["files"] if x["filename"] == target), None)
-        existing = status == "modified" or (status is None and api.file(snapshot["base"], target, missing_ok=True,
+        existing = status in ("modified", "removed") or (status is None and api.file(snapshot["base"], target, missing_ok=True,
                                                                         limit=MAX_CONTRIBUTION) is not None)
         snapshot["admission_observation"] = inspect_closure(api, snapshot["head"], target,
                                                             snapshot["base"] if existing else None)
@@ -708,6 +708,8 @@ def evaluate(snapshot, policy, state):
     if not RUN_PATH.fullmatch(path):
         return finish("BLOCKED", "Invalid enrolled contribution path")
     run = RUN_PATH.fullmatch(path).group(1)
+    if any(x["filename"] == path and x["status"] == "removed" for x in snapshot["files"]):
+        return finish("BLOCKED", f"{path} is deleted; a PR may add a run or send its next edition, never remove an admitted run")
     observation = snapshot.get("admission_observation") or {}
     observed_later = observation.get("contribution_path") == path and (observation.get("edition") is not None
                                                                        or bool(observation.get("edition_problem")))
