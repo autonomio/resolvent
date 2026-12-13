@@ -508,7 +508,11 @@ compiler's delta check against the base refuses a new copy whose bytes differ fr
 the contribution's. A later edition of a run split into parts is not supported
 yet (autonomio/resolvent#93), and a 1.4 edition of a run admitted under protocol
 1.0 to 1.3 is refused until autonomio/resolvent#100; send that correction as a new
-run linked by `parent_run_id`. Worth is unchanged from core 1.17.1.
+run linked by `parent_run_id`. The optional GitHub controller picks up only new
+runs: it reports a PR carrying a later edition `BLOCKED`, naming
+autonomio/resolvent#101. Until then the originating task admits a later edition
+without the controller: it runs admission, CI validates the change, and the task
+merges. Worth is unchanged from core 1.17.1.
 Valid contributions under 1.0 through 1.3 admit exactly as before. A stray part
 under `input-artefacts/editions/` is still refused, now as parts without a run
 manifest rather than as an unsupported data file. A world
