@@ -631,6 +631,11 @@ def evaluate(snapshot, policy, state):
     path = state.get("allowed_path")
     if path is None:
         candidates = [x["filename"] for x in snapshot["files"] if RUN_PATH.fullmatch(x["filename"]) and x["status"] == "added"]
+        changed = [x["filename"] for x in snapshot["files"] if RUN_PATH.fullmatch(x["filename"]) and x["status"] != "added"]
+        if not candidates and changed:
+            return finish("BLOCKED", f"{changed[0]} is an existing run: this controller picks up only new runs, so a later "
+                          "edition is not picked up until autonomio/resolvent#101. The originating task admits it without "
+                          "this controller")
         if len(candidates) != 1:
             return finish("BLOCKED", "Enrollment requires exactly one newly added RUN contribution JSON")
         path = candidates[0]

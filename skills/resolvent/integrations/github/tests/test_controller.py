@@ -448,6 +448,13 @@ class ReadinessTests(unittest.TestCase):
         self.s["checks"] = self.s["checks"][:1]
         self.assertEqual(self.status({"allowed_path": PATH}), "BLOCKED")
 
+    def test_a_later_edition_is_refused_by_name(self):
+        self.s["files"][0]["status"] = "modified"
+        self.s["files"].append({"filename": "input-artefacts/editions/" + PATH.split("/")[-1][:-5] + "/2.json", "status": "added"})
+        decision = c.evaluate(self.s, self.p, {})
+        self.assertEqual(decision["status"], "BLOCKED")
+        self.assertIn("autonomio/resolvent#101", decision["reason"])
+
     def test_fork_opt_out_and_unenrolled_terminal(self):
         self.s["same_repo"] = False
         self.assertEqual(self.status(), "BLOCKED")
