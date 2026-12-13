@@ -509,7 +509,9 @@ the contribution's. A later edition of a run split into parts is not supported
 yet (autonomio/resolvent#93), and a 1.4 edition of a run admitted under protocol
 1.0 to 1.3 is refused until autonomio/resolvent#100; send that correction as a new
 run linked by `parent_run_id`. Worth is unchanged from core 1.17.1.
-Contributions under 1.0 through 1.3 validate and admit exactly as before. A world
+Valid contributions under 1.0 through 1.3 admit exactly as before. A stray part
+under `input-artefacts/editions/` is still refused, now as parts without a run
+manifest rather than as an unsupported data file. A world
 accepts 1.4 when it adopts this core. Plugin 1.8.0 bundles the updated schema,
 names 1.4 in its contribution guidance and rebuilds both host packages. The fixed
 client protocol and live workflow remain at 1.0 and 1.0.3.
