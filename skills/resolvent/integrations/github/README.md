@@ -327,7 +327,8 @@ shared skill.
 
 The observer picks up only a PR that adds a new run. A PR carrying a later
 edition of an existing run under contribution protocol 1.4 changes that run's
-file, and the observer reports it `BLOCKED`, naming autonomio/resolvent#101. The
+file, and the observer reports it `BLOCKED`, naming autonomio/resolvent#101,
+whether or not the PR also adds a new run. The
 originating task admits a later edition without the observer: it runs
 admission, CI validates the change, and the task merges.
 
