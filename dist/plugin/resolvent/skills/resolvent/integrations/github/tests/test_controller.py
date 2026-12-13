@@ -494,15 +494,19 @@ class ReadinessTests(unittest.TestCase):
                 decision = c.evaluate(self.s, self.p, {})
                 self.assertEqual(decision["status"], "BLOCKED")
                 self.assertIn("edition copy", decision["reason"])
-        for name, files in (("later copy beside a new run", [*snapshot()["files"], {"filename": "input-artefacts/editions/" + RUN + "/2.json", "status": "added"}]),
-                            ("copy alone", [{"filename": "input-artefacts/editions/" + RUN + "/2.json", "status": "added"}])):
+        other = "RUN-" + "f" * 32
+        for name, extra in (("later copy beside a new run", "input-artefacts/editions/" + RUN + "/2.json"),
+                            ("first copy of another run", "input-artefacts/editions/" + other + "/1.json"),
+                            ("first part of another run", "input-artefacts/editions/" + other + "/1.part-01")):
             with self.subTest(name):
                 self.s = snapshot()
-                self.s["files"] = files
+                self.s["files"].append({"filename": extra, "status": "added"})
                 decision = c.evaluate(self.s, self.p, {})
                 self.assertEqual(decision["status"], "BLOCKED")
-                self.assertTrue("edition copy" in decision["reason"] or "Enrollment requires" in decision["reason"],
-                                decision["reason"])
+                self.assertIn("adds or changes an edition copy", decision["reason"])
+        self.s = snapshot()
+        self.s["files"] = [{"filename": "input-artefacts/editions/" + RUN + "/2.json", "status": "added"}]
+        self.assertTrue(c.evaluate(self.s, self.p, {})["reason"].startswith("Enrollment requires exactly one"))
 
     def test_a_pr_that_adds_one_run_and_changes_another_is_refused(self):
         other = "input-artefacts/RUN-" + "f" * 32 + ".json"
@@ -530,6 +534,12 @@ class ReadinessTests(unittest.TestCase):
                 self.s["files"] = [{"filename": PATH, "status": status}]
                 decision = c.evaluate(self.s, self.p, {})
                 self.assertTrue(decision["reason"].startswith("Enrollment requires exactly one newly added RUN contribution JSON"))
+
+    def test_a_new_split_run_keeps_its_own_first_edition_copy_and_parts(self):
+        self.s["files"] += [{"filename": "input-artefacts/editions/" + RUN + "/1.json", "status": "added"},
+                            {"filename": "input-artefacts/editions/" + RUN + "/1.part-01", "status": "added"},
+                            {"filename": "input-artefacts/" + RUN + ".part-01", "status": "added"}]
+        self.assertEqual(c.evaluate(self.s, self.p, {})["status"], "READY_FOR_MERGE")
 
     def test_a_first_edition_copy_is_not_a_later_edition(self):
         self.s["files"].append({"filename": "input-artefacts/editions/" + RUN + "/1.json", "status": "added"})
@@ -789,7 +799,9 @@ class CollectionAPI:
         self.closure_error = None
         self.closure_reads = []
 
-    def file(self, sha, path, missing_ok=False):
+    def file(self, sha, path, missing_ok=False, limit=c.MAX_FILE):
+        if (sha, path, missing_ok) == (BASE, PATH, True):
+            return None
         self.closure_reads.append((sha, path, missing_ok))
         if (sha, path, missing_ok) != (HEAD, CLOSURE, True):
             raise AssertionError("unexpected closure snapshot read")
@@ -1166,10 +1178,6 @@ class ProviderAndDataTests(unittest.TestCase):
             validate(example, schema)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class LaterEditionAPI(CollectionAPI):
     """Serves the admitted edition at the base and a later edition at the head."""
 
@@ -1181,6 +1189,7 @@ class LaterEditionAPI(CollectionAPI):
                              "edition": {"number": 2, "replaces_sha256": c.digest(self.admitted)},
                              "claims": [{"id": "C1", "statement": "Corrected wording."}]}
         self.kept = "briefs/closed/editions/BC-" + RUN[4:] + "/2.yaml"
+        self.consumed = False
         self.s["files"] = [{"filename": PATH, "status": "modified"},
                            {"filename": "input-artefacts/editions/" + RUN + "/2.json", "status": "added"},
                            {"filename": self.kept, "status": "added"}, {"filename": CLOSURE, "status": "modified"}]
@@ -1189,13 +1198,17 @@ class LaterEditionAPI(CollectionAPI):
         self.closure_reads.append((sha, path, missing_ok))
         if path == PATH:
             self.assert_limit = limit
+            if sha == HEAD and self.consumed:
+                raise c.Blocked("Required repository file is missing: " + path)
             return json.dumps({BASE: self.admitted, HEAD: self.sent}[sha]).encode()
         if (sha, path, missing_ok) == (HEAD, self.kept, True):
             return self.closure_content
         raise AssertionError((sha, path))
 
 
-class LaterEditionCollectionTests(CollectionTests):
+class LaterEditionCollectionTests(unittest.TestCase):
+    collect = CollectionTests.collect
+
     def observed(self, api):
         result = self.collect(api)
         result["reviews"] = []
@@ -1269,3 +1282,31 @@ class LaterEditionCollectionTests(CollectionTests):
         result = self.collect(api)
         self.assertIsNone(result["admission_observation"])
         self.assertIn("more than one run file", c.evaluate(result, policy(), {})["reason"])
+
+    def test_a_later_edition_must_name_its_own_run(self):
+        api = LaterEditionAPI()
+        api.sent["id"] = "RUN-" + "f" * 32
+        self.refused(api, "must name its own run", api.sent["id"])
+
+    def test_an_enrolled_later_edition_whose_run_change_is_gone_is_not_judged_by_the_inherited_closure(self):
+        p = policy()
+        p.update(admission_attests_entire_diff=True, admission_may_consume_proposal=True)
+        for name, consumed in (("reverted", False), ("consumed", True)):
+            with self.subTest(name):
+                api = LaterEditionAPI()
+                api.consumed = consumed
+                if not consumed:
+                    api.sent = copy.deepcopy(api.admitted)
+                api.s["files"] = [{"filename": "claims/C-x.yaml", "status": "modified"}]
+                with patch.object(c, "pr_graph", side_effect=lambda _api, _n: api.graph()), \
+                     patch.object(c, "all_threads", return_value=[]), \
+                     patch.object(c, "checks_at", return_value=snapshot()["checks"]):
+                    result = c.collect(api, 1, p, PATH)
+                result["reviews"] = [review()]
+                decision = c.evaluate(result, p, {"allowed_path": PATH})
+                self.assertEqual(decision["status"], "BLOCKED")
+                self.assertNotIn(CLOSURE, [x[1] for x in api.closure_reads])
+
+
+if __name__ == "__main__":
+    unittest.main()

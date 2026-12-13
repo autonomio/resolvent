@@ -194,10 +194,10 @@
       "sha256": "7b294b56542e19a51ba80346480439f0d65d052cc5531c18917a3e2f93dbcbdd"
     },
     "dist/chatgpt/resolvent-1.9.0.zip": {
-      "bytes": 128240,
-      "git_blob": "f31e6088008b9de55dccf34c264c870a17e14a0c",
+      "bytes": 128950,
+      "git_blob": "e1ae96e920bf053c4283182b9be7bf822f092029",
       "mode": "100644",
-      "sha256": "a90a2da0b255ea689f4849b75db7092ad01e5957d05ed01d29b77619497e52b2"
+      "sha256": "9aa488e48f408ab2d27a79f8a8eb9b49cea7210ebd0daf4c95fc65a263624aef"
     },
     "dist/claude/resolvent-1.0.0.zip": {
       "bytes": 102816,
@@ -260,10 +260,10 @@
       "sha256": "7b294b56542e19a51ba80346480439f0d65d052cc5531c18917a3e2f93dbcbdd"
     },
     "dist/claude/resolvent-1.9.0.zip": {
-      "bytes": 128240,
-      "git_blob": "f31e6088008b9de55dccf34c264c870a17e14a0c",
+      "bytes": 128950,
+      "git_blob": "e1ae96e920bf053c4283182b9be7bf822f092029",
       "mode": "100644",
-      "sha256": "a90a2da0b255ea689f4849b75db7092ad01e5957d05ed01d29b77619497e52b2"
+      "sha256": "9aa488e48f408ab2d27a79f8a8eb9b49cea7210ebd0daf4c95fc65a263624aef"
     },
     "dist/plugin/resolvent/.claude-plugin/plugin.json": {
       "bytes": 773,
@@ -362,10 +362,10 @@
       "sha256": "621207d3ac08472ec437a74fe944876ad77d9fda969c44acc91feba1e2c37f62"
     },
     "dist/plugin/resolvent/skills/resolvent/integrations/github/overlay/.github/resolvent/controller.py": {
-      "bytes": 77378,
-      "git_blob": "8a7a30dba9bcb9e40c0899c1d8990fb1fc244ec5",
+      "bytes": 78447,
+      "git_blob": "272ba024bb0c65c5e40c1e993f8ff6de84684a62",
       "mode": "100644",
-      "sha256": "9e94d6d448540a8cbb442fe5e214f3caf705d3b9e0ac477460a4863ee7c889eb"
+      "sha256": "a87aedef4019872b97dc5eb8a75adb54d516c7db343f03eb446d0539deebbddb"
     },
     "dist/plugin/resolvent/skills/resolvent/integrations/github/overlay/.github/resolvent/policy.json": {
       "bytes": 859,
@@ -398,10 +398,10 @@
       "sha256": "a8e6f4a2139f1c9087baafd972431e0abbd0f467e4f3ed8dee496f4e95eb5906"
     },
     "dist/plugin/resolvent/skills/resolvent/integrations/github/tests/test_controller.py": {
-      "bytes": 69768,
-      "git_blob": "f61b07be45e64e26de8398797f352450e7149e32",
+      "bytes": 72185,
+      "git_blob": "fe98212d7919f0c822253e1729be06b4e8c4cf3b",
       "mode": "100644",
-      "sha256": "6a3460a6d340cc17693c5e55210a66f0a10de03f9b46beefbef368b9b8d796e7"
+      "sha256": "f78d6526c632dadf73b7263c51bdedc7d8cab7b8969bf2e05d9b072298b722a0"
     },
     "dist/plugin/resolvent/skills/resolvent/integrations/github/tests/test_install.py": {
       "bytes": 5091,
@@ -482,10 +482,10 @@
       "sha256": "131527ef53ea0d4817d4bd1db9efe0d69d701f969901598df76eaeb6a9ed31a7"
     },
     "dist/resolvent.zip": {
-      "bytes": 111828,
-      "git_blob": "90da159e7aa5475f48cee3c2e6a1c29f157150c2",
+      "bytes": 112538,
+      "git_blob": "80451a6e185fdf72ac5332017f3313d50ddf2510",
       "mode": "100644",
-      "sha256": "0a8aa02ec063bf6918f6bc59dfc7fb06c2244f06f504c0c230c85b61282efc84"
+      "sha256": "373ede7efcae1c24c754550e704e87a74d2e148bc1e68daafd36e1eba93848a9"
     },
     "docs/AGENT_JOBS.md": {
       "bytes": 24596,
@@ -1112,10 +1112,10 @@
       "sha256": "621207d3ac08472ec437a74fe944876ad77d9fda969c44acc91feba1e2c37f62"
     },
     "skills/resolvent/integrations/github/overlay/.github/resolvent/controller.py": {
-      "bytes": 77378,
-      "git_blob": "8a7a30dba9bcb9e40c0899c1d8990fb1fc244ec5",
+      "bytes": 78447,
+      "git_blob": "272ba024bb0c65c5e40c1e993f8ff6de84684a62",
       "mode": "100644",
-      "sha256": "9e94d6d448540a8cbb442fe5e214f3caf705d3b9e0ac477460a4863ee7c889eb"
+      "sha256": "a87aedef4019872b97dc5eb8a75adb54d516c7db343f03eb446d0539deebbddb"
     },
     "skills/resolvent/integrations/github/overlay/.github/resolvent/policy.json": {
       "bytes": 859,
@@ -1148,10 +1148,10 @@
       "sha256": "a8e6f4a2139f1c9087baafd972431e0abbd0f467e4f3ed8dee496f4e95eb5906"
     },
     "skills/resolvent/integrations/github/tests/test_controller.py": {
-      "bytes": 69768,
-      "git_blob": "f61b07be45e64e26de8398797f352450e7149e32",
+      "bytes": 72185,
+      "git_blob": "fe98212d7919f0c822253e1729be06b4e8c4cf3b",
       "mode": "100644",
-      "sha256": "6a3460a6d340cc17693c5e55210a66f0a10de03f9b46beefbef368b9b8d796e7"
+      "sha256": "f78d6526c632dadf73b7263c51bdedc7d8cab7b8969bf2e05d9b072298b722a0"
     },
     "skills/resolvent/integrations/github/tests/test_install.py": {
       "bytes": 5091,
