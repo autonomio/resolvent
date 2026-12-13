@@ -1,4 +1,4 @@
-"""Bounded storage for one verified submission, using its ordinary RUN JSON path."""
+"""Bounded storage for one verified submission, at its ordinary RUN JSON path or at its edition copy's path."""
 from __future__ import annotations
 
 import base64
@@ -11,8 +11,9 @@ import re
 from scripts.model import MAX_FILE_BYTES, Invalid, fail, parse_data
 from scripts.verified_admission import verdicts, verified
 
-PART = re.compile(r'(input-artefacts/RUN-[0-9a-f]{32})\.part-[0-9]{2}')
-MANIFEST = re.compile(r'input-artefacts/RUN-[0-9a-f]{32}\.json')
+SENT = r'input-artefacts/(?:RUN-[0-9a-f]{32}|editions/RUN-[0-9a-f]{32}/[1-9][0-9]*)'
+PART = re.compile(rf'({SENT})\.part-[0-9]{{2}}')
+MANIFEST = re.compile(rf'{SENT}\.json')
 SHA256 = re.compile(r'[0-9a-f]{64}')
 MAX_PARTS = 99  # The highest index in the two-digit part filename format.
 
@@ -68,7 +69,8 @@ def read_multipart(relative: str, manifest: dict, parts: set[str], read_part: Ca
     fail(len(raw) > MAX_FILE_BYTES, f'{relative}: multipart payload must exceed 10 MiB')
     fail(hashlib.sha256(raw).hexdigest() == manifest['sha256'], f'{relative}: multipart payload checksum mismatch')
     submission = parse_data(raw.decode('utf-8'), Path(relative))
-    fail(submission.get('id') == Path(relative).stem, f'{relative}: multipart run ID does not match filename')
+    run = Path(relative).parent.name if relative.startswith('input-artefacts/editions/') else Path(relative).stem
+    fail(submission.get('id') == run, f'{relative}: multipart run ID does not match filename')
     fail(verified(submission), f'{relative}: multipart requires a verified source_material contribution')
     verdicts(submission)
     return submission

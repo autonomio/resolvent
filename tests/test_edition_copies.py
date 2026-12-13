@@ -1,16 +1,21 @@
-"""Admission writes each 1.4 edition's copy as the exact bytes of the file it admitted."""
+"""Admission writes each 1.4 edition's copy as the exact bytes of the file it admitted, with any multipart parts."""
+import base64
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
 
 from scripts import compiler, world_control
-from scripts.model import digest, edition_path
+from scripts.build_knowledge import build
+from scripts.model import MAX_FILE_BYTES, digest, edition_path, load_state
+from scripts.query_knowledge import Knowledge
 from test_model import ROOT, contribution, decisions
-from test_multipart_admission import invoke, json_payload
+from test_multipart_admission import invoke, json_payload, write_multipart
 from test_synbiotic_rerun import corrected, from_canary
+from test_verified_admission import bundle
 
 
 def loose(record: dict) -> bytes:
@@ -77,6 +82,34 @@ class EditionCopyTests(unittest.TestCase):
         self.assertEqual((root / edition_path('edition', p['id'], 1)).read_bytes(), loose(p))
         self.assertEqual(self.compiles(root, self.empty), (0, ''))
 
+    def test_a_multipart_edition_is_copied_manifest_and_parts(self):
+        p = bundle()
+        p['schema_version'] = '1.4'
+        p['method_metadata']['synthetic_padding'] = 'x' * (MAX_FILE_BYTES + 1 - len(json_payload(p)))
+        raw = json_payload(p)
+        self.assertGreater(len(raw), MAX_FILE_BYTES)
+        root = self.case('multipart')
+        sent = root / f"input-artefacts/{p['id']}.json"
+        parts = write_multipart(sent, raw, chunk_size=4 * 1024 * 1024)
+        self.admit(root, p['id'], '--verified')
+        copy = root / edition_path('edition', p['id'], 1)
+        self.assertEqual(copy.read_bytes(), sent.read_bytes())
+        copies = sorted(copy.parent.glob('1.part-*'))
+        self.assertEqual([c.read_bytes() for c in copies], [part.read_bytes() for part in parts])
+        self.assertEqual(b''.join(base64.b64decode(c.read_bytes()) for c in copies), raw)
+        self.assertEqual(load_state(root)[edition_path('edition', p['id'], 1)], p)
+        self.assertEqual(self.compiles(root, self.empty), (0, ''))
+
+        for args in (('init', '-q'), ('add', '.'), ('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                                                     'commit', '-qm', 'Fixture')):
+            subprocess.run(['git', '-C', str(root), *args], check=True, capture_output=True)
+        package = self.directory / 'package'
+        build(root, 'HEAD', package)
+        knowledge = Knowledge(package)
+        kept = {path.relative_to(root).as_posix() for path in (sent, *parts, copy, *copies)}
+        self.assertEqual(set(knowledge.knowledge['multipart_files']), kept)
+        self.assertEqual(knowledge.state[edition_path('edition', p['id'], 1)], p)
+
     def test_a_copy_with_other_bytes_is_refused(self):
         p = from_canary()
         root = self.case('canary')
@@ -84,6 +117,22 @@ class EditionCopyTests(unittest.TestCase):
         self.admit(root, p['id'], '--verified')
         (root / edition_path('edition', p['id'], 1)).write_bytes(json_payload(p))
         code, error = self.compiles(root, self.empty)
+        self.assertEqual(code, 1)
+        self.assertIn('an edition copy must be the exact bytes', error)
+
+        q = bundle()
+        q['schema_version'] = '1.4'
+        q['method_metadata']['synthetic_padding'] = 'x' * (MAX_FILE_BYTES + 1 - len(json_payload(q)))
+        raw = json_payload(q)
+        parts = self.case('parts')
+        write_multipart(parts / f"input-artefacts/{q['id']}.json", raw, chunk_size=4 * 1024 * 1024)
+        self.admit(parts, q['id'], '--verified')
+        copy = parts / edition_path('edition', q['id'], 1)
+        for part in copy.parent.glob('1.part-*'):
+            part.unlink()
+        write_multipart(copy, raw, chunk_size=5 * 1024 * 1024)
+        self.assertEqual(load_state(parts)[edition_path('edition', q['id'], 1)], q)
+        code, error = self.compiles(parts, self.empty)
         self.assertEqual(code, 1)
         self.assertIn('an edition copy must be the exact bytes', error)
 
