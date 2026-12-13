@@ -220,6 +220,29 @@ def edition_path(kind: str, record_id: str, number: int) -> str:
     return EDITION_FAMILIES[kind][1].format(record_id, number)
 
 
+class SentCopy(dict):
+    """A planned edition copy: the record admitted, written as the exact bytes of the file `source` and of its
+    multipart parts. `planned` holds the SHA-256 of each of those files as they were before planning, when known."""
+
+    def __init__(self, record: dict, source: str):
+        super().__init__(record)
+        self.source = source
+        self.planned: dict[str, bytes] | None = None
+
+
+COPY = re.compile(r'input-artefacts/editions/(RUN-[0-9a-f]{32})/([1-9][0-9]*)\.json')
+
+
+def exact_copy(files: dict[str, bytes], copy: str, sent: str) -> bool:
+    """Whether the file digests in `files` show the edition copy `copy` and its parts as the exact bytes of the
+    contribution `sent` and its parts."""
+    from scripts.multipart import multipart_parts, part_path
+    parts = multipart_parts(files)
+    count = len(parts.get(copy, ()))
+    return (sent in files and files.get(copy) == files[sent] and count == len(parts.get(sent, ())) and
+            all(files.get(part_path(copy, i)) == files.get(part_path(sent, i)) for i in range(1, count + 1)))
+
+
 CLOSURES = ('closure', 'edition_closure')
 
 
@@ -475,6 +498,8 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
         check_ancestry(source, sources.keys())
     acyclic([(source['id'], parent) for source in sources.values()
              for parent in source.get('ancestry', {}).get('parent_source_ids', [])], 'source ancestry')
+    closures = idx.get("closure", {})
+    check_editions(idx, submissions, closures)
     admitted = {c['submission_id']: c['edition'] for c in idx.get('closure', {}).values() if 'edition' in c}
     studies.check_canonical(claims, idx.get('studies', {}), sources, admitted,
                             lambda run, number: edition_input(idx, submissions, run, number))
@@ -519,8 +544,6 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
     for q in idx.get("questions", {}).values():
         check_space(q)
         fail(set(q["claim_ids"]) <= claims.keys(), f"{q['id']}: unresolved question claim")
-    closures = idx.get("closure", {})
-    check_editions(idx, submissions, closures)
     check_replacements(idx.get('claims', {}))
     closed = set()
     for c in closures.values():
@@ -823,8 +846,9 @@ def check_replacements(claims: dict[str, dict]) -> None:
 
 def check_editions(idx: dict[str, dict[str, dict]], submissions: dict[str, dict], closures: dict[str, dict]) -> None:
     """A schema 1.4 contribution keeps every edition, the first included, under input-artefacts/editions/RUN-x/, each
-    replacing the one before by its digest, the last equal to the contribution; each admitted edition keeps its own
-    closure under briefs/closed/editions/BC-x/, the last equal to the contribution's closure."""
+    replacing the one before by its digest, the last equal to the contribution; admission writes the copy of the
+    edition it admits, so only an edition not yet admitted may lack one. Each admitted edition keeps its own closure
+    under briefs/closed/editions/BC-x/, the last equal to the contribution's closure."""
     from scripts.editions import canonical_id
 
     editions, kept = idx.get('edition', {}), idx.get('edition_closure', {})
@@ -839,9 +863,12 @@ def check_editions(idx: dict[str, dict[str, dict]], submissions: dict[str, dict]
         latest = edition_number(p)
         closure = closures.get(run.replace('RUN-', 'BC-'))
         admitted = edition_number(closure) if closure else 0
+        fail(closure is None or 'edition' in closure,
+             f'{run}: edition {latest} corrects a run admitted under protocol 1.0 to 1.3, which keeps no edition '
+             'copies; send it as a new run linked by parent_run_id until autonomio/resolvent#100')
         questions: dict[str, str] = {}
         for number in range(1, latest + 1):
-            edition = editions.get(f'{run}/{number}')
+            edition = editions.get(f'{run}/{number}', p if number == latest > admitted else None)
             if edition is None:
                 raise Invalid(f'{run}: edition {number} is missing from input-artefacts/editions/{run}/')
             for question in edition['questions']:
@@ -855,7 +882,8 @@ def check_editions(idx: dict[str, dict[str, dict]], submissions: dict[str, dict]
             replaced = edition.get('edition', {}).get('replaces_sha256')
             fail(replaced == (None if number == 1 else digest(editions[f'{run}/{number - 1}'])),
                  f"{run}: edition {number} does not replace edition {number - 1} by its digest")
-        fail(digest(editions[f"{run}/{latest}"]) == digest(p), f"{run}: the contribution differs from its edition {latest}")
+        fail(digest(editions.get(f"{run}/{latest}", p)) == digest(p),
+             f"{run}: the contribution differs from its edition {latest}")
         fail(not any(key.rsplit('/', 1)[0] == run and int(key.rsplit('/', 1)[1]) > latest for key in editions),
              f"{run}: an edition is newer than the contribution")
         fail(latest <= admitted + 1, f"{run}: edition {latest - 1} must be admitted before edition {latest}")
@@ -922,10 +950,27 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict], policy_root
     before, after = tracked_files(base), tracked_files(root)
     changed = {p for p in set(before) | set(after) if before.get(p) != after.get(p)}
     old_parts, new_parts = multipart_parts(before), multipart_parts(after)
+    for path in sorted(changed - before.keys()):
+        found = COPY.fullmatch(path)
+        sent = f'input-artefacts/{found[1]}.json' if found else None
+        if sent in current and edition_number(current[sent]) == int(found[2]):
+            fail(exact_copy(after, path, sent),
+                 f'{path}: an edition copy must be the exact bytes of the contribution and parts it copies')
+    owners = {sent for sent, parts in new_parts.items() if parts & changed} | {path for path in changed if path in current}
+    for sent in sorted(owners):
+        record = current.get(sent)
+        if record is None or family(sent) != 'submission' or record['schema_version'] != '1.4':
+            continue
+        kept = f"input-artefacts/editions/{record['id']}/{edition_number(record)}.json"
+        fail(kept not in after or exact_copy(after, kept, sent),
+             f'{sent}: a contribution must keep the exact bytes of its edition {edition_number(record)} copy')
     multipart_runs = old_parts.keys() | new_parts.keys()
     for path in multipart_runs & before.keys():
         frozen = {path} | old_parts.get(path, set()) | new_parts.get(path, set())
-        fail(not (changed & frozen), f"Merged multipart provenance is immutable; use a new run: {path}")
+        later = path in current and family(path) == 'submission' and edition_number(current[path]) > 1
+        fail(not (changed & frozen), f'{path}: a later edition of a run split into parts is not supported yet '
+                                     '(autonomio/resolvent#93)' if later else
+             f"Merged multipart provenance is immutable; use a new run: {path}")
     old = load_state(base, {p: r for p, r in current.items() if p in before and p not in changed})
     data_changes = changed & (current.keys() | old.keys() | set().union(*new_parts.values()))
     # Nightly briefs are reports kept beside the data: neither model data nor governance.

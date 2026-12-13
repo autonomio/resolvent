@@ -84,6 +84,14 @@ the reconstructed JSON. The trusted base must support the format and
 opt in when the run is admitted. Single-file verified contributions up to
 10 MiB continue to use the ordinary run JSON.
 
+For a schema 1.4 run, admission copies the manifest and every part, byte for
+byte, to `input-artefacts/editions/RUN-<id>/1.json`, `1.part-01` and so on. The
+writer writes the bytes it planned from and refuses a run, or a copy sent with
+it, whose bytes differ. The compiler's delta check against the base (`--base`,
+as CI runs it) refuses a new copy whose bytes differ from the run's, and a
+changed run whose bytes differ from its latest copy. A later edition of a run split into parts is not
+supported yet (autonomio/resolvent#93): the writer refuses it by name.
+
 ## Admission
 
 Read the incoming contribution and selected route contract. A red `World model

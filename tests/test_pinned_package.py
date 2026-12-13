@@ -17,7 +17,7 @@ from scripts.model import MAX_FILE_BYTES, Invalid
 from scripts.query_knowledge import Knowledge
 from scripts.research_index import ARTIFACT, HEADER, ResearchReader, ScopedResearch
 from test_knowledge import linked_state
-from test_model import PROTOCOL_1_4, ROOT, admitted, decisions, state_for, write_state
+from test_model import ROOT, admitted, decisions, state_for, write_state
 from test_model_operations import comparison, fixture, ids, maintain
 from test_research_state import proposal, research
 from test_multipart_admission import invoke, json_payload, write_multipart
@@ -359,8 +359,6 @@ class PinnedPackageTests(unittest.TestCase):
         self.assertEqual(packages.pinned.provenance_record(relative), packages.inline.knowledge['provenance'][relative])
         self.assert_same_reads(packages)
 
-    @mock.patch.object(build_knowledge, 'ROOT', PROTOCOL_1_4)
-    @mock.patch('scripts.query_knowledge.ROOT', PROTOCOL_1_4)
     def test_study_links_and_worth_reach_both_sides_of_the_neighbourhood(self):
         from test_worth import two_studies
 
@@ -390,8 +388,6 @@ class PinnedPackageTests(unittest.TestCase):
             self.assertEqual({s['id'] for s in added['studies']}, set(studies))
             self.assertTrue(studies.keys() <= set(added['added_in_window_ids']))
 
-    @mock.patch.object(build_knowledge, 'ROOT', PROTOCOL_1_4)
-    @mock.patch('scripts.query_knowledge.ROOT', PROTOCOL_1_4)
     def test_each_closure_uses_its_own_candidates_once(self):
         p = first()
         p['method_metadata']['external'] = {'question': 'external-question-9'}
@@ -399,7 +395,7 @@ class PinnedPackageTests(unittest.TestCase):
         choices['claims']['c2']['action'] = 'reject'
         del choices['connection_review']['c2']
         state = state_for(p)
-        state.update(world_control.plan_admission(state, RUN, choices, PROTOCOL_1_4))
+        state.update(world_control.plan_admission(state, RUN, choices, ROOT))
         admit_edition(state, following(p, second))
         packages = self.packages(state, scoped=True)
         index_pin = hashlib.sha256((packages.pinned_dir / HEADER).read_bytes()).hexdigest()
@@ -414,8 +410,6 @@ class PinnedPackageTests(unittest.TestCase):
             ids = [a['id'] for entries in view.supplied_assessments.values() for a in entries]
             self.assertCountEqual(ids, [RUN + ref for ref in ('/1#c1', '/1#c3', '/2#c1', '/2#c2')])
 
-    @mock.patch.object(build_knowledge, 'ROOT', PROTOCOL_1_4)
-    @mock.patch('scripts.query_knowledge.ROOT', PROTOCOL_1_4)
     def test_external_question_selects_only_the_editions_that_named_it(self):
         p = first()
         p['method_metadata']['external'] = {'question': 'earlier'}
@@ -423,7 +417,7 @@ class PinnedPackageTests(unittest.TestCase):
         choices['claims']['c2']['action'] = 'reject'
         del choices['connection_review']['c2']
         state = state_for(p)
-        state.update(world_control.plan_admission(state, RUN, choices, PROTOCOL_1_4))
+        state.update(world_control.plan_admission(state, RUN, choices, ROOT))
 
         def update(q):
             q['method_metadata']['external']['question'] = 'later'
@@ -444,8 +438,6 @@ class PinnedPackageTests(unittest.TestCase):
                 self.assertEqual([r['claims'] for r in result['rejected_deferred_findings']],
                                  [[p['claims'][1]]] if edition == 1 else [])
 
-    @mock.patch.object(build_knowledge, 'ROOT', PROTOCOL_1_4)
-    @mock.patch('scripts.query_knowledge.ROOT', PROTOCOL_1_4)
     def test_external_question_links_follow_the_matching_editions(self):
         claims = first()['claims']
         state = {}
@@ -476,8 +468,6 @@ class PinnedPackageTests(unittest.TestCase):
             current = view.research_state(qid, repository='example/world', source_repo=packages.repo, complete=True)
             self.assertEqual([c['id'] for c in current['claims']], [world_control.canonical_id(RUN, 'claims', 'c2')])
 
-    @mock.patch.object(build_knowledge, 'ROOT', PROTOCOL_1_4)
-    @mock.patch('scripts.query_knowledge.ROOT', PROTOCOL_1_4)
     def test_external_lineage_follows_only_the_matching_inputs_even_without_accepted_claims(self):
         state = {}
         a, b = ('RUN-' + token * 32 for token in '23')
@@ -495,7 +485,7 @@ class PinnedPackageTests(unittest.TestCase):
             child['method_metadata']['external'] = {'question': ref}
             state.update(state_for(child))
             given = decisions(child, 'accept' if ref == 'first' else 'reject')
-            state.update(world_control.plan_admission(state, RUN, given, PROTOCOL_1_4))
+            state.update(world_control.plan_admission(state, RUN, given, ROOT))
 
         packages = self.packages(state, scoped=True)
         pin = hashlib.sha256((packages.pinned_dir / HEADER).read_bytes()).hexdigest()
@@ -510,8 +500,6 @@ class PinnedPackageTests(unittest.TestCase):
                     self.assertEqual({s['submission_id'] for s in coverage if s['status'] == 'lineage_only'}, parents)
                     self.assertEqual(len(result['claims']), 3 if ref == 'first' else 0)
 
-    @mock.patch.object(build_knowledge, 'ROOT', PROTOCOL_1_4)
-    @mock.patch('scripts.query_knowledge.ROOT', PROTOCOL_1_4)
     def test_every_edition_of_a_run_is_pinned_by_its_input_hash(self):
         state = admit_edition({}, first())
         admit_edition(state, following(state[f'input-artefacts/{RUN}.json'], second))

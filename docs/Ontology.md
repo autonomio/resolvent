@@ -337,8 +337,7 @@ its `kind`. An uncertainty may keep its number when the source leaves its
 references must be complete when present. An empty envelope is valid.
 
 Schema 1.4 defines the envelope in `docs/schemas/submission.schema.json`, and
-earlier versions reject the field. Version 1.4 is not yet accepted by a world's
-governance, so no contribution carries it until a release accepts it. Admission checks what the schema cannot: each
+earlier versions reject the field. Core 1.18.0 accepts version 1.4. Admission checks what the schema cannot: each
 span holds its text at its position in the statement and writes the decimal, a
 binary group's events are no more than its total, `design.study_ids` names study records in the same contribution, the
 provenance names the claim's own evidence and the contribution's sources, and an
@@ -434,11 +433,18 @@ digest a closure records as `submission_sha256`.
 An edition never changes once sent; a later one replaces it, and the earlier
 edition stays byte-identical. `parent_run_id` keeps its meaning: continued research
 is a new run linked to its parent. Until a world accepts 1.4, a correction is still
-a new run linked through `parent_run_id`.
+a new run linked through `parent_run_id`, and so is a correction of a run admitted
+under 1.0 to 1.3, which keeps no edition copies, until autonomio/resolvent#100.
 
 The latest edition is at `input-artefacts/RUN-x.json`. Every edition, the first
-included, is kept at `input-artefacts/editions/RUN-x/<n>.json`, and each admitted
-edition has its own closure at `briefs/closed/editions/BC-x/<n>.yaml`; the closure
+included, is kept at `input-artefacts/editions/RUN-x/<n>.json`. The producer sends
+only the contribution: admission writes the copy of the edition it admits as the
+exact bytes of the file it admitted. The contribution keeps the exact bytes of its
+latest copy: CI refuses a change that makes them differ. The next edition's `replaces_sha256` is that copy's
+digest, as defined above. A multipart
+contribution's copy keeps its manifest and parts, as `<n>.json`, `<n>.part-01` and
+so on. Each admitted edition has its own closure at
+`briefs/closed/editions/BC-x/<n>.yaml`; the closure
 of the latest admitted edition is also at `briefs/closed/BC-x.yaml`. A closure of
 a 1.4 contribution is closure schema 1.3 and names its `edition`. The next edition
 can be sent once the one before it is closed; until it is admitted, the run awaits

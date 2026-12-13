@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
 import json
 import os
 import sys
@@ -21,10 +22,11 @@ from pathlib import Path
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from scripts.model import (MAX_FILE_BYTES, REVIEWED_RECORDS, Invalid, admission_closures, digest, edition_number,
-                           edition_path, fail, family, indexes, linkage_ids, load_state, read_data, validate_state)
+from scripts.model import (MAX_FILE_BYTES, REVIEWED_RECORDS, Invalid, SentCopy, admission_closures, digest,
+                           edition_number, edition_path, exact_copy, fail, family, indexes, linkage_ids, load_state,
+                           parse_data, read_data, validate_state)
 from scripts.gap_finder import reviewed_editions
-from scripts.multipart import part_path
+from scripts.multipart import part_path, read_multipart
 from scripts.editions import Admission, canonical_id, dependents, local_ids, study_plan, transfers
 from scripts.model_operations import (MAX_SUBJECTS, GroupedCycle, apply_operations, check_merges, current_assessments, equivalence_groups,
                                      model_digest, operation_records)
@@ -319,6 +321,8 @@ def admission_changes(state: dict[str, dict], submission_id: str, decisions: dic
             closure['releases'] = releases
         set_record(edition_path('edition_closure', closure['id'], edition), closure)
     set_record(closed_path, closure)
+    if is_1_4 and edition_path('edition', submission_id, edition) not in state:
+        changes[edition_path('edition', submission_id, edition)] = SentCopy(p, f'input-artefacts/{submission_id}.json')
     check_merges(state, after)
     return changes
 
@@ -411,13 +415,72 @@ def plan_maintenance(state, maintenance_id, decisions, policy_root):
     return changes
 
 
-def apply_changes(root: Path, changes: dict[str, dict | str]) -> None:
-    """Write validated data and nightly briefs (text). Roll back already written files on ordinary I/O failure."""
-    originals: dict[Path, bytes | None] = {}
-    encoded={rel:value.encode('utf-8') if isinstance(value,str) else
-             yaml.dump(value,Dumper=RecordDumper,sort_keys=False,allow_unicode=True).encode('utf-8')
-             for rel,value in changes.items()}
+def check_sent(root: Path, state: dict[str, dict], submission_id: str) -> None:
+    """Refuse, after planning and before anything is written, what the delta gate would refuse later: a later edition
+    of a run split into parts, and a contribution whose bytes differ from its edition's copy, whether the copy was sent
+    with it or written by an earlier admission."""
+    found = indexes(state)
+    p = found.get('submission', {}).get(submission_id)
+    if p is None or p.get('schema_version') != '1.4':
+        return
+    number = edition_number(p)
+    sent, kept = f'input-artefacts/{submission_id}.json', edition_path('edition', submission_id, number)
+    folder = root / 'input-artefacts'
+    split = [*folder.glob(f'{submission_id}.part-*'), *(folder / 'editions' / submission_id).glob('*.part-*')]
+    fail(number == 1 or not split,
+         f'{submission_id}: a later edition of a run split into parts is not supported yet (autonomio/resolvent#93)')
+    if kept in state:
+        files = {path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).digest()
+                 for path in (root / sent, root / kept, *split) if path.is_file()}
+        closure = found.get('closure', {}).get(submission_id.replace('RUN-', 'BC-'))
+        if closure is not None and edition_number(closure) >= number:
+            fail(exact_copy(files, kept, sent), f'{sent}: its bytes differ from {kept}, the copy admission wrote for '
+                                                f'edition {number}; restore them')
+        fail(exact_copy(files, kept, sent), f'{kept}: the copy sent with edition {number} differs from {sent}; '
+                                            'remove it and admission writes the exact copy')
+
+
+def sent_files(root: Path, submission_id: str) -> dict[str, bytes]:
+    """The SHA-256 of a contribution's file and of each of its multipart parts, as they are now."""
+    folder = root / 'input-artefacts'
+    paths = [folder / f'{submission_id}.json', *folder.glob(f'{submission_id}.part-*')]
+    return {path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).digest()
+            for path in paths if path.is_file()}
+
+
+def encode_changes(root: Path, changes: dict[str, dict | str]) -> dict[str, bytes]:
+    """The bytes of every file the changes write: records as YAML, nightly briefs as text, and each edition admitted
+    as the exact bytes of its contribution with its parts."""
+    encoded: dict[str, bytes] = {}
+    for rel, value in changes.items():
+        if isinstance(value, SentCopy):
+            fail(value.planned in (None, sent_files(root, Path(value.source).stem)),
+                 f'{value.source} changed after its admission was planned')
+            sent = (root / value.source).read_bytes()
+            encoded[rel] = sent
+            record = parse_data(sent.decode('utf-8'), Path(value.source))
+            if 'multipart_version' in record:
+                parts = {part_path(value.source, i): (root / part_path(value.source, i)).read_bytes()
+                         for i in range(1, len(record['parts']) + 1)}
+                record = read_multipart(value.source, record, set(parts), parts.__getitem__)
+                encoded.update({part_path(rel, i): data for i, data in enumerate(parts.values(), 1)})
+            else:
+                parts = {}
+            read = {path: hashlib.sha256(data).digest() for path, data in {value.source: sent, **parts}.items()}
+            fail(digest(record) == digest(value) and value.planned in (None, read),
+                 f'{value.source} changed after its admission was planned')
+        else:
+            encoded[rel] = (value.encode('utf-8') if isinstance(value, str) else
+                            yaml.dump(value, Dumper=RecordDumper, sort_keys=False, allow_unicode=True).encode('utf-8'))
     fail(all(len(data)<=MAX_FILE_BYTES for data in encoded.values()), 'Planned record exceeds the 10 MiB file limit')
+    return encoded
+
+
+def apply_changes(root: Path, changes: dict[str, dict | str]) -> list[str]:
+    """Write the encoded changes and return every path written. Roll back already written files on ordinary I/O
+    failure."""
+    originals: dict[Path, bytes | None] = {}
+    encoded = encode_changes(root, changes)
     try:
         for rel, data in encoded.items():
             path = root / rel
@@ -434,6 +497,7 @@ def apply_changes(root: Path, changes: dict[str, dict | str]) -> None:
                 path.write_bytes(original)
             path.with_suffix(path.suffix + '.tmp').unlink(missing_ok=True)
         raise
+    return sorted(encoded)
 
 
 def main() -> int:
@@ -463,8 +527,9 @@ def main() -> int:
             raise Invalid('Another admission is running in this checkout; use a separate worktree')
         try:
             os.close(fd)
-            state = load_state(root)
             identity = Path(args.submission).stem
+            planned = sent_files(root, identity)
+            state = load_state(root)
             if args.verified:
                 from scripts.verified_admission import plan_verified
                 changes = plan_verified(state, identity, root)
@@ -473,9 +538,12 @@ def main() -> int:
                      'Multipart contributions require mechanical admission with --verified')
                 planner = plan_maintenance if identity.startswith('M-') else plan_admission
                 changes = planner(state, identity, decisions, root)
-            if args.apply:
-                apply_changes(root, changes)
-            report = {'mode': 'applied' if args.apply else 'dry_run', 'files': sorted(changes),
+            for value in changes.values():
+                if isinstance(value, SentCopy):
+                    value.planned = planned
+            check_sent(root, state, identity)
+            files = apply_changes(root, changes) if args.apply else sorted(encode_changes(root, changes))
+            report = {'mode': 'applied' if args.apply else 'dry_run', 'files': files,
                       'already_processed': not bool(changes)}
             if identity.startswith('M-'):
                 receipts = indexes(state)['maintenance']

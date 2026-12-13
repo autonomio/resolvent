@@ -466,7 +466,8 @@ After adopting this governance, a repository owner can enable the native trigger
 once by setting the Actions repository variable `RESOLVENT_CHANGE_SIGNALS` to
 `true`. No per-contribution action is needed. A successful `Resolvent validation`
 main **push** run triggers one bounded pending workset after newly admitted
-`input-artefacts/RUN-*.json` material appears. The template skips itself. Governance
+`input-artefacts/RUN-*.json` material appears, or the copy of a later edition at
+`input-artefacts/editions/RUN-*/<n>.json`. The template skips itself. Governance
 and maintenance-only merges do not loop back into maintenance.
 
 The workflow checks out the exact validated main revision, shares the existing

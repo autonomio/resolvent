@@ -1,12 +1,10 @@
 """Synthetic software fixtures only; never seed claims for a real world model."""
 from __future__ import annotations
 
-import atexit
 import copy
 import hashlib
 import json
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -24,22 +22,6 @@ from scripts.world_control import apply_changes, canonical_id, plan_admission
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def protocol_1_4_root() -> Path:
-    """Build an isolated test policy that accepts 1.4 without changing the released schema."""
-    root = Path(tempfile.mkdtemp(prefix='resolvent-1.4-'))
-    atexit.register(shutil.rmtree, root, True)
-    for entry in ROOT.iterdir():
-        if entry.name != 'docs':
-            (root / entry.name).symlink_to(entry)
-    shutil.copytree(ROOT / 'docs', root / 'docs')
-    path = root / 'docs/schemas/submission.schema.json'
-    schema = json.loads(path.read_text())
-    schema['properties']['schema_version']['enum'].append('1.4')
-    path.write_text(json.dumps(schema, indent=2, ensure_ascii=False) + '\n')
-    return root
-
-
-PROTOCOL_1_4 = protocol_1_4_root()
 # libyaml is None only where PyYAML was built without it.
 PARSERS={'libyaml':model.LibyamlLoader,'pure Python':model.PythonLoader}
 
@@ -80,7 +62,7 @@ def state_for(p):
 def admitted(p=None):
     p = p or contribution()
     state = state_for(p)
-    state.update(plan_admission(state, p['id'], decisions(p), PROTOCOL_1_4))
+    state.update(plan_admission(state, p['id'], decisions(p), ROOT))
     return state
 
 
@@ -119,12 +101,20 @@ class ModelTests(unittest.TestCase):
     self.assertLessEqual(index[kind].scans, len(index['submission']))
 
  def test_empty(self):self.assertEqual(validate_state({},ROOT,True),{})
- def test_schema_1_4_is_not_yet_accepted(self):
+ def test_every_listed_protocol_version_is_accepted_and_no_other(self):
+  accepted=read_data(ROOT/'docs/schemas/submission.schema.json')['properties']['schema_version']['enum']
+  registry=read_data(ROOT/'docs/contracts/governance/contract_registry.json')['submission_protocol_versions']
+  workflow=(ROOT/'scripts/workflow_mcp/src/workflow.ts').read_text()
+  self.assertEqual(accepted,['1.0','1.1','1.2','1.3','1.4'])
+  self.assertEqual(registry,accepted)
+  self.assertIn('WORLD_PROTOCOLS = '+json.dumps(accepted)+' as const;',workflow)
   p=contribution()
-  p['schema_version']='1.4'
+  for version in accepted:
+   p['schema_version']=version
+   with self.subTest(version=version):validate_state(state_for(p),ROOT)
+  p['schema_version']='1.5'
   with self.assertRaisesRegex(Invalid,'schema_version'):
    validate_state(state_for(p),ROOT)
-  validate_state(state_for(p),PROTOCOL_1_4)
  def test_proposal_not_admitted(self):
   s=state_for(contribution());validate_state(s,ROOT)
   with self.assertRaisesRegex(Invalid,'Awaiting admission'):validate_state(s,ROOT,True)
@@ -285,12 +275,12 @@ class ModelTests(unittest.TestCase):
    s[path]['uncertainty']='medium';write_state(root,{path:s[path]})
    with self.assertRaisesRegex(Invalid,'Unrecorded'):validate_delta(root,base,s)
  def test_a_delta_holds_digests_and_parses_only_the_base_files_it_changes(self):
-  self.check_delta_memory(ROOT)
+  self.check_delta_memory('1.0')
 
  def test_edition_replay_hashes_the_model_without_holding_its_serialization(self):
-  self.check_delta_memory(PROTOCOL_1_4)
+  self.check_delta_memory('1.4')
 
- def check_delta_memory(self, policy):
+ def check_delta_memory(self, version):
   # 24 admitted runs with 128 KiB excerpts. The delta admits a run restating the first claim, so it adds files
   # and updates that one base claim.
   base={}
@@ -298,12 +288,12 @@ class ModelTests(unittest.TestCase):
    p=contribution(token=f'{i:032x}');p['claims'][0]['statement']=f'The synthetic fixture value {i} is 7.'
    p['sources'][0]['excerpt']='Synthetic excerpt text.'+' Synthetic excerpt text.'*5500;base.update(admitted(p))
   p=contribution(token='f'*32);p['claims'][0]['statement']='The synthetic fixture value 0 is 7.'
-  if policy==PROTOCOL_1_4:
-   p['schema_version']='1.4'
+  p['schema_version']=version
+  if version=='1.4':
    self.assertEqual(model.digest(base,stream=True),model.digest(base))
   head=copy.deepcopy(base)
   head.update(state_for(p))
-  head.update(plan_admission(head,p['id'],decisions(p),policy))
+  head.update(plan_admission(head,p['id'],decisions(p),ROOT))
   claim='claims/'+canonical_id('RUN-'+'0'*32,'claims','c1')+'.yaml'
   self.assertNotEqual(base[claim],head[claim])
   with tempfile.TemporaryDirectory() as a,tempfile.TemporaryDirectory() as b:

@@ -2,7 +2,7 @@
   "activity_type": "ingestion",
   "kind": "mutation_pathway",
   "purpose": "deterministic_normalized_input_to_world_model_transformation",
-  "version": "1.4",
+  "version": "1.5",
   "profile": "autonomio_resolvent_template",
   "schema": "docs/schemas/submission.schema.json",
   "required_context_paths": [
@@ -62,6 +62,15 @@
     "report_id": "stable producer ID of the frozen report supplied or deterministically reconstructed from that parent",
     "passage_id": "stable producer ID of exactly one passage in that report version",
     "review": "ordinary admission and independent review, including verification that the IDs resolve to the intended passage"
+  },
+  "claim_envelopes": {
+    "submission_protocol_version": "1.4",
+    "optional": true,
+    "envelope": "each claim may carry an envelope of its scope, outcome, assertion, design, provenance and assessments; admission keeps it on the canonical claim",
+    "studies": "each study a contribution names is stored once as a study record and matched across runs by its identifiers",
+    "worth": "a low-uncertainty claim whose envelope names its studies needs a worth of at least 1.8, computed exactly from the count each pair of studies shares and both studies' sizes",
+    "editions": "a later edition of the same run replaces the one before it once that edition is closed; the producer sends only the contribution, admission writes the copy of each edition it admits byte for byte, and every edition and its closure are kept",
+    "review": "ordinary admission and independent review, or mechanical admission without review for a verified contribution where the world opts in"
   },
   "write_interface": {
     "dry_run": "python scripts/world_control.py input-artefacts/RUN-<uuid>.json --decisions .resolvent/decisions.json",

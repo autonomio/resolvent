@@ -448,6 +448,41 @@ class ReadinessTests(unittest.TestCase):
         self.s["checks"] = self.s["checks"][:1]
         self.assertEqual(self.status({"allowed_path": PATH}), "BLOCKED")
 
+    def test_a_later_edition_is_refused_by_name(self):
+        other = "input-artefacts/RUN-" + "f" * 32 + ".json"
+        alone = [{"filename": PATH, "status": "modified"}]
+        beside = [*self.s["files"], {"filename": other, "status": "modified"}]
+        for name, files, state in (("alone", alone, {}), ("beside a new run", beside, {}),
+                                   ("beside the enrolled run", beside, {"allowed_path": PATH})):
+            with self.subTest(name):
+                self.s["files"] = files
+                decision = c.evaluate(self.s, self.p, state)
+                self.assertEqual(decision["status"], "BLOCKED")
+                self.assertIn("autonomio/resolvent#101", decision["reason"])
+                self.assertIn("parent_run_id", decision["reason"])
+
+    def test_a_removed_or_renamed_run_keeps_the_enrolment_refusal(self):
+        for status in ("removed", "renamed"):
+            with self.subTest(status):
+                self.s["files"] = [{"filename": PATH, "status": status}]
+                decision = c.evaluate(self.s, self.p, {})
+                self.assertEqual(decision["reason"], "Enrollment requires exactly one newly added RUN contribution JSON")
+
+    def test_an_enrolled_run_that_exists_on_the_base_or_a_later_copy_is_refused(self):
+        later = "input-artefacts/editions/" + RUN + "/2.json"
+        for name, files in (("existing", [{"filename": PATH, "status": "modified"}]),
+                            ("later copy", [*self.s["files"], {"filename": later, "status": "added"}]),
+                            ("later part", [*self.s["files"], {"filename": later[:-5] + ".part-01", "status": "added"}])):
+            with self.subTest(name):
+                self.s["files"] = files
+                decision = c.evaluate(self.s, self.p, {"allowed_path": PATH})
+                self.assertEqual(decision["status"], "BLOCKED")
+                self.assertIn("autonomio/resolvent#101", decision["reason"])
+
+    def test_a_first_edition_copy_is_not_a_later_edition(self):
+        self.s["files"].append({"filename": "input-artefacts/editions/" + RUN + "/1.json", "status": "added"})
+        self.assertNotIn("autonomio/resolvent#101", c.evaluate(self.s, self.p, {})["reason"])
+
     def test_fork_opt_out_and_unenrolled_terminal(self):
         self.s["same_repo"] = False
         self.assertEqual(self.status(), "BLOCKED")

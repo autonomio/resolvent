@@ -41,7 +41,8 @@ def model_signal(root: Path, repository: str, *, before: str):
         raise Invalid('The push range requires a full prior Git revision')
     git(root,'merge-base','--is-ancestor',before,revision)
     added = git(root,'diff','--name-only','--diff-filter=A','-z',before,revision,'--','input-artefacts/').split(b'\0')
-    runs = sorted(path.decode() for path in added if re.fullmatch(rb'input-artefacts/RUN-[0-9a-f]{32}\.json',path))
+    runs = sorted(path.decode() for path in added if re.fullmatch(
+        rb'input-artefacts/(?:RUN-[0-9a-f]{32}|editions/RUN-[0-9a-f]{32}/(?:[2-9]|[1-9][0-9]+))\.json',path))
     if not runs:
         return None  # Governance and completed maintenance do not trigger themselves.
     observed = git(root,'show','-s','--format=%cI',revision).decode().strip()
@@ -51,7 +52,8 @@ def model_signal(root: Path, repository: str, *, before: str):
             'fingerprint':hashlib.sha256(json_bytes({'revision':revision,'new_runs':runs})).hexdigest(),
             'affected_ids':[],'reason':'A newly admitted contribution changed the selected model.',
             'limitations':['Repository metadata and structural change impact only; external sources were not fetched.',
-                           'This adapter covers new admitted runs; scheduled maintenance covers other changes.']}
+                           'This adapter covers new admitted runs and later editions; scheduled maintenance covers '
+                           'other changes.']}
 
 
 def remote_head(root, branch):

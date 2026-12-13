@@ -127,7 +127,8 @@ def validate_verified_delta(base: Path, old: dict[str, dict], current: dict[str,
     for written in expected:
         if family(written) in ('closure', 'edition_closure'):
             expected[written] = {**expected[written], 'completed_at': closure['completed_at']}
-    input_files = ({path} | editions | multipart.get(path, set())) & data_changes
+    inputs = {path} | editions
+    input_files = (inputs | {part for sent in inputs for part in multipart.get(sent, set())}) & data_changes
     fail(data_changes == set(expected) | input_files and all(digest(current.get(p), stream=True) == digest(record, stream=True)
                                                             for p, record in expected.items()),
          f'{sid}: a verified contribution must be exactly its mechanical admission on the current base; '

@@ -8,8 +8,8 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
-from test_claim_envelope import accepting_1_4
-from test_model import PROTOCOL_1_4 as ROOT, state_for, write_state
+from test_claim_envelope import schema_validator
+from test_model import ROOT, state_for, write_state
 
 from scripts.model import Invalid, digest, edition_path, validate_delta, validate_state
 from scripts import verified_admission
@@ -63,6 +63,29 @@ def sendable() -> dict:
     return p
 
 
+def from_canary() -> dict:
+    """The edition as Canary prepares it for 1.4: each claim's envelope and grade and the study records, from
+    Canary's contribution_envelopes.prepare at autonomio/canary 2da0b0d, numbered as the run's first 1.4 edition."""
+    p = json.loads((FIXTURES / 'contribution-edition-3.json').read_bytes())
+    prepared = json.loads((FIXTURES / 'canary-prepared-3.json').read_bytes())
+    for claim in p['claims']:
+        claim.update(prepared['claims'].get(claim['id'], {}))
+    p['studies'] = prepared['studies']
+    p['schema_version'] = '1.4'
+    p['edition'] = {'number': 1, 'replaces_sha256': None}
+    return p
+
+
+def restored(q: dict, p: dict) -> dict:
+    """A third edition: the claim the second edition withdrew, sent again as the first edition sent it."""
+    r = copy.deepcopy(q)
+    exclusions = p['method_metadata']['id_map']['claims']['C-S-EXCLUSIONS']
+    r['claims'].append(copy.deepcopy(next(c for c in p['claims'] if c['id'] == exclusions)))
+    r['method_metadata']['verification']['supported_claims'] += 1
+    r['edition'] = {'number': 3, 'replaces_sha256': digest(q)}
+    return r
+
+
 def admitted(p: dict, state: dict | None = None) -> dict:
     state = dict(state or {})
     state.update(state_for(p))
@@ -86,9 +109,21 @@ def corrected(p: dict) -> dict:
 
 
 class SynbioticRerunTests(unittest.TestCase):
+    def test_the_edition_as_canary_sends_it_today_is_admitted_under_each_earlier_version(self):
+        sent = json.loads((FIXTURES / 'contribution-edition-3.json').read_bytes())
+        for version in ('1.0', '1.1', '1.2', '1.3'):
+            p = dict(sent, schema_version=version)
+            with self.subTest(version=version):
+                s = admitted(p)
+                self.assertEqual(validate_state(s, ROOT, True)['claims'], 12)
+                claims = [r for k, r in s.items() if k.startswith('claims/')]
+                self.assertFalse(any('envelope' in c or 'edition' in c for c in claims))
+                self.assertFalse(any(k.startswith('studies/') for k in s))
+                self.assertNotIn('edition', s['briefs/closed/' + p['id'].replace('RUN-', 'BC-') + '.yaml'])
+
     def test_the_latest_real_edition_is_a_valid_verified_1_4_contribution(self):
         p = joined()
-        self.assertEqual(list(accepting_1_4().iter_errors(p)), [])
+        self.assertEqual(list(schema_validator().iter_errors(p)), [])
         self.assertTrue(verified(p))
 
     def test_a_claim_graded_low_on_one_study_is_refused(self):
@@ -125,6 +160,32 @@ class SynbioticRerunTests(unittest.TestCase):
                 write_state(root, state)
                 (root / 'resolvent.yaml').write_text('verified_contributions: true\n')
             validate_delta(Path(b), Path(a), after)
+
+
+    def test_canary_prepares_the_edition_resolvent_admits(self):
+        self.assertEqual(from_canary(), sendable())
+
+    @mock.patch.object(verified_admission, 'POLICY_ROOT', ROOT)
+    def test_three_editions_from_canary_each_admit_as_a_verified_delta(self):
+        p = from_canary()
+        q = corrected(p)
+        r = restored(q, p)
+        states = [{}]
+        for edition in (p, q, r):
+            states.append(admitted(edition, states[-1]))
+            validate_state(states[-1], ROOT, True)
+        closure = states[-1]['briefs/closed/' + p['id'].replace('RUN-', 'BC-') + '.yaml']
+        self.assertEqual(closure['edition'], 3)
+        self.assertEqual({k: closure['counts'][k] for k in ('created_claims', 'updated_claims', 'withdrawn_claims')},
+                         {'created_claims': 1, 'updated_claims': 11, 'withdrawn_claims': 0})
+        for number in (1, 2, 3):
+            self.assertIn(edition_path('edition', p['id'], number), states[-1])
+        for before, after in zip(states, states[1:]):
+            with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+                for root, state in ((Path(a), before), (Path(b), after)):
+                    write_state(root, state)
+                    (root / 'resolvent.yaml').write_text('verified_contributions: true\n')
+                validate_delta(Path(b), Path(a), after)
 
 
 if __name__ == '__main__':

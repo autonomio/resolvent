@@ -1,6 +1,6 @@
 # Resolvent plugin releases
 
-Resolvent 1.7.0 is the generic Autonomio plugin. The developer and website are
+Resolvent 1.8.0 is the generic Autonomio plugin. The developer and website are
 Autonomio and https://autonom.io. Its description identifies the supported task:
 update a Resolvent world model in a GitHub repository the user can access from
 the chat where the plugin is invoked.
@@ -51,7 +51,7 @@ repository operations remain in the invoking host or local session.
 - `.claude-plugin/marketplace.json`: local Claude catalog.
 - `assets/resolvent.svg` and `assets/resolvent.png`: original icon and directory PNG.
 - `docs/PLUGIN_README.md`: standalone README included in each plugin package.
-- `dist/chatgpt/resolvent-1.7.0.zip` and `dist/claude/resolvent-1.7.0.zip`: identical
+- `dist/chatgpt/resolvent-1.8.0.zip` and `dist/claude/resolvent-1.8.0.zip`: identical
   self-contained plugin distributions, with both host manifests.
 - `dist/plugin/resolvent/`: standalone local catalog source, generated from the same files.
 - `dist/resolvent.zip`: optional standalone Claude skill compatibility artifact.
@@ -116,7 +116,7 @@ The user authorized development/testing of a fixed client with future reviewed
 Autonomio workflow references on 2026-10-25. This does not establish public-directory
 acceptance or authorize unrelated repository access. The installed client fixes
 intent, destination, privacy and review boundaries. Its bundled contribution and
-1.0 through 1.3 schema references remain a compatibility baseline; the selected world's
+1.0 through 1.4 schema references remain a compatibility baseline; the selected world's
 approved current contracts and supported live guidance govern operational details.
 
 `workflows/resolvent/workflow.json` declares workflow version, entrypoint and client
@@ -494,3 +494,32 @@ contract and the public workflow MCP's world protocols list 1.0 through 1.3, and
 the submission schema accepts only those versions. Plugin 1.7.0 bundles the
 updated submission schema and rebuilds both host packages. The fixed client
 protocol and live workflow remain at 1.0 and 1.0.3.
+
+## Protocol 1.4 acceptance (core 1.18.0)
+
+Core 1.18.0 accepts contribution protocol 1.4. The submission schema, the contract
+registry's submission protocol versions and the public workflow MCP's world
+protocols list 1.0 through 1.4, and the ingestion contract records what a 1.4
+contribution adds. Admission now writes the copy of each 1.4 edition it admits at
+`input-artefacts/editions/RUN-x/<n>.json`, byte for byte, so a producer sends only
+the contribution; a multipart contribution's copy keeps its manifest and parts.
+The writer copies the bytes it planned from, and refuses a contribution, or a copy
+sent with it, whose bytes differ. The compiler's delta check against the base
+refuses a new copy whose bytes differ from the contribution's, and a changed
+contribution whose bytes differ from its latest copy. A later edition of a run split into parts is not supported
+yet (autonomio/resolvent#93), and a 1.4 edition of a run admitted under protocol
+1.0 to 1.3 is refused until autonomio/resolvent#100; send that correction as a new
+run linked by `parent_run_id`. The optional GitHub controller picks up only new
+runs: it reports any PR that changes an existing run `BLOCKED`, naming
+autonomio/resolvent#101 for a later 1.4 edition and a new run linked by
+`parent_run_id` for a run under 1.0 to 1.3. Until then the originating task admits a later edition
+without the controller: it runs admission, CI validates the change, and the task
+merges. Worth is unchanged from core 1.17.1.
+Valid contributions under 1.0 through 1.3 admit exactly as before. A stray part
+under `input-artefacts/editions/` is still refused, now as parts without a run
+manifest rather than as an unsupported data file. A dry run of admission now
+applies the 10 MiB file limit to the files it would write, as applying always
+did, and lists every file it would write. A world
+accepts 1.4 when it adopts this core. Plugin 1.8.0 bundles the updated schema,
+names 1.4 in its contribution guidance and rebuilds both host packages. The fixed
+client protocol and live workflow remain at 1.0 and 1.0.3.
