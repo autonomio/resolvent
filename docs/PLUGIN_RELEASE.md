@@ -544,14 +544,17 @@ a PR that adds or changes more than one run file. New runs are picked up as befo
 **Existing knowledge repositories keep the old controller until it is updated.**
 `integrations/github/install.py` copies the controller into each repository as
 `.github/resolvent/controller.py`, and installing plugin 1.9.0 leaves that copy
-unchanged. To update a repository, re-run the installer from plugin 1.9.0, or copy
-plugin 1.9.0's `.github/resolvent/controller.py` into the repository through a
-reviewed PR. The policy, checkpoint, packet and contribution protocol versions do not
-change, so the controller file is the only file that changes.
+unchanged. Re-running the installer does not update it either: it stops with
+"Existing file differs; review an update manually" and writes nothing. To update a
+repository, copy plugin 1.9.0's
+`integrations/github/overlay/.github/resolvent/controller.py` over
+`.github/resolvent/controller.py` through a reviewed PR. The policy, checkpoint, packet
+and contribution protocol versions do not change, so the controller file is the only
+file that changes.
 
-Until then, the old controller reports every PR that carries a later 1.4 edition
-`BLOCKED`, naming autonomio/resolvent#101, and the originating task admits the edition
-without the controller. New runs are unaffected.
+Until then, the old controller reports every enrolled PR that carries a later 1.4
+edition `BLOCKED`, naming autonomio/resolvent#101, and the originating task admits the
+edition without the controller. New runs are unaffected.
 
 Core 1.19.0 carries the updated controller; admission and validation are unchanged
 from 1.18.0. Core 1.19.1 changes only these release notes.
