@@ -956,6 +956,14 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict], policy_root
         if sent in current and edition_number(current[sent]) == int(found[2]):
             fail(exact_copy(after, path, sent),
                  f'{path}: an edition copy must be the exact bytes of the contribution and parts it copies')
+    owners = {sent for sent, parts in new_parts.items() if parts & changed} | {path for path in changed if path in current}
+    for sent in sorted(owners):
+        record = current.get(sent)
+        if record is None or family(sent) != 'submission' or record['schema_version'] != '1.4':
+            continue
+        kept = f"input-artefacts/editions/{record['id']}/{edition_number(record)}.json"
+        fail(kept not in after or exact_copy(after, kept, sent),
+             f'{sent}: a contribution must keep the exact bytes of its edition {edition_number(record)} copy')
     multipart_runs = old_parts.keys() | new_parts.keys()
     for path in multipart_runs & before.keys():
         frozen = {path} | old_parts.get(path, set()) | new_parts.get(path, set())

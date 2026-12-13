@@ -416,11 +416,12 @@ def plan_maintenance(state, maintenance_id, decisions, policy_root):
 
 
 def check_sent(root: Path, state: dict[str, dict], submission_id: str) -> None:
-    """Refuse, after planning has validated the contribution and before anything is written, what the delta gate
-    would refuse later: a later edition of a run split into parts, and an edition copy sent with the contribution whose
-    bytes differ from it."""
-    p = indexes(state).get('submission', {}).get(submission_id)
-    if p is None or p['schema_version'] != '1.4':
+    """Refuse, after planning and before anything is written, what the delta gate would refuse later: a later edition
+    of a run split into parts, and a contribution whose bytes differ from its edition's copy, whether the copy was sent
+    with it or written by an earlier admission."""
+    found = indexes(state)
+    p = found.get('submission', {}).get(submission_id)
+    if p is None or p.get('schema_version') != '1.4':
         return
     number = edition_number(p)
     sent, kept = f'input-artefacts/{submission_id}.json', edition_path('edition', submission_id, number)
@@ -431,6 +432,10 @@ def check_sent(root: Path, state: dict[str, dict], submission_id: str) -> None:
     if kept in state:
         files = {path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).digest()
                  for path in (root / sent, root / kept, *split) if path.is_file()}
+        closure = found.get('closure', {}).get(submission_id.replace('RUN-', 'BC-'))
+        if closure is not None and edition_number(closure) >= number:
+            fail(exact_copy(files, kept, sent), f'{sent}: its bytes differ from {kept}, the copy admission wrote for '
+                                                f'edition {number}; restore them')
         fail(exact_copy(files, kept, sent), f'{kept}: the copy sent with edition {number} differs from {sent}; '
                                             'remove it and admission writes the exact copy')
 
@@ -449,6 +454,8 @@ def encode_changes(root: Path, changes: dict[str, dict | str]) -> dict[str, byte
     encoded: dict[str, bytes] = {}
     for rel, value in changes.items():
         if isinstance(value, SentCopy):
+            fail(value.planned in (None, sent_files(root, Path(value.source).stem)),
+                 f'{value.source} changed after its admission was planned')
             sent = (root / value.source).read_bytes()
             encoded[rel] = sent
             record = parse_data(sent.decode('utf-8'), Path(value.source))
@@ -534,8 +541,7 @@ def main() -> int:
             for value in changes.values():
                 if isinstance(value, SentCopy):
                     value.planned = planned
-            if changes:
-                check_sent(root, state, identity)
+            check_sent(root, state, identity)
             files = apply_changes(root, changes) if args.apply else sorted(encode_changes(root, changes))
             report = {'mode': 'applied' if args.apply else 'dry_run', 'files': files,
                       'already_processed': not bool(changes)}

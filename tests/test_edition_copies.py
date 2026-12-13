@@ -239,6 +239,42 @@ class EditionCopyTests(unittest.TestCase):
             world_control.apply_changes(root, changes)
         self.assertFalse((root / edition_path('edition', p['id'], 1)).exists())
 
+    def test_a_part_added_or_removed_after_planning_is_refused_by_name(self):
+        for name in ('added', 'removed'):
+            with self.subTest(name):
+                p = bundle()
+                p['schema_version'] = '1.4'
+                p['method_metadata']['synthetic_padding'] = 'x' * (MAX_FILE_BYTES + 1 - len(json_payload(p)))
+                root = self.case(f'parts-{name}')
+                sent = root / f"input-artefacts/{p['id']}.json"
+                write_multipart(sent, json_payload(p), chunk_size=4 * 1024 * 1024)
+                planned = world_control.sent_files(root, p['id'])
+                changes = plan_verified(load_state(root), p['id'], root)
+                for value in changes.values():
+                    if isinstance(value, world_control.SentCopy):
+                        value.planned = planned
+                last = sorted(sent.parent.glob(f"{p['id']}.part-*"))[-1]
+                if name == 'added':
+                    last.with_name(f"{p['id']}.part-09").write_bytes(b'x')
+                else:
+                    last.unlink()
+                with self.assertRaisesRegex(Invalid, 'changed after its admission was planned'):
+                    world_control.apply_changes(root, changes)
+                self.assertFalse((root / edition_path('edition', p['id'], 1)).exists())
+
+    def test_a_contribution_rewritten_after_its_copy_was_merged_is_refused(self):
+        p = from_canary()
+        root = self.case('rewritten')
+        sent = root / f"input-artefacts/{p['id']}.json"
+        sent.write_bytes(loose(p))
+        self.admit(root, p['id'], '--verified')
+        merged = self.directory / 'merged'
+        shutil.copytree(root, merged)
+        sent.write_bytes(loose(p) + b'\n')
+        code, _, error = invoke(compiler.main, '--root', root, '--policy-root', ROOT, '--base', merged)
+        self.assertEqual(code, 1)
+        self.assertIn('exact bytes of its edition 1 copy', error)
+
     def test_a_stray_file_beside_the_copies_is_refused_by_location(self):
         p = from_canary()
         root = self.case('stray')
@@ -274,7 +310,7 @@ class EditionCopyTests(unittest.TestCase):
         given.write_text(json.dumps(decisions(p)), encoding='utf-8')
         self.assertIn("'schema_version' is a required property", self.refused(root, p['id'], '--decisions', str(given)))
 
-    def test_a_rerun_after_admission_is_already_processed(self):
+    def test_a_rerun_after_the_sent_bytes_changed_is_refused(self):
         p = from_canary()
         root = self.case('rerun')
         sent = root / f"input-artefacts/{p['id']}.json"
@@ -283,8 +319,11 @@ class EditionCopyTests(unittest.TestCase):
         sent.write_bytes(loose(p) + b'\n')
         with mock.patch('scripts.world_control.now', return_value='2026-01-01T00:00:00Z'):
             code, out, error = invoke(world_control.main, sent.relative_to(root), '--root', root, '--verified')
-        self.assertEqual(code, 0, error)
-        self.assertTrue(json.loads(out)['already_processed'])
+        self.assertEqual(code, 1)
+        self.assertIn('restore them', error)
+        code, error = self.compiles(root, self.empty)
+        self.assertEqual(code, 1)
+        self.assertIn('exact bytes', error)
 
     def test_a_missing_admitted_copy_is_named(self):
         p = from_canary()
