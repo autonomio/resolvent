@@ -1,5 +1,5 @@
 {
-  "core_version": "1.19.0",
+  "core_version": "1.19.1",
   "files": {
     ".agents/plugins/marketplace.json": {
       "bytes": 370,
@@ -542,10 +542,10 @@
       "sha256": "1451b0a9bfbe43e0df97a0cb58789466d101cb48e12d28e97d791591d2ff09cf"
     },
     "docs/PLUGIN_RELEASE.md": {
-      "bytes": 35737,
-      "git_blob": "536785f1109270558a7c9d32dd85b8652fe5cfe2",
+      "bytes": 35988,
+      "git_blob": "a59c7553e9ce534725122492003e8b169dcb502f",
       "mode": "100644",
-      "sha256": "d9f198cc7be920bb5ff3de455fbe14ffe0880dcf049432dd478517f3b9634200"
+      "sha256": "e249ff958e6bb701841b412a06ff3ec66dc32c8082666d4d1696cf6bb04f6762"
     },
     "docs/SMOKE_TEST.md": {
       "bytes": 1343,
