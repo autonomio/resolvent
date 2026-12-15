@@ -74,7 +74,7 @@
       "$ref": "#/$defs/envelope"
     },
     "edition": {
-      "description": "The edition of a schema 1.4 contribution that last changed the claim.",
+      "description": "The edition of a schema 1.4 or later contribution that last changed the claim.",
       "type": "object",
       "properties": {
         "submission_id": {
@@ -590,6 +590,9 @@
               "items": {
                 "type": "object"
               }
+            },
+            "estimate": {
+              "$ref": "#/$defs/effect_estimate"
             }
           },
           "required": [
@@ -1078,6 +1081,68 @@
       "additionalProperties": false,
       "description": "The span of the statement that writes a number: its start and end, counted in code points, and its text. The text writes the decimal: the same sign, digits and decimal point, allowing thousands separators, a minus sign written as − and a leading +; or it writes the number with a power of ten (a mantissa, which may carry a sign, then ×, x or ·, then 10 with an exponent after ^ or in superscript, or the e form such as 5e9) whose value is exactly the decimal."
     },
+    "effect_estimate": {
+      "description": "The effect estimate a claim states beside its groups, such as \"risk ratio 0.41 (98.6% CI 0.23–0.71)\": its measure, its value and, when the claim states it, its interval. Carried only when the claim's text states the estimate; absent, the claim states none.",
+      "type": "object",
+      "properties": {
+        "measure": {
+          "anyOf": [
+            {
+              "enum": [
+                "risk_ratio",
+                "odds_ratio",
+                "hazard_ratio",
+                "risk_difference",
+                "mean_difference",
+                "standardized_mean_difference",
+                "ratio_of_means"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "other": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "other"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "value": {
+          "$ref": "#/$defs/number"
+        },
+        "interval": {
+          "type": "object",
+          "properties": {
+            "level": {
+              "$ref": "#/$defs/number"
+            },
+            "low": {
+              "$ref": "#/$defs/number"
+            },
+            "high": {
+              "$ref": "#/$defs/number"
+            }
+          },
+          "required": [
+            "level",
+            "low",
+            "high"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "measure",
+        "value"
+      ],
+      "additionalProperties": false
+    },
     "statistical_uncertainty": {
       "oneOf": [
         {
@@ -1411,7 +1476,10 @@
         "comparison": {
           "enum": [
             "=",
-            "<"
+            "<",
+            ">",
+            "≤",
+            "≥"
           ]
         },
         "value": {
@@ -1663,5 +1731,5 @@
       "additionalProperties": false
     }
   },
-  "$comment": "Schema 1.4: optional envelope, the edition that last changed the claim, its history, the claim it replaces or that replaces it, and the withdrawn state. Schema 1.3: optional evidence-linked answers to declared questions. Schema 1.1: optional, evidence-linked claim valid time. Legacy records remain valid."
+  "$comment": "Schema 1.5: an envelope's group comparison may carry its effect estimate and a stated test may compare with >, ≤ or ≥. Schema 1.4: optional envelope, the edition that last changed the claim, its history, the claim it replaces or that replaces it, and the withdrawn state. Schema 1.3: optional evidence-linked answers to declared questions. Schema 1.1: optional, evidence-linked claim valid time. Legacy records remain valid."
 }

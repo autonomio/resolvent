@@ -428,7 +428,7 @@
       }
     },
     "edition": {
-      "description": "The edition of a schema 1.4 contribution this closure admits.",
+      "description": "The edition of a schema 1.4 or later contribution this closure admits.",
       "type": "integer",
       "minimum": 1
     },
