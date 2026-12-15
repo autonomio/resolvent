@@ -566,7 +566,8 @@ to 1.4 and changes nothing else. A group comparison may carry the effect
 `estimate` its claim's statement states: a `measure` (risk ratio, odds ratio,
 hazard ratio, risk difference, mean difference, standardized mean difference,
 ratio of means, or another by name), a `value`, and an optional `interval` with
-its `level`, `low` and `high`, each a number with its decimal and optional span.
+its `level`, `low` and `high`, each a number with its decimal and optional span; the
+level may be `unstated` when the claim gives only the bounds.
 A stated test's `comparison` may be `=`, `<`, `>`, `≤` or `≥`. The submission
 schema refuses both additions under 1.0 to 1.4, so every 1.4 submission
 validates as before. The submission schema, the contract registry's submission

@@ -81,12 +81,20 @@ class EstimateSchemaTests(unittest.TestCase):
             wrong[f'an interval without {bound}'] = dict(bare, interval={k: v for k, v in bare['interval'].items()
                                                                        if k != bound})
             wrong[f'an interval {bound} without a decimal'] = dict(bare, interval=dict(bare['interval'], **{bound: {}}))
-            wrong[f'an unstated interval {bound}'] = dict(bare, interval=dict(bare['interval'],
-                                                                              **{bound: {'state': 'unknown'}}))
+            if bound != 'level':
+                wrong[f'an unstated interval {bound}'] = dict(bare, interval=dict(bare['interval'],
+                                                                                  **{bound: {'state': 'unknown'}}))
         wrong['an interval with another field'] = dict(bare, interval=dict(bare['interval'], kind='confidence_interval'))
         for name, found in wrong.items():
             with self.subTest(name):
                 self.assertTrue(errors(stated(value=compared(estimate=found))))
+
+    def test_an_interval_may_leave_its_level_unstated(self):
+        bare = estimate()
+        for state in ('unknown', 'unreported'):
+            with self.subTest(state):
+                found = dict(bare, interval=dict(bare['interval'], level={'state': state, 'note': 'Not stated.'}))
+                self.assertFalse(errors(stated(value=compared(estimate=found))))
 
     def test_only_a_group_comparison_carries_an_estimate(self):
         value = {'type': 'quantitative', 'number': spanned('0.41'), 'estimate': estimate()}

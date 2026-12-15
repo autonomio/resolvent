@@ -270,7 +270,8 @@ states beside the groups. Its `measure` is `risk_ratio`, `odds_ratio`,
 `hazard_ratio`, `risk_difference`, `mean_difference`,
 `standardized_mean_difference`, `ratio_of_means`, or `{"other": "<name as the
 study gives it>"}`. Its `value` is a number, and its optional `interval` has a
-`level`, a `low` and a `high`, each a number. "20/119 versus 49/118, risk ratio
+`level`, a `low` and a `high`, each a number; a level the claim does not state is
+`unstated`, as in a 1.4 confidence interval. "20/119 versus 49/118, risk ratio
 0.41 (98.6% CI 0.23–0.71)" is a binary comparison of two groups with a risk
 ratio of 0.41 and an interval at level 98.6 from 0.23 to 0.71. The estimate is
 carried only when the statement states it; a comparison without one states no

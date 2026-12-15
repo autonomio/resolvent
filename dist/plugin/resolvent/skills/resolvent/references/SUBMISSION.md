@@ -40,7 +40,8 @@ A group comparison's `estimate` and a test's `>`, `≤` or `≥` comparison requ
 (`risk_ratio`, `odds_ratio`, `hazard_ratio`, `risk_difference`, `mean_difference`,
 `standardized_mean_difference`, `ratio_of_means`, or `{"other": "<name>"}`), its
 `value`, and its `interval` with `level`, `low` and `high` when stated, each a
-number with its decimal and span. Leave it out when the statement states none.
+number with its decimal and span; give the level as `unstated` when the statement
+writes only the bounds. Leave it out when the statement states none.
 An envelope is optional. A low-uncertainty claim whose envelope names its
 studies needs a study worth of at least 1.8, computed from the count each pair
 of studies shares and both studies' sizes; one whose studies are unstated

@@ -1308,7 +1308,14 @@
           "type": "object",
           "properties": {
             "level": {
-              "$ref": "#/$defs/number"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/number"
+                },
+                {
+                  "$ref": "#/$defs/unstated"
+                }
+              ]
             },
             "low": {
               "$ref": "#/$defs/number"
