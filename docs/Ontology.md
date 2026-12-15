@@ -335,8 +335,10 @@ An envelope's numbers hold together: each low is at most its high and each
 minimum at most its maximum; a confidence level lies above 0 and at most 100; a
 standard deviation or error, a dose, duration, age or sample size, and a group's
 events, total, SD and size are never negative; a binary group's proportion lies
-within its `proportion_scale`, 0 to 1 or 0 to 100; and the groups of one
-comparison, like the groups of one study design, have distinct names.
+within its `proportion_scale`, 0 to 1 or 0 to 100; a risk, odds or hazard ratio
+or a ratio of means, stated as an estimate, lies above 0 with its interval's
+bounds; and the groups of one comparison, like the groups of one study design,
+have distinct names.
 
 Partial specification has four states. An absent part or field was not recorded.
 A field set to `{"state": ...}` was checked. Its value may be `unknown`,
@@ -356,7 +358,8 @@ adds a group comparison's `estimate` and the comparisons `>`, `≤` and `≥`, w
 1.0 to 1.4 reject; core 1.20.0 accepts version 1.5, and a 1.5 contribution keeps
 envelopes, study records and editions as a 1.4 one does. Admission checks what the schema cannot: each
 span holds its text at its position in the statement and writes the decimal, a
-binary group's events are no more than its total, `design.study_ids` names study records in the same contribution, the
+binary group's events are no more than its total, a ratio estimate and its bounds
+lie above 0, `design.study_ids` names study records in the same contribution, the
 provenance names the claim's own evidence and the contribution's sources, and an
 assessment that names a study uses its ID in `design`. The canonical claim keeps the
 envelope with every reference replaced by a canonical ID, and its studies by
