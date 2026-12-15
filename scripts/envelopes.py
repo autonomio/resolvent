@@ -142,10 +142,9 @@ def check_numbers(claim: dict) -> None:
     if estimate.get('measure') in RATIOS:
         interval = estimate.get('interval', {})
         for field, number in (('value', estimate.get('value')), ('interval low', interval.get('low'))):
-            found = _value(number)
-            model.fail(found is None or found > 0,
-                       f"{claim['id']}: its {estimate['measure'].replace('_', ' ')} estimate's {field} "
-                       f"{number['decimal'] if found is not None else ''} is not above 0")
+            found = number['decimal'] if _value(number) is not None else None
+            model.fail(found is None or Fraction(found) > 0,
+                       f"{claim['id']}: its {estimate['measure'].replace('_', ' ')} estimate's {field} {found} is not above 0")
     for index, group in enumerate(value['groups'], 1):
         for name in NON_NEGATIVE:
             found = _value(group.get(name))
