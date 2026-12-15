@@ -15,7 +15,7 @@ from test_editions import admit, claim, delta, following
 from test_envelope_admission import records
 from test_model import ROOT, contribution, decisions, state_for
 from test_multipart_admission import invoke
-from test_protocol_1_5 import assertion, compared, estimate, spanned, stated
+from test_protocol_1_5 import STATEMENT, assertion, compared, estimate, spanned, stated
 from test_synbiotic_rerun import corrected, from_canary
 
 from scripts import compiler, world_control
@@ -140,6 +140,63 @@ class AdmissionTests(unittest.TestCase):
         delta(s3, s4)
         self.assertEqual(s4[f"claims/{shared['id']}.yaml"]['state'], 'withdrawn')
         self.assertEqual(s4[f"claims/{moved['id']}.yaml"]['state'], 'active')
+
+    def test_a_claim_withdrawn_resent_and_replaced_across_1_4_and_1_5_editions(self):
+        p = stated()
+        kept = copy.deepcopy(p['claims'][0])
+        other = dict(copy.deepcopy(kept), id='c2', statement='A second synthetic claim.')
+        del other['envelope']
+        p['claims'].append(other)
+        s = admit({}, p)
+        first = claim(s, p['id'], 'c1')['id']
+        steps = []
+
+        def step(previous, change):
+            nonlocal s
+            q = following(previous, change)
+            after = admit(copy.deepcopy(s), q)
+            validate_state(after, ROOT, True)
+            delta(s, after)
+            s = after
+            steps.append(q)
+            return q
+
+        def withdraw(q):
+            q['schema_version'] = '1.4'
+            q['claims'] = [c for c in q['claims'] if c['id'] != 'c1']
+
+        def resend(q):
+            q['schema_version'] = '1.5'
+            q['claims'].insert(0, copy.deepcopy(kept))
+
+        def restate(q):
+            q['schema_version'] = '1.4'
+            q['claims'][0]['envelope']['assertion'] = assertion(value=compared())
+            q['claims'][0]['statement'] = STATEMENT + ' Restated.'
+
+        def add_estimate(q):
+            q['schema_version'] = '1.5'
+            q['claims'][0]['envelope']['assertion'] = assertion(test={'comparison': '≥', 'value': spanned('0.05')})
+
+        q2 = step(p, withdraw)
+        self.assertEqual(s[f'claims/{first}.yaml']['state'], 'withdrawn')
+        q3 = step(q2, resend)
+        [resent] = [c for c in records(s, 'claims') if c['state'] == 'active' and c['statement'] == STATEMENT]
+        self.assertNotEqual(resent['id'], first)
+        self.assertEqual(s[f'claims/{first}.yaml']['state'], 'withdrawn')
+        self.assertEqual(resent['envelope']['assertion']['value']['estimate'], estimate())
+        q4 = step(q3, restate)
+        old = s[f"claims/{resent['id']}.yaml"]
+        self.assertEqual(old['state'], 'withdrawn')
+        replacement = s[f"claims/{old['replaced_by']}.yaml"]
+        self.assertEqual(replacement['replaces'], [resent['id']])
+        self.assertNotIn('estimate', replacement['envelope']['assertion']['value'])
+        step(q4, add_estimate)
+        again = s[f"claims/{replacement['id']}.yaml"]
+        self.assertEqual((again['state'], again['edition']['number']), ('active', 5))
+        self.assertEqual(again['envelope']['assertion']['value']['estimate'], estimate())
+        self.assertEqual(again['envelope']['assertion']['test']['comparison'], '≥')
+        self.assertEqual(claim(s, p['id'], 'c2')['state'], 'active')
 
     def test_a_1_5_edition_of_a_run_admitted_before_1_4_is_refused_by_name(self):
         p = contribution()
