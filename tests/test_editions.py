@@ -745,7 +745,7 @@ class EditionAdmissionTests(unittest.TestCase):
         validate_state(s, ROOT, True)
         self.assertEqual(metrics(s), ['mean change', 'mean difference'])
 
-    def test_a_resend_matches_later_candidates_against_the_current_grade(self):
+    def test_a_resend_matches_later_candidates_against_the_grade_admission_gives_them(self):
         from itertools import product
         from unittest.mock import patch
         from test_model_operations import maintain, reassessment
@@ -763,6 +763,7 @@ class EditionAdmissionTests(unittest.TestCase):
             self.assertEqual(destination['uncertainty'], 'medium')
             supplied = sent_before['claims'][0]['uncertainty']
             for grade, explicit, reverse in product(('medium', supplied), (False, True), (False, True)):
+                joins = grade == 'medium' or state is lowered
                 with self.subTest(supplied=supplied, grade=grade, explicit=explicit, reverse=reverse):
                     q = following(sent_before, lambda r: None)
                     extra = dict(q['claims'][0], id='c4', uncertainty=grade)
@@ -771,7 +772,7 @@ class EditionAdmissionTests(unittest.TestCase):
                     if explicit:
                         given['claims']['c4'].update(action='merge', target=destination['id'])
                     pending = sent(dict(state), q)
-                    if explicit and grade != 'medium':
+                    if explicit and not joins:
                         with self.assertRaisesRegex(Invalid, 'uncertainty'):
                             plan_admission(pending, rid, given, ROOT)
                         continue
@@ -779,7 +780,7 @@ class EditionAdmissionTests(unittest.TestCase):
                     delta(state, pending)
                     receipt = pending[f"briefs/closed/{rid.replace('RUN-', 'BC-')}.yaml"]
                     decision = next(d for d in receipt['claim_dispositions'] if d['candidate_id'] == 'c4')
-                    self.assertEqual(decision['claim_id'] == destination['id'], grade == 'medium')
+                    self.assertEqual(decision['claim_id'] == destination['id'], joins)
 
     def test_a_later_edition_releases_a_claim_whose_grade_or_time_scope_it_changes(self):
         s = admit({}, first())

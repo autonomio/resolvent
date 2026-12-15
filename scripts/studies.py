@@ -300,6 +300,32 @@ def check_worth_floor(claim: dict, records: dict[str, list[dict]], resolve: dict
         raise model.Invalid(f"{claim['id']}: low uncertainty needs a worth of at least 1.8, and its studies are worth {shown}")
 
 
+def answering_grades(claims: dict[str, dict], studies: dict[str, dict]) -> dict[str, set[str]]:
+    """The grades each claim answers to when a candidate is matched against it: its recorded grade, and medium while
+    the current worth rules put a claim recorded at low below 1.8."""
+    held = set(lowered_claims(claims, studies))
+    return {cid: {claim.get('uncertainty')} | ({'medium'} if cid in held else set()) for cid, claim in claims.items()}
+
+
+def below_floor(claims: dict[str, dict], studies: dict[str, dict]) -> set[str]:
+    """Active claims whose studies are worth less than 1.8: a run's request for low on one is held at medium."""
+    found = set()
+    for cid, claim in claims.items():
+        if claim.get('state') == 'active':
+            value = canonical_worth(claim, studies)
+            if value is not None and not value.at_least(LOW_FLOOR):
+                found.add(cid)
+    return found
+
+
+def admitted_grade(candidate: dict, studies: dict[str, dict]) -> str:
+    """The grade admission gives a candidate: medium for one sent at low whose studies are worth less than 1.8."""
+    if candidate.get('uncertainty') != 'low':
+        return candidate.get('uncertainty')
+    found = canonical_worth(candidate, studies)
+    return 'medium' if found is not None and not found.at_least(LOW_FLOOR) else 'low'
+
+
 def held_low(claims: dict[str, dict], studies: dict[str, dict]) -> dict[str, dict]:
     """Active claims recorded at low whose studies are worth less than 1.8 under the current rules, each with its
     worth report: a claim admitted under earlier rules can fall below the floor without any record changing. Each
