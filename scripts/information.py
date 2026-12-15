@@ -267,6 +267,15 @@ def bucket(count: int) -> str:
     return str(count) if count <= 2 else '3-5' if count <= 5 else '6-10' if count <= 10 else '11+'
 
 
+def counted(records: dict) -> dict:
+    """The current records as they count today: a claim recorded at low that the current worth rules put below 1.8
+    counts as medium until it is reassessed. Past revisions are measured as they were."""
+    from scripts.studies import counted_claims
+
+    claims, _ = counted_claims(records.get('claims', {}), records.get('studies', {}))
+    return dict(records, claims=claims)
+
+
 def ledger(records: dict) -> dict:
     m = Measure(records)
     totals = m.totals()
@@ -1120,7 +1129,7 @@ def ci_report(history: 'History', before: str, after: str, out: Path | None, wit
 
     deadline = time.monotonic() + budget
     current = history.records(after)
-    now, change = ledger(current), None
+    now, change = ledger(counted(current)), None
     if re.fullmatch(r'[0-9a-f]{7,64}', before or '') and set(before) != {'0'}:
         try:
             change = delta(history.records(before), current)
@@ -1204,7 +1213,7 @@ def main() -> int:
     try:
         history = History(args.repo)
         if args.command == 'ledger':
-            report = ledger(history.records(args.revision) if args.revision else working_tree(args.repo))
+            report = ledger(history.records(args.revision) if args.revision else counted(working_tree(args.repo)))
         elif args.command == 'delta':
             report = delta(history.records(args.before), history.records(args.after))
         else:

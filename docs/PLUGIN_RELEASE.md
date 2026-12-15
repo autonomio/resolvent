@@ -589,3 +589,42 @@ installed controller as described for plugin 1.9.0. Plugin 1.10.0 bundles the
 updated schema, names 1.5 in its submission and contribution guidance and
 rebuilds both host packages. The fixed client protocol and live workflow remain
 at 1.0 and 1.0.3.
+
+## Time points in worth and admission below the floor (core 1.21.0)
+
+Core 1.21.0 changes how worth finds the shared counts for a claim's outcome, and
+what happens to a low claim whose own contribution puts its worth below 1.8.
+Two time points match when they are the same text, or when their values and
+units are the same and their starts are the same or either start is unstated;
+text that is only a number and a unit, such as "6 weeks", has no stated start.
+Two different stated starts still do not match. A 1.5 claim that carries its own
+time point, such as 6 weeks from randomization, is therefore graded on the
+shared counts its studies record at 6 weeks.
+
+A contribution whose own study records put a low claim's worth below 1.8 is
+admitted, with the claim held at medium, its request and calculation in
+`admission_uncertainty` and the closure's `worth_reassessments`, and the claim
+queued for maintenance, as core 1.17.0 already did for the combined records of
+every run. Core 1.20.0 refused such a contribution.
+
+Upgraded worlds may list claims for reassessment. The wider matching can count
+shared counts that matched nothing under core 1.20.0, and where a pair then
+falls under another analysis population, a claim admitted at low can now be
+worth less than 1.8 with no record changing. Such a world stays valid. Until a
+reassessment, the claim counts as medium in queries, searches, the research
+index, research-state exports and the information ledger of the current records
+(a past revision's ledger keeps its grade as recorded then), its current assessment
+shows `awaiting_reassessment` with its new worth and the numbers behind it, and
+maintenance lists it. The next admission lowers it to medium through a
+reassessment operation. A change that writes a claim at low still needs a worth
+of at least 1.8, including a reassessment that keeps a claim at low.
+
+A candidate is matched to existing claims by the grade admission gives it. A run
+sending a claim again at low, when its studies are worth less than 1.8, joins the
+claim held at medium instead of adding a second one beside it, and the claim's
+assessment counts that request as held at medium rather than disputed.
+
+The submission format,
+the plugin's guidance and its bundled schema are unchanged, so no plugin
+release is needed; the fixed client protocol and live workflow remain at 1.0
+and 1.0.3.

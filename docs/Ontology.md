@@ -594,13 +594,18 @@ what the others gave the claim becomes a claim of its own.
 Worth is the number of independent studies a claim's evidence amounts to. It is
 computed from the study records in the envelope's `design.study_ids` and is never
 supplied as a number. For each pair it uses the sharing entries for the envelope's
-outcome: the entries whose `name` and `time_point` equal the envelope's
-`outcome.name` and `outcome.time_point`, and whose `measurement`, where they give
-one, equals `outcome.measurement`. Typed time points are equal when their values
-are the same number and their units and starts are the same, whatever their spans;
-a typed time point never equals text. An outcome whose time point is unstated, or
-typed with any part unstated, matches no entry. A link may be on either study's
-record or on both.
+outcome: the entries whose `name` equals the envelope's `outcome.name`, whose
+`time_point` names the same time as `outcome.time_point`, and whose `measurement`,
+where they give one, equals `outcome.measurement`. Two time points name the same
+time when they are the same text, or when their values are the same number and
+their units are the same, whatever their spans, and their starts are the same or
+either start is unstated. Two different stated starts never match. Text that is
+only a number and a unit, such as "6 weeks", has that value and unit and no
+stated start; other text matches only the same text. A claim's own time point,
+such as 6 weeks from randomization, therefore matches shared counts recorded at
+6 weeks with no start. An outcome whose time point is unstated, or typed with its
+value or unit unstated, matches no entry. A link may be on either study's record
+or on both.
 
 A pair judges its entries within one analysis population: intention to treat when
 any entry gives it; otherwise the one population entries on both studies' records
@@ -623,7 +628,10 @@ highest correlation any of them gives and is flagged for review. A pair whose
 shared count for the outcome is unknown has a correlation of 1 and is worth 1 until
 the count is known. The count is treated as unknown when an entry marks it or
 either size unknown, when the link has no entry for the outcome, and for every pair
-when the envelope does not state its outcome's name and time point. One exception
+when the envelope does not state its outcome's name and time point. A typed time
+point with any part unstated, its start included, is not stated for this rule:
+it matches entries with the same value and unit, but two of its studies with no
+link between them count as unknown rather than independent. One exception
 applies when a matching entry gives either size as zero. The groups then share
 no participants, even if the other size or the shared count is unknown, and the
 correlation is zero. A shared count larger than either size is invalid.
@@ -652,17 +660,16 @@ computes as 1.7999999999999998. Worth replaces evidence `independent` in the rul
 for low uncertainty, with a floor of 1.8, so that one study never qualifies and two
 studies of similar size qualify when they share at most about a tenth of their
 participants. The rule applies to every claim whose envelope names its studies,
-checked at submission from the contribution's study records and in the canonical
-model from every run's records of them. A claim whose `design` is unknown,
+computed in the canonical model from every run's records of them. A claim whose `design` is unknown,
 unreported or not applicable cannot be low until its studies are known,
 whatever its evidence. A claim
 with no envelope, or an envelope without `design`, keeps the rule of independent
 inspected evidence. `independent` is deprecated for claims that name their
 studies.
 
-A run may propose low uncertainty for a new claim whose studies overlap more
-than the run reports. If the combined records put worth below 1.8, the claim
-starts at medium and enters the maintenance queue. The claim's
+A run may propose low uncertainty for a new claim whose worth is below 1.8, on
+its own study records or on the combined records of every run. The run is still
+admitted: the claim starts at medium and enters the maintenance queue. The claim's
 `admission_uncertainty` records the run and edition, the requested and assigned
 grades, and the worth calculation with the studies, shared counts and sizes.
 The closure keeps the same calculation in `worth_reassessments`. Its
@@ -684,6 +691,20 @@ counted in that calculation. A reassessment operation can cover up to 200 claims
 its own calculation and grade history. Scheduled maintenance puts these claims
 first until a later reassessment replaces the admission's or a completed
 workset reviews them.
+
+A claim recorded at low can also fall below 1.8 with no record changing, when a
+later core changes the worth rules: core 1.21.0's time point matching can count
+an entry for another analysis population that earlier matched nothing. The
+world stays valid. Until a reassessment changes its grade, the claim counts as
+medium: query views, searches, the research index, research-state exports and the
+information ledger of the current records give it as medium, while the ledger of
+a past revision measures it as recorded then, and its current assessment carries
+`awaiting_reassessment` with the recorded grade, the grade it counts as, the
+reason and its worth with the numbers behind it. The maintenance queue lists it.
+The next admission lowers it to medium through a reassessment operation in its
+closure, as for sharing a run reveals. A reassessment, an admission or any other
+change that writes a claim at low, or gives a low claim a new envelope, still
+needs its studies worth at least 1.8.
 
 Query views and research-state exports show the worth of each claim whose envelope
 names its studies: `exact` as a fraction where it is rational, `decimal` to four
@@ -832,6 +853,11 @@ grades. Admission changes low uncertainty to medium when the combined
 study records put worth below 1.8. Exact claim reuse requires the same grade,
 statement, class and temporal scope. Otherwise preserve a separate claim; an
 external comparison may group it. History remains retrievable after reassessment.
+The grade compared is the one admission gives: a candidate sent at low whose
+studies are worth less than 1.8 is matched as medium, and a claim recorded at low
+that the current worth rules hold at medium answers to medium as well, so a run
+sending a held claim again joins it. A request for low on a claim whose studies
+are worth less than 1.8 is held at medium rather than disputed.
 
 ## Producer uncertainty metadata
 

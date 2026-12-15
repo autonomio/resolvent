@@ -10,8 +10,9 @@ from pathlib import Path
 
 from test_claim_envelope import schema_validator
 from test_model import ROOT, state_for, write_state
+from test_model_operations import QueryFixture
 
-from scripts.model import Invalid, digest, edition_path, validate_delta, validate_state
+from scripts.model import digest, edition_path, validate_delta, validate_state
 from scripts import verified_admission
 from scripts.verified_admission import plan_verified, verified
 
@@ -126,12 +127,37 @@ class SynbioticRerunTests(unittest.TestCase):
         self.assertEqual(list(schema_validator().iter_errors(p)), [])
         self.assertTrue(verified(p))
 
-    def test_a_claim_graded_low_on_one_study_is_refused(self):
+    def test_a_claim_graded_low_on_one_study_is_admitted_at_medium(self):
         p = joined()
         direct = p['method_metadata']['id_map']['claims']['C-W-DIRECT']
-        with self.assertRaisesRegex(Invalid, f'{direct}: low uncertainty needs a worth of at least 1.8, and its '
-                                             'studies are worth 1.00'):
-            validate_state(state_for(p), ROOT)
+        statement = next(c['statement'] for c in p['claims'] if c['id'] == direct)
+        validate_state(state_for(p), ROOT)
+        s = admitted(p)
+        validate_state(s, ROOT, True)
+        closure = s['briefs/closed/' + p['id'].replace('RUN-', 'BC-') + '.yaml']
+        held = {item['claim_id']: item for item in closure['worth_reassessments']}
+        [claim] = [r for k, r in s.items() if k.startswith('claims/') and r['statement'] == statement]
+        self.assertEqual((claim['uncertainty'], claim['admission_uncertainty']['requested']), ('medium', 'low'))
+        self.assertEqual(held[claim['id']]['worth']['decimal'], '1.0000')
+
+    def test_runs_sending_the_held_claim_again_join_it_at_either_grade(self):
+        p = joined()
+        direct = p['method_metadata']['id_map']['claims']['C-W-DIRECT']
+        statement = next(c['statement'] for c in p['claims'] if c['id'] == direct)
+        s: dict = {}
+        for n, grade in ((1, 'low'), (2, 'low'), (3, 'medium'), (4, 'low')):
+            with self.subTest(run=n, grade=grade):
+                q = copy.deepcopy(p)
+                q['id'] = 'RUN-' + str(n) * 32
+                next(c for c in q['claims'] if c['id'] == direct)['uncertainty'] = grade
+                s = admitted(q, s)
+                validate_state(s, ROOT, True)
+                same = [r for k, r in s.items() if k.startswith('claims/') and r['statement'] == statement]
+                self.assertEqual([c['uncertainty'] for c in same], ['medium'])
+                fixture = QueryFixture(s)
+                self.addCleanup(fixture.temp.cleanup)
+                assessment = fixture.query.lookup(same[0]['id'])['current_assessment']
+                self.assertEqual((assessment['status'], assessment['uncertainty']), ('agreed', 'medium'))
 
     def test_it_is_admitted_mechanically_with_every_envelope_and_study(self):
         p = sendable()

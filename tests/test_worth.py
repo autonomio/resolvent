@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import unittest
 from unittest import mock
@@ -85,13 +86,16 @@ class WorthTests(unittest.TestCase):
         spanned = {'value': {'decimal': '6.0', 'span': {'start': 0, 'end': 3, 'text': '6.0'}}, 'unit': 'week', 'from': 'randomization'}
         given = {'a': record('b', entry(10, 100, 100, time_point=week('6'))), 'b': {}}
         self.assertEqual(rounded(worth_of(given, {'name': 'HbA1c', 'time_point': spanned})), 1.82)
-        for other in (week('8'), week('6', 'month'), week('6', start='end_of_treatment'), '6 weeks',
+        for same in ('6 weeks', week('6', start={'state': 'unreported'})):
+            with self.subTest(same=same):
+                self.assertEqual(rounded(worth_of(given, {'name': 'HbA1c', 'time_point': same})), 1.82)
+        for other in (week('8'), week('6', 'month'), week('6', start='end_of_treatment'), '12 weeks', 'week 6',
                       {'value': {'state': 'unknown'}, 'unit': 'week', 'from': 'randomization'}):
             with self.subTest(other=other):
                 self.assertEqual(worth_of(given, {'name': 'HbA1c', 'time_point': other}).approximate(), 1)
         unknown = {'value': {'decimal': '6'}, 'unit': 'week', 'from': {'state': 'unreported'}}
         partly = {'a': record('b', entry(10, 100, 100, time_point=unknown)), 'b': {}}
-        self.assertEqual(worth_of(partly, {'name': 'HbA1c', 'time_point': unknown}).approximate(), 1)
+        self.assertEqual(rounded(worth_of(partly, {'name': 'HbA1c', 'time_point': unknown})), 1.82)
 
     def test_a_pair_judges_its_shared_counts_within_one_analysis_population(self):
         both = worth_of({'a': record('b', entry(40, 446, 446), entry(30, 416, 416, 'per_protocol')), 'b': {}})
@@ -157,6 +161,23 @@ def two_studies(shared, token='1' * 32):
     claim['uncertainty'] = 'low'
     claim['envelope']['design']['study_ids'] = ['nct:NCT01234567', 'nct:NCT07654321']
     return p
+
+
+def typed_time_point(start):
+    return {'value': {'decimal': '12'}, 'unit': 'week', 'from': start}
+
+
+def held(p):
+    state = admitted(p)
+    [claim] = records(state, 'claims')
+    closure = state['briefs/closed/' + p['id'].replace('RUN-', 'BC-') + '.yaml']
+    [item] = closure.get('worth_reassessments', [None])
+    return state, claim, item
+
+
+def fixture_records(state):
+    groups = ('claims', 'evidence', 'sources', 'graph', 'questions', 'studies')
+    return {group: {r['id']: r for k, r in state.items() if k.startswith(group + '/')} for group in groups}
 
 
 def combined_records():
@@ -228,8 +249,8 @@ class UnstatedOutcomeTests(unittest.TestCase):
                     p = two_studies(10)
                     p['studies'][0]['sharing'][0]['outcomes'][0]['outcome']['time_point'] = given
                     p['claims'][0]['envelope']['outcome']['time_point'] = requested
-                    with self.assertRaisesRegex(Invalid, 'worth 1.0000'):
-                        validate_state(state_for(p), ROOT)
+                    _, claim, item = held(p)
+                    self.assertEqual((claim['uncertainty'], item['worth']['decimal']), ('medium', '1.0000'))
 
     def test_notes_do_not_distinguish_shared_counts(self):
         for field in ('measurement', 'time_point', 'unit', 'from', 'value', 'shares', 'analysis_population'):
@@ -289,21 +310,62 @@ class LowUncertaintyTests(unittest.TestCase):
         self.assertFalse(p['evidence'][0]['independent'])
         self.assertEqual(validate_state(admitted(p), ROOT, True)['claims'], 1)
 
-    def test_studies_worth_less_than_1_8_cannot_be_low(self):
-        with self.assertRaisesRegex(Invalid, 'worth of at least 1.8, and its studies are worth 1.7857'):
-            validate_state(state_for(two_studies(12)), ROOT)
+    def test_the_claims_own_time_point_matches_shared_counts_at_the_same_value_and_unit(self):
+        for start in (None, 'randomization', {'state': 'unreported', 'note': 'Not stated.'}):
+            p = two_studies(10)
+            p['schema_version'] = '1.5'
+            if start is not None:
+                p['claims'][0]['envelope']['outcome']['time_point'] = typed_time_point(start)
+            with self.subTest(start=start):
+                state = admitted(p)
+                validate_state(state, ROOT, True)
+                [claim] = records(state, 'claims')
+                self.assertEqual(claim['uncertainty'], 'low')
+                self.assertNotIn('admission_uncertainty', claim)
+                self.assertEqual(awaiting_reassessment(state), {})
+
+    def test_time_points_with_different_values_units_or_stated_starts_do_not_match(self):
+        from scripts.worth import same_time_point
+
+        def typed(value, unit, start):
+            return {'value': {'decimal': value}, 'unit': unit, 'from': start}
+        unstated = {'state': 'unreported', 'note': 'x'}
+        self.assertTrue(same_time_point(typed('6', 'week', 'randomization'), typed('6.0', 'week', unstated)))
+        self.assertTrue(same_time_point('6 weeks', typed('6', 'week', 'end_of_treatment')))
+        self.assertTrue(same_time_point('4–6 weeks after treatment', '4–6 weeks after treatment'))
+        self.assertFalse(same_time_point(typed('6', 'week', 'randomization'), typed('6', 'week', 'end_of_treatment')))
+        self.assertFalse(same_time_point(typed('6', 'week', 'randomization'), typed('12', 'week', 'randomization')))
+        self.assertFalse(same_time_point(typed('6', 'week', unstated), typed('6', 'month', unstated)))
+        self.assertFalse(same_time_point('4–6 weeks after treatment', typed('6', 'week', unstated)))
+        self.assertFalse(same_time_point(typed('6', 'week', 'randomization'), unstated))
+
+    def test_a_contribution_whose_own_records_put_worth_below_1_8_is_admitted_at_medium(self):
         p = enveloped()
         p['claims'][0]['uncertainty'] = 'low'
-        with self.assertRaisesRegex(Invalid, 'worth of at least 1.8'):
-            validate_state(state_for(p), ROOT)
+        for sent, decimal in ((two_studies(12), '1.7857'), (p, '1.0000')):
+            with self.subTest(decimal=decimal):
+                state, claim, item = held(sent)
+                self.assertEqual(validate_state(state, ROOT, True)['claims'], 1)
+                self.assertEqual(claim['uncertainty'], 'medium')
+                self.assertEqual(claim['admission_uncertainty'], {
+                    'submission_id': sent['id'], 'edition': 1, 'requested': 'low', 'assigned': 'medium',
+                    'reason': 'worth_below_1_8', 'worth': item['worth']})
+                self.assertEqual((item['worth']['decimal'], item['worth']['at_least_1_8']), (decimal, False))
+                self.assertIsNone(item['operation_id'])
+                self.assertIn(claim['id'], awaiting_reassessment(state))
 
-    def test_a_refusal_does_not_round_worth_up_to_the_threshold(self):
-        for shared, sizes, shown in ((16, (200, 100), '1.7967'), (11112, (100000, 100000), 'just under 1.8')):
+    def test_a_reassessment_to_low_below_the_floor_is_refused_without_rounding_worth_up(self):
+        from test_model_operations import maintain, reassessment
+
+        for shared, sizes, shown in ((12, (100, 100), '1.7857'), (16, (200, 100), '1.7967'),
+                                     (11112, (100000, 100000), 'just under 1.8')):
             p = two_studies(shared)
             p['studies'][0]['sharing'][0]['outcomes'][0].update(size=sizes[0], other_size=sizes[1])
+            state, claim, _ = held(p)
             with self.subTest(shared=shared), self.assertRaises(Invalid) as error:
-                validate_state(state_for(p), ROOT)
-            self.assertTrue(str(error.exception).endswith(shown), str(error.exception))
+                maintain(state, [reassessment(state, [claim['id']], 'low')], seeds=[claim['id']])
+            self.assertTrue(str(error.exception).endswith(f'worth of at least 1.8, and its studies are worth {shown}'),
+                            str(error.exception))
 
     def test_unstated_studies_cannot_be_low_even_with_independent_evidence(self):
         p = two_studies(10)
@@ -360,6 +422,92 @@ class LowUncertaintyTests(unittest.TestCase):
         s[path]['records'].append(copy.deepcopy(s[path]['records'][0]))
         with self.assertRaisesRegex(Invalid, r'Duplicate entries in T-[0-9a-f]{32}\.records'):
             validate_state(s, ROOT, True)
+
+    def test_a_low_claim_an_upgrade_puts_below_the_floor_counts_as_medium_until_the_next_admission_lowers_it(self):
+        from scripts import information
+        from test_editions import delta
+        from test_model_operations import maintain, reassessment
+
+        def earlier_rule(entry, outcome):
+            identity = entry['outcome']
+            return (identity['name'] == outcome.get('name') and isinstance(identity['time_point'], str)
+                    and identity['time_point'] == outcome.get('time_point')
+                    and identity.get('measurement') in (None, outcome.get('measurement')))
+
+        p = two_studies(10)
+        p['questions'] = [{'id': 'q1', 'question': 'Synthetic question?', 'claim_ids': ['c1']}]
+        entries = p['studies'][0]['sharing'][0]['outcomes']
+        entries[0]['analysis_population'] = 'per_protocol'
+        entries.append(dict(copy.deepcopy(entries[0]), analysis_population='intention_to_treat', shared=30))
+        entries[1]['outcome'] = dict(entries[1]['outcome'], time_point='12 Weeks')
+        with mock.patch('scripts.studies.matches_outcome', earlier_rule), mock.patch('scripts.worth.matches_outcome', earlier_rule):
+            state = admitted(p)
+        [claim] = records(state, 'claims')
+        cid = claim['id']
+        self.assertEqual(claim['uncertainty'], 'low')
+        validate_state(state, ROOT, True)
+        self.assertIn('current worth rules', awaiting_reassessment(state)[cid])
+
+        fixture = QueryFixture(state)
+        self.addCleanup(fixture.temp.cleanup)
+        query = fixture.query
+        view = query.lookup(cid)
+        held = view['current_assessment']['awaiting_reassessment']
+        self.assertEqual((view['record']['uncertainty'], view['current_assessment']['uncertainty']), ('medium', 'medium'))
+        self.assertEqual((held['recorded_uncertainty'], held['counts_as']), ('low', 'medium'))
+        self.assertEqual((held['worth']['decimal'], held['worth']['pairs'][0]['shared']), ('1.5385', 30))
+        self.assertEqual(query.search(uncertainty='low')['total'], 0)
+        self.assertEqual(query.search(uncertainty='medium')['total'], 1)
+        qid, = query.records['questions']
+        exported = query.research_state(qid, repository='example/world', complete=True)
+        jsonschema.validate(exported, RESEARCH_STATE)
+        self.assertEqual(exported['claims'][0]['uncertainty'], 'medium')
+        self.assertEqual(exported['assessments'][cid]['awaiting_reassessment'], held)
+        from scripts.research_index import HEADER, ScopedResearch
+        from test_pinned_package import Packages
+
+        packages = Packages(state, scoped=True)
+        self.addCleanup(packages.temp.cleanup)
+        index_pin = hashlib.sha256((packages.pinned_dir / HEADER).read_bytes()).hexdigest()
+        scoped = ScopedResearch(packages.pinned_dir, packages.pin, index_pin)
+        scoped.source_repo = packages.repo
+        for reader in (packages.pinned, scoped):
+            with self.subTest(reader=type(reader).__name__):
+                pinned = reader.research_state(qid, repository='example/world', complete=True)
+                self.assertEqual(pinned['claims'][0]['uncertainty'], 'medium')
+                self.assertEqual(pinned['assessments'][cid]['awaiting_reassessment'], held)
+        current = fixture_records(state)
+        self.assertEqual(list(information.ledger(information.counted(current))['by_uncertainty']), ['medium'])
+        self.assertEqual(list(information.ledger(current)['by_uncertainty']), ['low'])
+        missing = dict(current, studies={})
+        self.assertEqual(list(information.ledger(information.counted(missing))['by_uncertainty']), ['medium'])
+        with self.assertRaisesRegex(Invalid, 'worth of at least 1.8, and its studies are worth 1.5385'):
+            maintain(state, [reassessment(state, [cid], 'low')], seeds=[cid])
+        with mock.patch('scripts.studies.matches_outcome', earlier_rule), mock.patch('scripts.worth.matches_outcome', earlier_rule):
+            prepared, _, _ = maintain(state, [reassessment(state, [cid], 'low')], seeds=[cid])
+        self.assertEqual(prepared[f'claims/{cid}.yaml']['uncertainty'], 'low')
+        with self.assertRaisesRegex(Invalid, 'worth of at least 1.8, and its studies are worth 1.5385'):
+            delta(state, prepared)
+
+        resent = copy.deepcopy(p)
+        resent['id'] = 'RUN-' + '4' * 32
+        resent['claims'][0]['uncertainty'] = 'medium'
+        joined = admit(copy.deepcopy(state), resent)
+        validate_state(joined, ROOT, True)
+        delta(state, joined)
+        self.assertEqual([c['id'] for c in records(joined, 'claims')], [cid])
+        self.assertEqual(joined[f'claims/{cid}.yaml']['uncertainty'], 'medium')
+
+        later = enveloped('3' * 32)
+        later['claims'][0].update(statement=later['claims'][0]['statement'] + ' Unrelated.', uncertainty='high')
+        lowered = admit(copy.deepcopy(state), later)
+        validate_state(lowered, ROOT, True)
+        delta(state, lowered)
+        self.assertEqual(lowered[f'claims/{cid}.yaml']['uncertainty'], 'medium')
+        closure = lowered['briefs/closed/BC-' + '3' * 32 + '.yaml']
+        item, = closure['worth_reassessments']
+        self.assertEqual((item['claim_id'], item['worth']['decimal']), (cid, '1.5385'))
+        self.assertIn('current worth rules', closure['model_operations'][0]['reason'])
 
     def test_a_new_claim_below_the_floor_on_combined_records_starts_at_medium(self):
         from test_editions import delta

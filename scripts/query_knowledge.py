@@ -21,7 +21,7 @@ from scripts.model import (
     safe_relative, unique_pairs, validate_state,
 )
 from scripts.model_operations import current_assessments, equivalence_groups, model_digest, operation_records
-from scripts.studies import claim_worth_report, named_studies
+from scripts.studies import below_floor, claim_worth_report, counted_claims, named_studies
 from scripts.multipart import multipart_parts, read_multipart
 from scripts.temporal import applicability, point
 from scripts.uncertainty_review import reviewed_claims, supplied_assessments
@@ -45,7 +45,8 @@ def page(items: list, limit: int, offset: int = 0) -> dict:
             'offset': offset, 'next_offset': offset + limit if offset + limit < len(items) else None}
 
 
-def claim_assessment(members, claims, current, supplied, limit, offset):
+def claim_assessment(members, claims, current, supplied, limit, offset, held=None, below=frozenset()):
+    held = held or {}
     ratings = [{'claim_id': cid, 'uncertainty': claims[cid]['uncertainty'],
                 'assessment': current.get(cid)} for cid in members]
     for cid in members:
@@ -55,7 +56,10 @@ def claim_assessment(members, claims, current, supplied, limit, offset):
         for item in supplied[cid]:
             if initial and item['id'].startswith(initial['submission_id'] + '/') and item['uncertainty'] == initial['requested']:
                 continue
-            if item['uncertainty'] != claims[cid]['uncertainty']:
+            recorded = held[cid]['recorded_uncertainty'] if cid in held else claims[cid]['uncertainty']
+            if item['uncertainty'] == 'low' and recorded == 'medium' and cid in below:
+                continue
+            if item['uncertainty'] != recorded:
                 ratings.append({'claim_id': cid, 'uncertainty': item['uncertainty'], 'assessment': item['id']})
     values = {item['uncertainty'] for item in ratings}
     return {'status': 'agreed' if len(values) == 1 else 'disputed',
@@ -170,6 +174,8 @@ class Knowledge:
         self.groups = equivalence_groups(state, ops=self.operations)
         self.current_assessments = current_assessments(self.operations)
         self.supplied_assessments = supplied
+        self.records['claims'], self.awaiting = counted_claims(self.records['claims'], self.records['studies'])
+        self.below_floor = below_floor(self.records['claims'], self.records['studies'])
         self.by_id = {record_id: (group, record) for group, records in self.records.items()
                        for record_id, record in records.items()}
         self.rebuild_index()
@@ -360,7 +366,9 @@ class Knowledge:
         if group == 'claims':
             result['current_assessment'] = claim_assessment(
                 members, self.records['claims'], self.current_assessments, self.supplied_assessments,
-                related_limit, related_offset)
+                related_limit, related_offset, self.awaiting, self.below_floor)
+            if record_id in self.awaiting:
+                result['current_assessment']['awaiting_reassessment'] = copy.deepcopy(self.awaiting[record_id])
         if level == 0:
             return result
         ids, provenance = self.relevant(record_id)

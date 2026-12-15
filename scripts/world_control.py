@@ -31,7 +31,8 @@ from scripts.editions import Admission, canonical_id, dependents, local_ids, stu
 from scripts.model_operations import (MAX_SUBJECTS, GroupedCycle, apply_operations, check_merges, current_assessments, equivalence_groups,
                                      model_digest, operation_records)
 from scripts.recent_recovery import cycle_blocks, pending_recoveries, replay_operations
-from scripts.studies import admission_uncertainty, claim_worth_report, lowered_claims, revealed_sharing
+from scripts.studies import (admission_uncertainty, admitted_grade, answering_grades, claim_worth_report,
+                             lowered_claims, revealed_sharing)
 
 FAMILIES = ('claims', 'evidence', 'sources', 'graph', 'questions', 'studies', 'briefs')
 
@@ -155,7 +156,10 @@ def admission_changes(state: dict[str, dict], submission_id: str, decisions: dic
     changes: dict[str, dict] = {}
     maps = {group: local_ids(p, group) for group in ('graph', 'questions')}
     maps['studies'], planned = study_plan(idx.get('studies', {}), p)
-    admission = Admission(idx.get('claims', {}), p, previous, maps, decisions['claims'])
+    after_studies = {**idx.get('studies', {}), **planned}
+    admission = Admission(idx.get('claims', {}), p, previous, maps, decisions['claims'],
+                          answering_grades(idx.get('claims', {}), after_studies),
+                          lambda claim: admitted_grade(claim, after_studies))
     maps['claims'] = admission.targets
     current_claims, dispositions, released = admission.claims, admission.dispositions, admission.released
 
@@ -235,7 +239,8 @@ def admission_changes(state: dict[str, dict], submission_id: str, decisions: dic
         worth_operations.append({
             'id': operation_id, 'kind': 'reassessment', 'subject_ids': subjects, 'basis_ids': [submission_id],
             'uncertainty': 'medium', 'predecessors': {cid: current.get(cid) for cid in subjects},
-            'reason': (f'Run {submission_id} edition {edition} puts the worth of each listed claim below 1.8. '
+            'reason': (f'After run {submission_id} edition {edition}, the studies of each listed claim are worth less '
+                       'than 1.8, from sharing this run reveals or from the current worth rules. '
                        'Hold uncertainty at medium until maintenance reviews the evidence.')})
     operations = []
     if worth_operations:

@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import uuid
 from collections import defaultdict
+from collections.abc import Callable
 from graphlib import TopologicalSorter
 
 from scripts.model import PREFIXES, Invalid, digest, edition_number, fail, keeps_editions
@@ -161,8 +162,11 @@ def history_links(previous: tuple, sent: dict, dispositions: list[dict], withdra
 class Admission:
     """Resolve each candidate once. Later candidates see exactly what earlier ones contributed."""
 
-    def __init__(self, claims: dict, sent: dict, previous: tuple | None, maps: dict, decisions: dict):
+    def __init__(self, claims: dict, sent: dict, previous: tuple | None, maps: dict, decisions: dict,
+                 grades: dict[str, set[str]] | None = None, admitted: Callable[[dict], str] | None = None):
         self.run, self.number = sent['id'], edition_number(sent)
+        self.grades = grades or {}
+        self.admitted = admitted or (lambda claim: claim['uncertainty'])
         self.claims = dict(claims)
         self.matches = defaultdict(list)
         for cid, claim in self.claims.items():
@@ -305,8 +309,11 @@ class Admission:
                 return prior_id, 'updated', None
             strict = bool(prior['evidence_ids']) and comparable(prior.get('envelope')) != comparable(candidate.get('envelope'))
 
+        def answers(target: dict) -> bool:
+            return self.admitted(candidate) in self.grades.get(target['id'], {self.admitted(target)})
+
         def matches(target: dict) -> bool:
-            return (target['uncertainty'] == candidate['uncertainty']
+            return (answers(target)
                     and difference(target, candidate, exact=strict) is None)
 
         if action == 'merge':
@@ -314,7 +321,7 @@ class Admission:
             target = self.profiles.get(cid)
             if target is None or target['state'] != 'active':
                 raise Invalid('Merge target must be an active canonical claim')
-            fail(target['class'] == candidate['class'] and target['uncertainty'] == candidate['uncertainty']
+            fail(target['class'] == candidate['class'] and answers(target)
                  and temporal_scope(target.get('valid_time')) == temporal_scope(candidate.get('valid_time')),
                  'Class, uncertainty or temporal scope differs; preserve a separate claim and compare it')
             fail(cid != prior_id and matches(target),

@@ -398,14 +398,13 @@ def validate_submission(p: dict, existing: dict[str, dict], existing_sources: di
                      f"{e['id']}: independent evidence needs an inspected, addressable external source")
     studies.check_studies(p)
     local_studies = {s['id']: [s] for s in p.get('studies', [])}
-    local_keys = {key: s['id'] for s in p.get('studies', []) for key in studies.identifier_keys(s)}
     for c in p["claims"]:
         check_temporal(c)
         no_duplicates(c["evidence_ids"], c["id"] + ".evidence_ids")
         fail(set(c["evidence_ids"]) <= local["evidence"], f"{c['id']}: unresolved evidence")
         envelopes.check(c, local_studies.keys(), sources.keys())
-        studies.check_low(c, local_studies, local_keys, any(evidence[e]['independent'] for e in c['evidence_ids']),
-                  'low uncertainty requires independent inspected evidence in the contribution')
+        studies.check_low_basis(c, any(evidence[e]['independent'] for e in c['evidence_ids']),
+                                'low uncertainty requires independent inspected evidence in the contribution')
     for r in p["connectors"]:
         fail(r["from"] in known_claims and r["to"] in known_claims, f"{r['id']}: unknown connector endpoint")
         fail(r["from"] != r["to"], f"{r['id']}: self-connector")
@@ -511,8 +510,6 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
     admitted = {c['submission_id']: c['edition'] for c in idx.get('closure', {}).values() if 'edition' in c}
     studies.check_canonical(claims, idx.get('studies', {}), sources, admitted,
                             lambda run, number: edition_input(idx, submissions, run, number))
-    canonical_studies = {i: studies.counted(record) for i, record in idx.get('studies', {}).items()}
-    study_owners = studies.owners(idx.get('studies', {}))
     for c in claims.values():
         check_temporal(c)
         check_answers(c, idx.get("questions", {}))
@@ -532,8 +529,8 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
             fail(c["id"] in evidence[eid]["claim_ids"], f"Missing evidence backlink {eid} -> {c['id']}")
             premise_edges.extend((c["id"], premise) for premise in evidence[eid]["premise_claim_ids"])
         if c['state'] != 'withdrawn':
-            studies.check_low(c, canonical_studies, study_owners,
-                      any(evidence[e]['independent'] for e in c['evidence_ids']), 'low uncertainty lacks independent evidence')
+            studies.check_low_basis(c, any(evidence[e]['independent'] for e in c['evidence_ids']),
+                                    'low uncertainty lacks independent evidence')
     for e in evidence.values():
         fail(set(e["source_ids"]) <= sources.keys(), f"{e['id']}: unresolved source")
         fail(set(e["premise_claim_ids"]) <= claims.keys(), f"{e['id']}: unresolved derivation premise")
@@ -1057,6 +1054,22 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict], policy_root
     old_ops, proposed_ops = operation_records(old), operation_records(current)
     old_current = current_assessments(old_ops)
     new_refs = set(proposed_ops) - set(old_ops)
+    reassessed_low = {subject for ref in new_refs if proposed_ops[ref]['kind'] == 'reassessment'
+                      and proposed_ops[ref].get('uncertainty') == 'low' for subject in proposed_ops[ref]['subject_ids']}
+    written_claims = [current[path] for path in data_changes if path in current and family(path) == 'claims'
+                      and (path not in old or old[path]['uncertainty'] != 'low'
+                           or old[path].get('state') != current[path].get('state')
+                           or old[path].get('envelope') != current[path].get('envelope')
+                           or current[path]['id'] in reassessed_low)]
+    written_ids = {claim['id'] for claim in written_claims}
+    current_claims = indexes(current).get('claims', {})
+    written_claims += [current_claims[cid] for cid in sorted(reassessed_low - written_ids) if cid in current_claims]
+    if written_claims:
+        current_index = indexes(current)
+        current_studies = {i: studies.counted(record) for i, record in current_index.get('studies', {}).items()}
+        current_owners = studies.owners(current_index.get('studies', {}))
+        for claim in written_claims:
+            studies.check_worth_floor(claim, current_studies, current_owners)
     for path in data_changes:
         if family(path) == 'maintenance' and path in current and current[path]['status'] == 'completed':
             from scripts.gap_finder import reviewed_editions
