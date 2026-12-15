@@ -304,9 +304,13 @@ def held_low(claims: dict[str, dict], studies: dict[str, dict]) -> dict[str, dic
     """Active claims recorded at low whose studies are worth less than 1.8 under the current rules, each with its
     worth report: a claim admitted under earlier rules can fall below the floor without any record changing. Each
     counts as medium until a reassessment changes its grade."""
-    return {cid: {'recorded_uncertainty': 'low', 'counts_as': 'medium', 'reason': 'worth_below_1_8',
-                  'worth': claim_worth_report(claims[cid], studies.__getitem__)}
-            for cid in lowered_claims(claims, studies)}
+    held = {}
+    for cid in lowered_claims(claims, studies):
+        found = canonical_worth(claims[cid], studies)
+        keys = {i: studies[i]['key'] for i in named_studies(claims[cid]) or () if i in studies}
+        held[cid] = {'recorded_uncertainty': 'low', 'counts_as': 'medium', 'reason': 'worth_below_1_8',
+                     'worth': worth_report(found, keys)}
+    return held
 
 
 def counted_claims(claims: dict[str, dict], studies: dict[str, dict]) -> tuple[dict[str, dict], dict[str, dict]]:

@@ -473,7 +473,11 @@ class LowUncertaintyTests(unittest.TestCase):
                 pinned = reader.research_state(qid, repository='example/world', complete=True)
                 self.assertEqual(pinned['claims'][0]['uncertainty'], 'medium')
                 self.assertEqual(pinned['assessments'][cid]['awaiting_reassessment'], held)
-        self.assertEqual(list(information.ledger(fixture_records(state))['by_uncertainty']), ['medium'])
+        current = fixture_records(state)
+        self.assertEqual(list(information.ledger(information.counted(current))['by_uncertainty']), ['medium'])
+        self.assertEqual(list(information.ledger(current)['by_uncertainty']), ['low'])
+        missing = dict(current, studies={})
+        self.assertEqual(list(information.ledger(information.counted(missing))['by_uncertainty']), ['medium'])
         with self.assertRaisesRegex(Invalid, 'worth of at least 1.8, and its studies are worth 1.5385'):
             maintain(state, [reassessment(state, [cid], 'low')], seeds=[cid])
 
