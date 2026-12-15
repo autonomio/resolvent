@@ -1382,10 +1382,10 @@
       "sha256": "3ac13194e1c8ccbf3b2770c5b191b2fe8b7ea5323cfd4cffb0b262cec0fcd19c"
     },
     "tests/test_protocol_1_5_admission.py": {
-      "bytes": 14015,
-      "git_blob": "44d5fe9b1f189bb6908eaafa3da8f5d92064796a",
+      "bytes": 15143,
+      "git_blob": "fa60ebb3da582d9bbb7d26f4b456596b9d9240ec",
       "mode": "100644",
-      "sha256": "49837bd2f1888f89fef61f9a48b2e979b866a8213871236246fbfb19f718751a"
+      "sha256": "02613d51348c04193d42693ad55c21885ee44432ba130f36614ab0c3de8e5090"
     },
     "tests/test_query_knowledge.py": {
       "bytes": 20125,
