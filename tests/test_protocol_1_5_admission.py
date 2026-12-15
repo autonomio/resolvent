@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_claim_envelope import SCHEMA
-from test_editions import admit, claim, following
+from test_editions import admit, claim, delta, following
 from test_envelope_admission import records
 from test_model import ROOT, contribution, decisions, state_for
 from test_multipart_admission import invoke
@@ -96,6 +96,50 @@ class AdmissionTests(unittest.TestCase):
         validate_state(s, ROOT, True)
         self.assertNotIn('estimate', claim(s, p['id'], 'c1')['envelope']['assertion']['value'])
         self.assertEqual(claim(s, p['id'], 'c1')['history'][0]['envelope']['assertion']['value']['estimate'], estimate())
+
+    def test_editions_of_two_runs_move_between_1_4_and_1_5_across_three_editions(self):
+        a, b = stated('1.4', value=compared()), stated('1.4', token='2' * 32, value=compared())
+        s = admit(admit({}, a), b)
+        validate_state(s, ROOT, True)
+        [shared] = records(s, 'claims')
+
+        def rise(q):
+            q['schema_version'] = '1.5'
+            q['claims'][0]['envelope']['assertion'] = assertion()
+
+        def fall(q):
+            q['schema_version'] = '1.4'
+            q['claims'][0]['envelope']['assertion'] = assertion(value=compared())
+
+        def leave(q):
+            q['schema_version'] = '1.5'
+            q['claims'][0]['statement'] += ' Revised.'
+
+        a2 = following(a, rise)
+        s2 = admit(copy.deepcopy(s), a2)
+        validate_state(s2, ROOT, True)
+        delta(s, s2)
+        kept = s2[f"claims/{shared['id']}.yaml"]
+        [moved] = [c for c in records(s2, 'claims') if c['id'] != shared['id']]
+        self.assertEqual((kept['state'], moved['state']), ('active', 'active'))
+        self.assertNotIn('estimate', kept['envelope']['assertion']['value'])
+        self.assertEqual(moved['envelope']['assertion']['value']['estimate'], estimate())
+        self.assertEqual((kept['history'][-1]['moved_to'], moved['history'][0]['moved_from']), (moved['id'], shared['id']))
+
+        a3 = following(a2, fall)
+        s3 = admit(copy.deepcopy(s2), a3)
+        validate_state(s3, ROOT, True)
+        delta(s2, s3)
+        again = s3[f"claims/{moved['id']}.yaml"]
+        self.assertEqual((again['state'], again['edition']), ('active', {'submission_id': a['id'], 'number': 3}))
+        self.assertNotIn('estimate', again['envelope']['assertion']['value'])
+        self.assertEqual(again['history'][-1]['envelope']['assertion']['value']['estimate'], estimate())
+
+        s4 = admit(copy.deepcopy(s3), following(b, leave))
+        validate_state(s4, ROOT, True)
+        delta(s3, s4)
+        self.assertEqual(s4[f"claims/{shared['id']}.yaml"]['state'], 'withdrawn')
+        self.assertEqual(s4[f"claims/{moved['id']}.yaml"]['state'], 'active')
 
     def test_a_1_5_edition_of_a_run_admitted_before_1_4_is_refused_by_name(self):
         p = contribution()
