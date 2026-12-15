@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from test_claim_envelope import SCHEMA
-from test_editions import admit, claim, delta, following
+from test_editions import admit, claim, delta, first, following
 from test_envelope_admission import records
 from test_model import ROOT, contribution, decisions, state_for
 from test_multipart_admission import invoke
@@ -197,6 +197,25 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual(again['envelope']['assertion']['value']['estimate'], estimate())
         self.assertEqual(again['envelope']['assertion']['test']['comparison'], '≥')
         self.assertEqual(claim(s, p['id'], 'c2')['state'], 'active')
+
+    def test_a_question_omitted_across_1_4_and_1_5_editions_returns_as_it_was(self):
+        for status in ('open', 'resolved', 'retired'):
+            with self.subTest(status):
+                p = first()
+                p['questions'] = [dict(id='q1', question='Was a value reported?', claim_ids=['c1'])]
+                s = admit({}, p)
+                [question] = records(s, 'questions')
+                question.update(state=status, space={'kind': 'categorical', 'values': ['yes', 'no']}, focus=True)
+                previous = p
+                for change in (lambda r: (r['questions'].clear(), r.update(schema_version='1.5')),
+                               lambda r: r.update(schema_version='1.4'),
+                               lambda r: r.update(questions=p['questions'], schema_version='1.5')):
+                    previous = following(previous, change)
+                    after = admit(copy.deepcopy(s), previous)
+                    validate_state(after, ROOT, True)
+                    delta(s, after)
+                    s = after
+                self.assertEqual(records(s, 'questions'), [question])
 
     def test_a_1_5_edition_of_a_run_admitted_before_1_4_is_refused_by_name(self):
         p = contribution()
