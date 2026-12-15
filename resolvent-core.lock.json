@@ -536,10 +536,10 @@
       "sha256": "9a0085052f2d96638da20c058a4d14a4627d62843d4505eb929a78d05c637e1f"
     },
     "docs/Ontology.md": {
-      "bytes": 54233,
-      "git_blob": "1029aaec35f2b9979c5a6d0f12ef91a3dcc06ae0",
+      "bytes": 54375,
+      "git_blob": "2e2c38f396c5054d3e48aed776158250debace4c",
       "mode": "100644",
-      "sha256": "da6219db4f6320a8e9d92df1b2c1cc7d1a4b28c259acb1cd8f02d891f0ec1dc9"
+      "sha256": "035d54e73645e65d4bc37d3edd7055f3f2b6c33f70ff29e5a4a44a950f7d673d"
     },
     "docs/PLUGIN_DESIGN.md": {
       "bytes": 13922,
@@ -554,10 +554,10 @@
       "sha256": "1451b0a9bfbe43e0df97a0cb58789466d101cb48e12d28e97d791591d2ff09cf"
     },
     "docs/PLUGIN_RELEASE.md": {
-      "bytes": 37955,
-      "git_blob": "b3d47cfe0db85768d9bad69058826a444a1ef085",
+      "bytes": 38076,
+      "git_blob": "a25060988dbcec177c477a09f4d62143088edffe",
       "mode": "100644",
-      "sha256": "ad59283a2b7300379d3ac56b34ba7b74c45b7826facf15ef4e7523a3645e77d9"
+      "sha256": "9196718c870f618aac3c99b10b3ebbe164e4a623235bbaafbfde8e90d6d90085"
     },
     "docs/SMOKE_TEST.md": {
       "bytes": 1343,
@@ -578,10 +578,10 @@
       "sha256": "c171d3886d9726dadde023d191104c026180e3b43d96df1e6499a30a36a18346"
     },
     "docs/contracts/activity/ingestion.json": {
-      "bytes": 5918,
-      "git_blob": "941a8766d6532916a45594ec167c5525a188ce0a",
+      "bytes": 6036,
+      "git_blob": "06bcdc28f40cf1f17e3f963cdc80f6506826dfa8",
       "mode": "100644",
-      "sha256": "0e29815e6ae6f1ca779aa5d8d3a8c7db6411ce0234311361d8b9eeedf8eaf63c"
+      "sha256": "9e082d5269c4008ab01785cce22c99afcc47f4ca842fbbbc1fe6013788e6553c"
     },
     "docs/contracts/activity/maintenance.json": {
       "bytes": 7388,
@@ -824,10 +824,10 @@
       "sha256": "f15fa68a2b6fcac818aa63f36385cf0d43d6a42121311e450765acfa17805c8e"
     },
     "scripts/envelopes.py": {
-      "bytes": 10031,
-      "git_blob": "e34c55a195079015d60a3069228d02d5ee95fe50",
+      "bytes": 10181,
+      "git_blob": "6d1aef08f49227bd0f7f6719fdd8dfc477611199",
       "mode": "100644",
-      "sha256": "a6341ff6d4cdc793d17f0134e8af786c9d499dc7764a81fea6927a9355b93940"
+      "sha256": "9831ad79ccba2d2d421fff97fe52a818527684fa42585257d6602f63bc652217"
     },
     "scripts/gap_finder.py": {
       "bytes": 10059,
@@ -1376,16 +1376,16 @@
       "sha256": "c71d23fdb90d65acf1e2f9f86a02801fe06c2b56a88db1d739ec8259ccda0bb7"
     },
     "tests/test_protocol_1_5.py": {
-      "bytes": 9766,
-      "git_blob": "8daa2f352bc8fb94184ac01974fe809340faaf2d",
+      "bytes": 10488,
+      "git_blob": "dd3436242de625391e5f43c3f00d59b892b63f31",
       "mode": "100644",
-      "sha256": "f8066d26a0d799b1eaa8fbda7e5b9697ada620c8889eae8d1a3673f5a7ec9aac"
+      "sha256": "be18bd3e7d0db3d179558c2e122ab1c21dcf1279560d08da2e597cb3ea5b2afd"
     },
     "tests/test_protocol_1_5_admission.py": {
-      "bytes": 9343,
-      "git_blob": "d585b09fb0c32290a97a0ed360ecb9569eb6934e",
+      "bytes": 11436,
+      "git_blob": "1428a4891f40c39ddc1e6b52febd096717bba182",
       "mode": "100644",
-      "sha256": "f1532876afff0d245211f5733e28326ac715453e125592d7a3b761c56d8ba750"
+      "sha256": "17c7ce72126a8a369223e156b232069b14aff3b2ddbbf61b9a6674cc63057f21"
     },
     "tests/test_query_knowledge.py": {
       "bytes": 20125,
