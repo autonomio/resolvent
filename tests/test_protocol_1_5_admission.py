@@ -49,6 +49,19 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual((closure['schema_version'], closure['edition']), ('1.3', 1))
         self.assertEqual(s[edition_path('edition', p['id'], 1)], p)
 
+    def test_runs_stating_the_same_estimate_share_a_claim_and_a_different_estimate_keeps_its_own(self):
+        s = admit(admit({}, stated()), stated(token='2' * 32))
+        validate_state(s, ROOT, True)
+        [shared] = records(s, 'claims')
+        self.assertEqual(shared['envelope']['assertion']['value']['estimate'], estimate())
+        self.assertEqual(len(shared['envelope']['provenance']['evidence_ids']), 2)
+        other = stated(token='3' * 32)
+        other['claims'][0]['envelope']['assertion']['value']['estimate']['measure'] = 'odds_ratio'
+        admit(s, other)
+        validate_state(s, ROOT, True)
+        self.assertEqual(sorted(c['envelope']['assertion']['value']['estimate']['measure'] for c in records(s, 'claims')),
+                         ['odds_ratio', 'risk_ratio'])
+
     def test_a_1_5_edition_adding_an_estimate_to_a_1_4_claim_is_a_new_edition_of_the_same_claim(self):
         p = stated('1.4', value=compared(), test={'comparison': '<', 'value': spanned('0.05')})
         s = admit({}, p)
