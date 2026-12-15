@@ -853,6 +853,11 @@ grades. Admission changes low uncertainty to medium when the combined
 study records put worth below 1.8. Exact claim reuse requires the same grade,
 statement, class and temporal scope. Otherwise preserve a separate claim; an
 external comparison may group it. History remains retrievable after reassessment.
+The grade compared is the one admission gives: a candidate sent at low whose
+studies are worth less than 1.8 is matched as medium, and a claim recorded at low
+that the current worth rules hold at medium answers to medium as well, so a run
+sending a held claim again joins it. A request for low on a claim whose studies
+are worth less than 1.8 is held at medium rather than disputed.
 
 ## Producer uncertainty metadata
 

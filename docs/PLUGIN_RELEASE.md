@@ -617,7 +617,12 @@ index, research-state exports and the information ledger of the current records
 shows `awaiting_reassessment` with its new worth and the numbers behind it, and
 maintenance lists it. The next admission lowers it to medium through a
 reassessment operation. A change that writes a claim at low still needs a worth
-of at least 1.8.
+of at least 1.8, including a reassessment that keeps a claim at low.
+
+A candidate is matched to existing claims by the grade admission gives it. A run
+sending a claim again at low, when its studies are worth less than 1.8, joins the
+claim held at medium instead of adding a second one beside it, and the claim's
+assessment counts that request as held at medium rather than disputed.
 
 The submission format,
 the plugin's guidance and its bundled schema are unchanged, so no plugin
