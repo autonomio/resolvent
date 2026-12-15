@@ -166,6 +166,14 @@ def typed_time_point(start):
     return {'value': {'decimal': '12'}, 'unit': 'week', 'from': start}
 
 
+def held(p):
+    state = admitted(p)
+    [claim] = records(state, 'claims')
+    closure = state['briefs/closed/' + p['id'].replace('RUN-', 'BC-') + '.yaml']
+    [item] = closure.get('worth_reassessments', [None])
+    return state, claim, item
+
+
 def combined_records():
     first = two_studies(30)
     first['claims'][0]['uncertainty'] = 'high'
@@ -235,8 +243,8 @@ class UnstatedOutcomeTests(unittest.TestCase):
                     p = two_studies(10)
                     p['studies'][0]['sharing'][0]['outcomes'][0]['outcome']['time_point'] = given
                     p['claims'][0]['envelope']['outcome']['time_point'] = requested
-                    with self.assertRaisesRegex(Invalid, 'worth 1.0000'):
-                        validate_state(state_for(p), ROOT)
+                    _, claim, item = held(p)
+                    self.assertEqual((claim['uncertainty'], item['worth']['decimal']), ('medium', '1.0000'))
 
     def test_notes_do_not_distinguish_shared_counts(self):
         for field in ('measurement', 'time_point', 'unit', 'from', 'value', 'shares', 'analysis_population'):
@@ -322,21 +330,32 @@ class LowUncertaintyTests(unittest.TestCase):
         self.assertFalse(same_time_point('4–6 weeks after treatment', typed('6', 'week', unstated)))
         self.assertFalse(same_time_point(typed('6', 'week', 'randomization'), unstated))
 
-    def test_studies_worth_less_than_1_8_cannot_be_low(self):
-        with self.assertRaisesRegex(Invalid, 'worth of at least 1.8, and its studies are worth 1.7857'):
-            validate_state(state_for(two_studies(12)), ROOT)
+    def test_a_contribution_whose_own_records_put_worth_below_1_8_is_admitted_at_medium(self):
         p = enveloped()
         p['claims'][0]['uncertainty'] = 'low'
-        with self.assertRaisesRegex(Invalid, 'worth of at least 1.8'):
-            validate_state(state_for(p), ROOT)
+        for sent, decimal in ((two_studies(12), '1.7857'), (p, '1.0000')):
+            with self.subTest(decimal=decimal):
+                state, claim, item = held(sent)
+                self.assertEqual(validate_state(state, ROOT, True)['claims'], 1)
+                self.assertEqual(claim['uncertainty'], 'medium')
+                self.assertEqual(claim['admission_uncertainty'], {
+                    'submission_id': sent['id'], 'edition': 1, 'requested': 'low', 'assigned': 'medium',
+                    'reason': 'worth_below_1_8', 'worth': item['worth']})
+                self.assertEqual((item['worth']['decimal'], item['worth']['at_least_1_8']), (decimal, False))
+                self.assertIsNone(item['operation_id'])
+                self.assertIn(claim['id'], awaiting_reassessment(state))
 
-    def test_a_refusal_does_not_round_worth_up_to_the_threshold(self):
-        for shared, sizes, shown in ((16, (200, 100), '1.7967'), (11112, (100000, 100000), 'just under 1.8')):
+    def test_a_stored_low_claim_below_the_floor_is_refused_without_rounding_worth_up(self):
+        for shared, sizes, shown in ((12, (100, 100), '1.7857'), (16, (200, 100), '1.7967'),
+                                     (11112, (100000, 100000), 'just under 1.8')):
             p = two_studies(shared)
             p['studies'][0]['sharing'][0]['outcomes'][0].update(size=sizes[0], other_size=sizes[1])
+            state, claim, _ = held(p)
+            state[f"claims/{claim['id']}.yaml"] = dict(claim, uncertainty='low')
             with self.subTest(shared=shared), self.assertRaises(Invalid) as error:
-                validate_state(state_for(p), ROOT)
-            self.assertTrue(str(error.exception).endswith(shown), str(error.exception))
+                validate_state(state, ROOT, True)
+            self.assertTrue(str(error.exception).endswith(f'worth of at least 1.8, and its studies are worth {shown}'),
+                            str(error.exception))
 
     def test_unstated_studies_cannot_be_low_even_with_independent_evidence(self):
         p = two_studies(10)

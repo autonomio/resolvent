@@ -273,9 +273,10 @@ def lowered_claims(claims: dict[str, dict], studies: dict[str, dict]) -> list[st
 
 
 def check_low(claim: dict, records: dict[str, list[dict]], resolve: dict[str, str], independent: bool,
-              lacking: str) -> None:
+              lacking: str, refuse_worth: bool = True) -> None:
     """A low-uncertainty claim whose envelope names its studies needs a worth of at least 1.8; one whose studies are
-    unstated cannot be low; any other keeps the rule of independent evidence."""
+    unstated cannot be low; any other keeps the rule of independent evidence. With refuse_worth False, as for a
+    contribution's own records, a worth below 1.8 is left to admission, which holds the claim at medium."""
     if claim['uncertainty'] != 'low':
         return
     design = claim.get('envelope', {}).get('design')
@@ -285,7 +286,7 @@ def check_low(claim: dict, records: dict[str, list[dict]], resolve: dict[str, st
         model.fail(False, f"{claim['id']}: low uncertainty needs its studies known, and design is {design['state']}")
     else:
         found = worth(design['study_ids'], claim['envelope'].get('outcome'), records, resolve)
-        if not found.at_least(LOW_FLOOR):
+        if refuse_worth and not found.at_least(LOW_FLOOR):
             shown = f"{float(found.approximate()):.4f}"
             if shown == '1.8000':
                 shown = 'just under 1.8'

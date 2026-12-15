@@ -405,7 +405,7 @@ def validate_submission(p: dict, existing: dict[str, dict], existing_sources: di
         fail(set(c["evidence_ids"]) <= local["evidence"], f"{c['id']}: unresolved evidence")
         envelopes.check(c, local_studies.keys(), sources.keys())
         studies.check_low(c, local_studies, local_keys, any(evidence[e]['independent'] for e in c['evidence_ids']),
-                  'low uncertainty requires independent inspected evidence in the contribution')
+                  'low uncertainty requires independent inspected evidence in the contribution', refuse_worth=False)
     for r in p["connectors"]:
         fail(r["from"] in known_claims and r["to"] in known_claims, f"{r['id']}: unknown connector endpoint")
         fail(r["from"] != r["to"], f"{r['id']}: self-connector")

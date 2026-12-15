@@ -657,17 +657,16 @@ computes as 1.7999999999999998. Worth replaces evidence `independent` in the rul
 for low uncertainty, with a floor of 1.8, so that one study never qualifies and two
 studies of similar size qualify when they share at most about a tenth of their
 participants. The rule applies to every claim whose envelope names its studies,
-checked at submission from the contribution's study records and in the canonical
-model from every run's records of them. A claim whose `design` is unknown,
+computed in the canonical model from every run's records of them. A claim whose `design` is unknown,
 unreported or not applicable cannot be low until its studies are known,
 whatever its evidence. A claim
 with no envelope, or an envelope without `design`, keeps the rule of independent
 inspected evidence. `independent` is deprecated for claims that name their
 studies.
 
-A run may propose low uncertainty for a new claim whose studies overlap more
-than the run reports. If the combined records put worth below 1.8, the claim
-starts at medium and enters the maintenance queue. The claim's
+A run may propose low uncertainty for a new claim whose worth is below 1.8, on
+its own study records or on the combined records of every run. The run is still
+admitted: the claim starts at medium and enters the maintenance queue. The claim's
 `admission_uncertainty` records the run and edition, the requested and assigned
 grades, and the worth calculation with the studies, shared counts and sizes.
 The closure keeps the same calculation in `worth_reassessments`. Its

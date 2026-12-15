@@ -126,12 +126,18 @@ class SynbioticRerunTests(unittest.TestCase):
         self.assertEqual(list(schema_validator().iter_errors(p)), [])
         self.assertTrue(verified(p))
 
-    def test_a_claim_graded_low_on_one_study_is_refused(self):
+    def test_a_claim_graded_low_on_one_study_is_admitted_at_medium(self):
         p = joined()
         direct = p['method_metadata']['id_map']['claims']['C-W-DIRECT']
-        with self.assertRaisesRegex(Invalid, f'{direct}: low uncertainty needs a worth of at least 1.8, and its '
-                                             'studies are worth 1.00'):
-            validate_state(state_for(p), ROOT)
+        statement = next(c['statement'] for c in p['claims'] if c['id'] == direct)
+        validate_state(state_for(p), ROOT)
+        s = admitted(p)
+        validate_state(s, ROOT, True)
+        closure = s['briefs/closed/' + p['id'].replace('RUN-', 'BC-') + '.yaml']
+        held = {item['claim_id']: item for item in closure['worth_reassessments']}
+        [claim] = [r for k, r in s.items() if k.startswith('claims/') and r['statement'] == statement]
+        self.assertEqual((claim['uncertainty'], claim['admission_uncertainty']['requested']), ('medium', 'low'))
+        self.assertEqual(held[claim['id']]['worth']['decimal'], '1.0000')
 
     def test_it_is_admitted_mechanically_with_every_envelope_and_study(self):
         p = sendable()
