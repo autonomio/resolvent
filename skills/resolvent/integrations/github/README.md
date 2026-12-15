@@ -330,8 +330,8 @@ shared skill.
 
 The observer picks up a PR that adds a new run, or one that changes an admitted
 run's `input-artefacts/RUN-<id>.json` to carry a later edition under contribution
-protocol 1.4. The changed file is a later edition when it is a 1.4 contribution
-whose `edition.number` is one above the edition on the base branch and whose
+protocol 1.4 or 1.5. The changed file is a later edition when it is a 1.4 or 1.5
+contribution whose `edition.number` is one above the edition on the base branch and whose
 `edition.replaces_sha256` is the canonical digest of that edition. The observer
 checks this at the current head and then looks for the closure admission archives
 for that edition at `briefs/closed/editions/BC-<id>/<n>.yaml`. Admission writes the
@@ -341,8 +341,9 @@ file under `input-artefacts/editions/`.
 
 Any other change to an existing run is reported `BLOCKED` with its reason: an edition
 number that does not follow the admitted one, a digest that differs, a contribution
-under an earlier protocol, or a 1.4 edition of a run admitted under 1.0 to 1.3
-(autonomio/resolvent#100). A correction of a run under 1.0 to 1.3 is sent as a new
+under an earlier protocol, or a 1.4 or 1.5 edition of a run admitted under 1.0 to
+1.3 (autonomio/resolvent#100). The editions of one run may move between 1.4 and
+1.5 in either direction. A correction of a run under 1.0 to 1.3 is sent as a new
 run linked by `parent_run_id`. A later edition of a run split into parts is refused
 until autonomio/resolvent#93, and a PR that adds or changes more than one run file
 is refused.

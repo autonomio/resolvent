@@ -607,7 +607,7 @@ plus accepted operation contents). The compiled artifact wrapper stays 1.0.
 Supplied assessments are visible at `RUN-ID#candidate-id` or, for edition N,
 `RUN-ID/N#candidate-id`. Operation references
 are `BC-ID#local-id` or `M-ID#local-id`, and `BC-ID/N#local-id` for edition N of a
-schema 1.4 contribution, so each admitted edition's operations stay addressable.
+schema 1.4 or later contribution, so each admitted edition's operations stay addressable.
 Grouped views combine provenance, list
 member IDs and legacy states, and expose differing assessments as disputed.
 Every original record remains directly addressable. The representative can change

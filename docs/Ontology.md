@@ -246,12 +246,12 @@ A value has a `type`, and each type has one shape:
 | `directional` | `direction`: increase, decrease or no_change | an increase |
 | `boolean` | `present` | present |
 | `qualitative` | `text` | altered morphology |
-| `group_comparison` | `outcome_kind`, `groups`, `proportion_scale` | 27/35 versus 20/34 |
+| `group_comparison` | `outcome_kind`, `groups`, `proportion_scale`, `estimate` | 27/35 versus 20/34, risk ratio 1.31 |
 
 The assertion carries the numbers the statement states, and only those. A value
 the producer calculated from the statement's numbers, such as a risk ratio from two
-groups' counts, belongs in the assertion only when the statement states it; when
-it does not, the value stays with the producer's results and the assertion's
+groups' counts, belongs in the assertion only when the statement states it, as a
+group comparison's `estimate`; when it does not, the value stays with the producer's results and the assertion's
 `value` is left out or `unstated`.
 
 A group comparison sets each group's result side by side. Its `outcome_kind` is
@@ -265,10 +265,23 @@ Any of these may be `unstated` while the rest are kept: "18/20 (90%)" is a binar
 group with events 18, total 20 and proportion 90, and "92.1% of 38" one with
 proportion 92.1 and total 38.
 
+From schema 1.5 a group comparison may carry the effect `estimate` its statement
+states beside the groups. Its `measure` is `risk_ratio`, `odds_ratio`,
+`hazard_ratio`, `risk_difference`, `mean_difference`,
+`standardized_mean_difference`, `ratio_of_means`, or `{"other": "<name as the
+study gives it>"}`. Its `value` is a number, and its optional `interval` has a
+`level`, a `low` and a `high`, each a number. "20/119 versus 49/118, risk ratio
+0.41 (98.6% CI 0.23–0.71)" is a binary comparison of two groups with a risk
+ratio of 0.41 and an interval at level 98.6 from 0.23 to 0.71. The estimate is
+carried only when the statement states it; a comparison without one states no
+estimate, so it has no `unstated` form.
+
 A `test` records a statistical test the statement reports: the `statistic`, which
-is `p` unless the statement names another, the `comparison`, `=` or `<`, the
-`value`, and the `test` used when the statement names it. "p = 0.16" is
-`{"comparison": "=", "value": {"decimal": "0.16"}}`, and "p < 0.05" uses `<`.
+is `p` unless the statement names another, the `comparison`, the `value`, and the
+`test` used when the statement names it. The comparison is `=`, `<`, `>`, `≤` or
+`≥`; schema 1.4 and earlier allow only `=` and `<`. "p = 0.16" is
+`{"comparison": "=", "value": {"decimal": "0.16"}}`, "p < 0.05" uses `<`, and
+"P>0.05" uses `>`.
 
 A scope quantity is a dose, duration or age the scope states, in `kind`. It has a
 `unit` as written, a single `value` or a range from `low` to `high`, and may name
@@ -337,7 +350,10 @@ its `kind`. An uncertainty may keep its number when the source leaves its
 references must be complete when present. An empty envelope is valid.
 
 Schema 1.4 defines the envelope in `docs/schemas/submission.schema.json`, and
-earlier versions reject the field. Core 1.18.0 accepts version 1.4. Admission checks what the schema cannot: each
+earlier versions reject the field. Core 1.18.0 accepts version 1.4. Schema 1.5
+adds a group comparison's `estimate` and the comparisons `>`, `≤` and `≥`, which
+1.0 to 1.4 reject; core 1.20.0 accepts version 1.5, and a 1.5 contribution keeps
+envelopes, study records and editions as a 1.4 one does. Admission checks what the schema cannot: each
 span holds its text at its position in the statement and writes the decimal, a
 binary group's events are no more than its total, `design.study_ids` names study records in the same contribution, the
 provenance names the claim's own evidence and the contribution's sources, and an
@@ -446,7 +462,7 @@ contribution's copy keeps its manifest and parts, as `<n>.json`, `<n>.part-01` a
 so on. Each admitted edition has its own closure at
 `briefs/closed/editions/BC-x/<n>.yaml`; the closure
 of the latest admitted edition is also at `briefs/closed/BC-x.yaml`. A closure of
-a 1.4 contribution is closure schema 1.3 and names its `edition`. The next edition
+a 1.4 or later contribution is closure schema 1.3 and names its `edition`. The next edition
 can be sent once the one before it is closed; until it is admitted, the run awaits
 admission. Earlier editions and their closures never change. A query reads each
 closure once, alongside the edition it admitted. If an author later changes a
@@ -456,10 +472,15 @@ A source or evidence record keeps its ID across editions while its contents and
 the records it points to stay the same. Changing either gives it a new ID.
 Earlier claims and history entries still cite the original records.
 
-Each claim a 1.4 contribution creates or changes records that edition in
+Each claim a 1.4 or later contribution creates or changes records that edition in
 `edition`. When another run adds evidence, the claim’s `history` keeps the
 support it had before that run joined. A run using an older protocol can add
-evidence without changing the last 1.4 edition recorded on the claim.
+evidence without changing the last 1.4 or later edition recorded on the claim.
+
+The editions of one run may move between 1.4 and 1.5 in either direction: each
+edition is checked under its own version. An edition that only adds an estimate
+or a wider comparison to a claim is a new edition of the same claim, which keeps
+its ID and its earlier envelope in `history`.
 
 A later edition treats each claim the run sent before as follows:
 

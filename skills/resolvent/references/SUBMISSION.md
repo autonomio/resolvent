@@ -1,4 +1,4 @@
-# Contribution protocol 1.4 (legacy 1.0 through 1.3 supported)
+# Contribution protocol 1.5 (legacy 1.0 through 1.4 supported)
 
 Normalized input: `input-artefacts/RUN-<32 lowercase hexadecimal UUID>.json`.
 The authoritative machine schema is `docs/schemas/submission.schema.json` in the
@@ -8,7 +8,7 @@ admission under `ADMISSION.md`, producing the canonical YAML and required
 brief/result/closure artifacts. A proposal-only PR is unfinished authoring work
 when the invoking agent can perform that approved job.
 
-Required fields: schema_version="1.0", "1.1", "1.2", "1.3" or "1.4", id, input_method, created_at (ISO datetime
+Required fields: schema_version="1.0", "1.1", "1.2", "1.3", "1.4" or "1.5", id, input_method, created_at (ISO datetime
 with timezone), researcher, title, scope, origin, parent_run_id (null for first run),
 brief, result, sources, evidence, claims, connectors, questions, handoff,
 method_metadata. `researcher` is an attributed name/handle from known context;
@@ -34,7 +34,13 @@ of candidate claims and the relevant existing model; no fixed edge count is requ
 every ordinary route field. Use the selected world's approved protocol: optional
 `valid_time` requires 1.1 or later, source `ancestry` requires 1.2 or later,
 and `report_passage_target` requires 1.3 or later. Claim envelopes, study
-records and editions require 1.4; the bundled schema defines their fields.
+records and editions require 1.4 or later; the bundled schema defines their fields.
+A group comparison's `estimate` and a test's `>`, `≤` or `≥` comparison require
+1.5. Send an estimate only when the claim's statement states it: its `measure`
+(`risk_ratio`, `odds_ratio`, `hazard_ratio`, `risk_difference`, `mean_difference`,
+`standardized_mean_difference`, `ratio_of_means`, or `{"other": "<name>"}`), its
+`value`, and its `interval` with `level`, `low` and `high` when stated, each a
+number with its decimal and span. Leave it out when the statement states none.
 An envelope is optional. A low-uncertainty claim whose envelope names its
 studies needs a study worth of at least 1.8, computed from the count each pair
 of studies shares and both studies' sizes; one whose studies are unstated
