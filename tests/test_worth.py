@@ -317,9 +317,12 @@ class LowUncertaintyTests(unittest.TestCase):
             if start is not None:
                 p['claims'][0]['envelope']['outcome']['time_point'] = typed_time_point(start)
             with self.subTest(start=start):
-                [claim] = records(admitted(p), 'claims')
+                state = admitted(p)
+                validate_state(state, ROOT, True)
+                [claim] = records(state, 'claims')
                 self.assertEqual(claim['uncertainty'], 'low')
                 self.assertNotIn('admission_uncertainty', claim)
+                self.assertEqual(awaiting_reassessment(state), {})
 
     def test_time_points_with_different_values_units_or_stated_starts_do_not_match(self):
         from scripts.worth import same_time_point
