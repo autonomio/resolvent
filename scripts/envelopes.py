@@ -78,6 +78,15 @@ def _value(node: Any) -> Fraction | None:
     return Fraction(node['decimal']) if isinstance(node, dict) and 'decimal' in node else None
 
 
+def _level(node: dict, kind: Any) -> str | None:
+    """The decimal of a stated confidence level: a 1.4 confidence interval writes it as a string, a 1.5 estimate's
+    interval as a number; None when unstated or absent."""
+    level = node.get('level')
+    if kind == 'confidence_interval' and isinstance(level, str):
+        return level
+    return level['decimal'] if isinstance(level, dict) and 'decimal' in level else None
+
+
 def _ordered(node: Any, claim_id: str) -> None:
     if isinstance(node, list):
         for value in node:
@@ -93,9 +102,7 @@ def _ordered(node: Any, claim_id: str) -> None:
     if kind in ('standard_deviation', 'standard_error'):
         number = _value(node.get('number'))
         model.fail(number is None or number >= 0, f"{claim_id}: a {kind.replace('_', ' ')} is negative")
-    level = node.get('level') if kind == 'confidence_interval' and isinstance(node.get('level'), str) else None
-    if level is None and _value(node.get('level')) is not None:
-        level = node['level']['decimal']
+    level = _level(node, kind)
     if level is not None:
         model.fail(0 < Fraction(level) <= 100, f"{claim_id}: a confidence level of {level} is outside 0 to 100")
     if kind in ('dose', 'duration', 'age', 'sample_size'):
