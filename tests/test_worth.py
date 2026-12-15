@@ -85,13 +85,16 @@ class WorthTests(unittest.TestCase):
         spanned = {'value': {'decimal': '6.0', 'span': {'start': 0, 'end': 3, 'text': '6.0'}}, 'unit': 'week', 'from': 'randomization'}
         given = {'a': record('b', entry(10, 100, 100, time_point=week('6'))), 'b': {}}
         self.assertEqual(rounded(worth_of(given, {'name': 'HbA1c', 'time_point': spanned})), 1.82)
-        for other in (week('8'), week('6', 'month'), week('6', start='end_of_treatment'), '6 weeks',
+        for same in ('6 weeks', week('6', start={'state': 'unreported'})):
+            with self.subTest(same=same):
+                self.assertEqual(rounded(worth_of(given, {'name': 'HbA1c', 'time_point': same})), 1.82)
+        for other in (week('8'), week('6', 'month'), week('6', start='end_of_treatment'), '12 weeks', 'week 6',
                       {'value': {'state': 'unknown'}, 'unit': 'week', 'from': 'randomization'}):
             with self.subTest(other=other):
                 self.assertEqual(worth_of(given, {'name': 'HbA1c', 'time_point': other}).approximate(), 1)
         unknown = {'value': {'decimal': '6'}, 'unit': 'week', 'from': {'state': 'unreported'}}
         partly = {'a': record('b', entry(10, 100, 100, time_point=unknown)), 'b': {}}
-        self.assertEqual(worth_of(partly, {'name': 'HbA1c', 'time_point': unknown}).approximate(), 1)
+        self.assertEqual(rounded(worth_of(partly, {'name': 'HbA1c', 'time_point': unknown})), 1.82)
 
     def test_a_pair_judges_its_shared_counts_within_one_analysis_population(self):
         both = worth_of({'a': record('b', entry(40, 446, 446), entry(30, 416, 416, 'per_protocol')), 'b': {}})
@@ -157,6 +160,10 @@ def two_studies(shared, token='1' * 32):
     claim['uncertainty'] = 'low'
     claim['envelope']['design']['study_ids'] = ['nct:NCT01234567', 'nct:NCT07654321']
     return p
+
+
+def typed_time_point(start):
+    return {'value': {'decimal': '12'}, 'unit': 'week', 'from': start}
 
 
 def combined_records():
@@ -288,6 +295,32 @@ class LowUncertaintyTests(unittest.TestCase):
         p = two_studies(10)
         self.assertFalse(p['evidence'][0]['independent'])
         self.assertEqual(validate_state(admitted(p), ROOT, True)['claims'], 1)
+
+    def test_the_claims_own_time_point_matches_shared_counts_at_the_same_value_and_unit(self):
+        for start in (None, 'randomization', {'state': 'unreported', 'note': 'Not stated.'}):
+            p = two_studies(10)
+            p['schema_version'] = '1.5'
+            if start is not None:
+                p['claims'][0]['envelope']['outcome']['time_point'] = typed_time_point(start)
+            with self.subTest(start=start):
+                [claim] = records(admitted(p), 'claims')
+                self.assertEqual(claim['uncertainty'], 'low')
+                self.assertNotIn('admission_uncertainty', claim)
+
+    def test_time_points_with_different_values_units_or_stated_starts_do_not_match(self):
+        from scripts.worth import same_time_point
+
+        def typed(value, unit, start):
+            return {'value': {'decimal': value}, 'unit': unit, 'from': start}
+        unstated = {'state': 'unreported', 'note': 'x'}
+        self.assertTrue(same_time_point(typed('6', 'week', 'randomization'), typed('6.0', 'week', unstated)))
+        self.assertTrue(same_time_point('6 weeks', typed('6', 'week', 'end_of_treatment')))
+        self.assertTrue(same_time_point('4–6 weeks after treatment', '4–6 weeks after treatment'))
+        self.assertFalse(same_time_point(typed('6', 'week', 'randomization'), typed('6', 'week', 'end_of_treatment')))
+        self.assertFalse(same_time_point(typed('6', 'week', 'randomization'), typed('12', 'week', 'randomization')))
+        self.assertFalse(same_time_point(typed('6', 'week', unstated), typed('6', 'month', unstated)))
+        self.assertFalse(same_time_point('4–6 weeks after treatment', typed('6', 'week', unstated)))
+        self.assertFalse(same_time_point(typed('6', 'week', 'randomization'), unstated))
 
     def test_studies_worth_less_than_1_8_cannot_be_low(self):
         with self.assertRaisesRegex(Invalid, 'worth of at least 1.8, and its studies are worth 1.7857'):

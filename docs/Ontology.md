@@ -594,13 +594,18 @@ what the others gave the claim becomes a claim of its own.
 Worth is the number of independent studies a claim's evidence amounts to. It is
 computed from the study records in the envelope's `design.study_ids` and is never
 supplied as a number. For each pair it uses the sharing entries for the envelope's
-outcome: the entries whose `name` and `time_point` equal the envelope's
-`outcome.name` and `outcome.time_point`, and whose `measurement`, where they give
-one, equals `outcome.measurement`. Typed time points are equal when their values
-are the same number and their units and starts are the same, whatever their spans;
-a typed time point never equals text. An outcome whose time point is unstated, or
-typed with any part unstated, matches no entry. A link may be on either study's
-record or on both.
+outcome: the entries whose `name` equals the envelope's `outcome.name`, whose
+`time_point` names the same time as `outcome.time_point`, and whose `measurement`,
+where they give one, equals `outcome.measurement`. Two time points name the same
+time when they are the same text, or when their values are the same number and
+their units are the same, whatever their spans, and their starts are the same or
+either start is unstated. Two different stated starts never match. Text that is
+only a number and a unit, such as "6 weeks", has that value and unit and no
+stated start; other text matches only the same text. A claim's own time point,
+such as 6 weeks from randomization, therefore matches shared counts recorded at
+6 weeks with no start. An outcome whose time point is unstated, or typed with its
+value or unit unstated, matches no entry. A link may be on either study's record
+or on both.
 
 A pair judges its entries within one analysis population: intention to treat when
 any entry gives it; otherwise the one population entries on both studies' records
