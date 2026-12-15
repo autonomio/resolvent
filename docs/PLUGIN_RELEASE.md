@@ -605,7 +605,20 @@ A contribution whose own study records put a low claim's worth below 1.8 is
 admitted, with the claim held at medium, its request and calculation in
 `admission_uncertainty` and the closure's `worth_reassessments`, and the claim
 queued for maintenance, as core 1.17.0 already did for the combined records of
-every run. Core 1.20.0 refused such a contribution. The submission format,
+every run. Core 1.20.0 refused such a contribution.
+
+Upgraded worlds may list claims for reassessment. The wider matching can count
+shared counts that matched nothing under core 1.20.0, and where a pair then
+falls under another analysis population, a claim admitted at low can now be
+worth less than 1.8 with no record changing. Such a world stays valid. Until a
+reassessment, the claim counts as medium in queries, searches, the research
+index, research-state exports and the information ledger, its current assessment
+shows `awaiting_reassessment` with its new worth and the numbers behind it, and
+maintenance lists it. The next admission lowers it to medium through a
+reassessment operation. A change that writes a claim at low still needs a worth
+of at least 1.8.
+
+The submission format,
 the plugin's guidance and its bundled schema are unchanged, so no plugin
 release is needed; the fixed client protocol and live workflow remain at 1.0
 and 1.0.3.

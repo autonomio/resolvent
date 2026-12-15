@@ -692,6 +692,19 @@ its own calculation and grade history. Scheduled maintenance puts these claims
 first until a later reassessment replaces the admission's or a completed
 workset reviews them.
 
+A claim recorded at low can also fall below 1.8 with no record changing, when a
+later core changes the worth rules: core 1.21.0's time point matching can count
+an entry for another analysis population that earlier matched nothing. The
+world stays valid. Until a reassessment changes its grade, the claim counts as
+medium: query views, searches, the research index, research-state exports and the
+information ledger give it as medium, and its current assessment carries
+`awaiting_reassessment` with the recorded grade, the grade it counts as, the
+reason and its worth with the numbers behind it. The maintenance queue lists it.
+The next admission lowers it to medium through a reassessment operation in its
+closure, as for sharing a run reveals. A reassessment, an admission or any other
+change that writes a claim at low, or gives a low claim a new envelope, still
+needs its studies worth at least 1.8.
+
 Query views and research-state exports show the worth of each claim whose envelope
 names its studies: `exact` as a fraction where it is rational, `decimal` to four
 places, `at_least_1_8`, the `studies` by `T-` ID and key, and for each pair whether
