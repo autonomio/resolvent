@@ -23,8 +23,8 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from scripts.model import (MAX_FILE_BYTES, REVIEWED_RECORDS, Invalid, SentCopy, admission_closures, digest,
-                           edition_number, edition_path, exact_copy, fail, family, indexes, linkage_ids, load_state,
-                           parse_data, read_data, validate_state)
+                           edition_number, edition_path, exact_copy, fail, family, indexes, keeps_editions, linkage_ids,
+                           load_state, parse_data, read_data, validate_state)
 from scripts.gap_finder import reviewed_editions
 from scripts.multipart import part_path, read_multipart
 from scripts.editions import Admission, canonical_id, dependents, local_ids, study_plan, transfers
@@ -130,11 +130,11 @@ def admission_changes(state: dict[str, dict], submission_id: str, decisions: dic
     p = idx['submission'][submission_id]
     closed_path = f"briefs/closed/{submission_id.replace('RUN-', 'BC-')}.yaml"
     edition = edition_number(p)
-    is_1_4 = p['schema_version'] == '1.4'
+    keeps = keeps_editions(p)
     previous = None
     if closed_path in state:
         prior = state[closed_path]
-        later = (is_1_4 and edition_number(prior) == edition - 1
+        later = (keeps and edition_number(prior) == edition - 1
                  and p['edition']['replaces_sha256'] == prior['submission_sha256'])
         if not later:
             fail(prior['submission_sha256'] == digest(p), 'Existing closure refers to different input')
@@ -276,13 +276,13 @@ def admission_changes(state: dict[str, dict], submission_id: str, decisions: dic
         'counts': {f'{n}_claims': sum(d['disposition'] == n for d in dispositions) for n in ('created', 'merged', 'rejected', 'deferred')}
     }
     closure['counts']['created_connectors'] = len(categorized['created']['graph'])
-    if extended or operations or is_1_4:
+    if extended or operations or keeps:
         closure.update(schema_version='1.1', model_operations=operations,
                        model_base_sha256=base_digest or model_digest(state),
                        model_decisions_sha256=digest(decisions), admission_decisions=copy.deepcopy(decisions))
     if reassessments:
         closure.update(schema_version='1.2', worth_reassessments=reassessments)
-    if is_1_4:
+    if keeps:
         releases = []
         moved = transfers(previous[1] if previous else {}, dispositions)
         closure['follow_up_gaps'] = list(closure['follow_up_gaps'])
@@ -321,7 +321,7 @@ def admission_changes(state: dict[str, dict], submission_id: str, decisions: dic
             closure['releases'] = releases
         set_record(edition_path('edition_closure', closure['id'], edition), closure)
     set_record(closed_path, closure)
-    if is_1_4 and edition_path('edition', submission_id, edition) not in state:
+    if keeps and edition_path('edition', submission_id, edition) not in state:
         changes[edition_path('edition', submission_id, edition)] = SentCopy(p, f'input-artefacts/{submission_id}.json')
     check_merges(state, after)
     return changes
@@ -421,7 +421,7 @@ def check_sent(root: Path, state: dict[str, dict], submission_id: str) -> None:
     with it or written by an earlier admission."""
     found = indexes(state)
     p = found.get('submission', {}).get(submission_id)
-    if p is None or p.get('schema_version') != '1.4':
+    if p is None or not keeps_editions(p):
         return
     number = edition_number(p)
     sent, kept = f'input-artefacts/{submission_id}.json', edition_path('edition', submission_id, number)

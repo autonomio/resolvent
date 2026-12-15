@@ -207,6 +207,14 @@ def family(path: str) -> str:
     raise Invalid(f"Unexpected data path: {path}")
 
 
+EDITION_PROTOCOLS = ('1.4',)
+
+
+def keeps_editions(record: dict) -> bool:
+    """Whether a contribution's protocol keeps editions, studies and claim envelopes: 1.4 and every later version."""
+    return record.get('schema_version') in EDITION_PROTOCOLS
+
+
 def edition_number(record: dict) -> int:
     """The edition a contribution or its closure is: the contribution's `edition.number`, or the closure's `edition`;
     1 when absent."""
@@ -274,8 +282,8 @@ def by_id(state: dict[str, dict]) -> dict[str, dict]:
 
 
 def receipt_ref(record: dict) -> str:
-    """How operations recorded in a receipt are named: a closure of a schema 1.4 contribution by its ID and edition,
-    as BC-x/2, so each edition's operations stay distinct; any other receipt by its ID."""
+    """How operations recorded in a receipt are named: a closure of a schema 1.4 or later contribution by its ID
+    and edition, as BC-x/2, so each edition's operations stay distinct; any other receipt by its ID."""
     if record.get('id', '').startswith('BC-') and 'edition' in record:
         return f"{record['id']}/{record['edition']}"
     return record['id']
@@ -552,7 +560,7 @@ def validate_state(state: dict[str, dict], policy_root: Path, require_closure: b
         p = submissions[sid]
         fail(c["id"] == sid.replace("RUN-", "BC-"), "Closure ID must match run")
         fail(c["input_method"] == p["input_method"], "Closure route differs from submission")
-        awaiting = (p['schema_version'] == '1.4' and edition_number(c) == edition_number(p) - 1
+        awaiting = (keeps_editions(p) and edition_number(c) == edition_number(p) - 1
                     and p['edition']['replaces_sha256'] == c['submission_sha256'])
         if awaiting:
             p = idx['edition'][f'{sid}/{edition_number(c)}']
@@ -818,12 +826,12 @@ def admitted_edition(closures: dict[str, dict], run: str) -> int:
 
 
 def edition_input(idx: dict[str, dict[str, dict]], submissions: dict[str, dict], run: str, number: int) -> dict | None:
-    """Edition `number` of the contribution `run` as sent: a kept edition of a schema 1.4 contribution, or the
-    contribution itself as its only edition; None when the run has not reached that edition."""
+    """Edition `number` of the contribution `run` as sent: a kept edition of a schema 1.4 or later contribution, or
+    the contribution itself as its only edition; None when the run has not reached that edition."""
     p = submissions.get(run)
     if p is None or number > edition_number(p):
         return None
-    if p['schema_version'] == '1.4':
+    if keeps_editions(p):
         return idx.get('edition', {}).get(f"{run}/{number}")
     return p if number == 1 else None
 
@@ -845,10 +853,11 @@ def check_replacements(claims: dict[str, dict]) -> None:
 
 
 def check_editions(idx: dict[str, dict[str, dict]], submissions: dict[str, dict], closures: dict[str, dict]) -> None:
-    """A schema 1.4 contribution keeps every edition, the first included, under input-artefacts/editions/RUN-x/, each
-    replacing the one before by its digest, the last equal to the contribution; admission writes the copy of the
-    edition it admits, so only an edition not yet admitted may lack one. Each admitted edition keeps its own closure
-    under briefs/closed/editions/BC-x/, the last equal to the contribution's closure."""
+    """A schema 1.4 or later contribution keeps every edition, the first included, under
+    input-artefacts/editions/RUN-x/, each replacing the one before by its digest, the last equal to the contribution;
+    admission writes the copy of the edition it admits, so only an edition not yet admitted may lack one. Each
+    admitted edition keeps its own closure under briefs/closed/editions/BC-x/, the last equal to the contribution's
+    closure."""
     from scripts.editions import canonical_id
 
     editions, kept = idx.get('edition', {}), idx.get('edition_closure', {})
@@ -856,10 +865,10 @@ def check_editions(idx: dict[str, dict[str, dict]], submissions: dict[str, dict]
         fail(receipt['id'] == receipt['submission_id'].replace('RUN-', 'BC-'),
              f"{receipt['id']}: archived closure names another run or route")
     runs = {key.rsplit('/', 1)[0] for key in editions} | {kept[key]['submission_id'] for key in kept}
-    for run in sorted(runs | {sid for sid, p in submissions.items() if p['schema_version'] == '1.4'}):
+    for run in sorted(runs | {sid for sid, p in submissions.items() if keeps_editions(p)}):
         fail(run in submissions, f"{run}: editions without the contribution")
         p = submissions[run]
-        fail(p['schema_version'] == '1.4', f"{run}: only a schema 1.4 contribution keeps editions")
+        fail(keeps_editions(p), f"{run}: only a contribution under protocol 1.4 or later keeps editions")
         latest = edition_number(p)
         closure = closures.get(run.replace('RUN-', 'BC-'))
         admitted = edition_number(closure) if closure else 0
@@ -922,20 +931,20 @@ def tracked_files(root: Path) -> dict[str, bytes]:
 
 
 def later_edition(old: dict, new: dict) -> bool:
-    """Whether `new` is the next edition of the contribution `old`: same run, schema 1.4, numbered one higher and
-    replacing `old` by its digest."""
-    return (new.get('id') == old.get('id') and new.get('schema_version') == '1.4'
+    """Whether `new` is the next edition of the contribution `old`: same run, schema 1.4 or later, numbered one
+    higher and replacing `old` by its digest."""
+    return (new.get('id') == old.get('id') and keeps_editions(new)
             and edition_number(new) == edition_number(old) + 1
             and new.get('edition', {}).get('replaces_sha256') == digest(old))
 
 
 def closes_next_edition(old: dict, new: dict | None, current: dict[str, dict]) -> bool:
-    """Whether `new` closes the next edition of the run `old` closed: the same run, which is a schema 1.4
-    contribution now at that edition, numbered one higher than `old`."""
+    """Whether `new` closes the next edition of the run `old` closed: the same run, which is a schema 1.4 or
+    later contribution now at that edition, numbered one higher than `old`."""
     if new is None or new.get('submission_id') != old.get('submission_id'):
         return False
     run = current.get(f"input-artefacts/{old['submission_id']}.json")
-    return (run is not None and run.get('schema_version') == '1.4' and new.get('edition') == edition_number(run)
+    return (run is not None and keeps_editions(run) and new.get('edition') == edition_number(run)
             and edition_number(run) == edition_number(old) + 1)
 
 
@@ -959,7 +968,7 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict], policy_root
     owners = {sent for sent, parts in new_parts.items() if parts & changed} | {path for path in changed if path in current}
     for sent in sorted(owners):
         record = current.get(sent)
-        if record is None or family(sent) != 'submission' or record['schema_version'] != '1.4':
+        if record is None or family(sent) != 'submission' or not keeps_editions(record):
             continue
         kept = f"input-artefacts/editions/{record['id']}/{edition_number(record)}.json"
         fail(kept not in after or exact_copy(after, kept, sent),

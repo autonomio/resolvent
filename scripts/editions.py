@@ -6,7 +6,7 @@ import uuid
 from collections import defaultdict
 from graphlib import TopologicalSorter
 
-from scripts.model import PREFIXES, Invalid, digest, edition_number, fail
+from scripts.model import PREFIXES, Invalid, digest, edition_number, fail, keeps_editions
 from scripts.envelopes import canonical_envelope, comparable, joined_envelope, spans_fit
 from scripts.studies import planned_studies
 from scripts.temporal import merge_temporal, temporal_scope
@@ -28,7 +28,7 @@ def local_ids(sent: dict, group: str) -> dict:
 
 def support_ids(sent: dict, claims: dict) -> dict:
     """Keep the same IDs for unchanged support. A change to the record or a reference gives it a new ID."""
-    if sent['schema_version'] != '1.4':
+    if not keeps_editions(sent):
         return {group: local_ids(sent, group) for group in ('sources', 'evidence')}
     sources = {s['id']: s for s in sent['sources']}
     parents = {sid: s.get('ancestry', {}).get('parent_source_ids', []) for sid, s in sources.items()}
@@ -251,7 +251,7 @@ class Admission:
         links = history_links(previous, sent, self.dispositions, withdrawn) if previous else {}
         for cid in self.touched:
             claim = self.claims[cid]
-            if sent['schema_version'] == '1.4':
+            if keeps_editions(sent):
                 claim['edition'] = dict(submission_id=self.run, number=self.number)
             if 'edition' in claim:
                 self._record_support(claim, claims.get(cid), links.get(cid))

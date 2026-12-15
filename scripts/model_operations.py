@@ -39,8 +39,8 @@ def model_digest(state):
 
 
 def operation_records(state):
-    """Every recorded operation by `receipt#id`. A closure of a schema 1.4 contribution names its edition, so the
-    operations of each admitted edition are kept; the contribution's closure repeats those of its latest edition."""
+    """Every recorded operation by `receipt#id`. A closure of a schema 1.4 or later contribution names its edition, so
+    the operations of each admitted edition are kept; the contribution's closure repeats those of its latest edition."""
     result = {}
     for path, record in sorted(provenance_items(state)):
         if family(path) not in ('closure', 'edition_closure', 'maintenance'):

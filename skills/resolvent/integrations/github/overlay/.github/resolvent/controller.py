@@ -30,6 +30,7 @@ RUN_PATH = re.compile(r"input-artefacts/(RUN-[0-9a-f]{32})\.json\Z")
 EDITION_FILE = re.compile(r"input-artefacts/editions/(RUN-[0-9a-f]{32})/([1-9][0-9]*)(\.json|\.part-[0-9]+)\Z")
 RUN_PART = re.compile(r"input-artefacts/(RUN-[0-9a-f]{32})\.part-[0-9]+\Z")
 SHA = re.compile(r"[0-9a-f]{40}\Z")
+EDITION_PROTOCOLS = ("1.4",)
 STATE_MARKER = "<!-- resolvent-followup-state:v1\n"
 HERE = Path(__file__).resolve().parent
 WRITER_CREDENTIALS = ("GH_TOKEN", "GITHUB_TOKEN", "RESOLVENT_WRITER_TOKEN", "RESOLVENT_STATE_KEY", "RESOLVENT_APP_PRIVATE_KEY", "GH_APP_PRIVATE_KEY")
@@ -361,8 +362,8 @@ def edition_number(record):
 
 def later_edition(api, head, base, contribution_path):
     """The edition number `contribution_path` sends at `head` as a later edition of the run admitted at `base`, or the
-    reason it is not one: it must be a protocol 1.4 contribution numbered one above the admitted edition and naming
-    the canonical digest of that edition in `edition.replaces_sha256`."""
+    reason it is not one: it must be a protocol 1.4 or later contribution numbered one above the admitted edition and
+    naming the canonical digest of that edition in `edition.replaces_sha256`."""
     def read(sha):
         try:
             return strict_json(api.file(sha, contribution_path, limit=MAX_CONTRIBUTION))
@@ -381,12 +382,12 @@ def later_edition(api, head, base, contribution_path):
     if "multipart_version" in admitted or "multipart_version" in sent:
         return None, (f"{contribution_path} is a run split into parts; a later edition of a split run is not "
                       "supported yet (autonomio/resolvent#93)")
-    if sent.get("schema_version") != "1.4":
+    if sent.get("schema_version") not in EDITION_PROTOCOLS:
         return None, (f"{contribution_path} changes an existing run under protocol {sent.get('schema_version')}; only "
-                      "a protocol 1.4 later edition may change a run. A correction of a run under 1.0 to 1.3 is "
-                      "sent as a new run linked by parent_run_id")
-    if admitted.get("schema_version") != "1.4":
-        return None, (f"{contribution_path} sends a 1.4 edition of a run admitted under protocol "
+                      "a later edition under protocol 1.4 or later may change a run. A correction of a run under 1.0 "
+                      "to 1.3 is sent as a new run linked by parent_run_id")
+    if admitted.get("schema_version") not in EDITION_PROTOCOLS:
+        return None, (f"{contribution_path} sends a {sent['schema_version']} edition of a run admitted under protocol "
                       f"{admitted.get('schema_version')}, which is not supported yet (autonomio/resolvent#100)")
     number, previous = edition_number(sent), edition_number(admitted)
     if type(number) is not int or type(previous) is not int or number != previous + 1:

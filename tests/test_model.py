@@ -54,7 +54,7 @@ def decisions(p,action='accept'):
          'connection_review':({c['id']:{'considered_claim_ids':[],'outcome':'no_justified_connection','reason':'Synthetic isolated fixture.'} for c in p['claims']} if action in ('accept','merge') else {}),'follow_up_gaps':[]}
 def state_for(p):
     state = {f"input-artefacts/{p['id']}.json": p}
-    if p.get('schema_version') == '1.4':
+    if model.keeps_editions(p):
         state[model.edition_path('edition', p['id'], model.edition_number(p))] = p
     return state
 

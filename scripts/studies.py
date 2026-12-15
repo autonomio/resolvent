@@ -1,4 +1,4 @@
-"""Study records and claim envelopes (schema 1.4) on their way into the canonical model.
+"""Study records and claim envelopes (schema 1.4 and later) on their way into the canonical model.
 
 A contribution names a study by a key it already has; the canonical model names it by a study record ID
 (`T-…`). Claims point to that ID, so a study's assigned key can change later without rewriting any claim.

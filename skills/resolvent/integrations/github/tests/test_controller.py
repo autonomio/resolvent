@@ -1281,7 +1281,7 @@ class LaterEditionCollectionTests(unittest.TestCase):
     def test_a_modified_run_under_an_earlier_protocol_is_refused(self):
         api = LaterEditionAPI()
         api.sent = {"id": RUN, "schema_version": "1.3", "claims": []}
-        self.refused(api, "under protocol 1.3", "only a protocol 1.4 later edition", "parent_run_id")
+        self.refused(api, "under protocol 1.3", "only a later edition under protocol 1.4 or later", "parent_run_id")
         api = LaterEditionAPI(admitted={"id": RUN, "schema_version": "1.0", "claims": []})
         self.refused(api, "admitted under protocol 1.0", "autonomio/resolvent#100")
 
