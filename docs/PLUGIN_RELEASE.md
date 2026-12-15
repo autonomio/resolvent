@@ -1,6 +1,6 @@
 # Resolvent plugin releases
 
-Resolvent 1.9.0 is the generic Autonomio plugin. The developer and website are
+Resolvent 1.10.0 is the generic Autonomio plugin. The developer and website are
 Autonomio and https://autonom.io. Its description identifies the supported task:
 update a Resolvent world model in a GitHub repository the user can access from
 the chat where the plugin is invoked.
@@ -51,7 +51,7 @@ repository operations remain in the invoking host or local session.
 - `.claude-plugin/marketplace.json`: local Claude catalog.
 - `assets/resolvent.svg` and `assets/resolvent.png`: original icon and directory PNG.
 - `docs/PLUGIN_README.md`: standalone README included in each plugin package.
-- `dist/chatgpt/resolvent-1.9.0.zip` and `dist/claude/resolvent-1.9.0.zip`: identical
+- `dist/chatgpt/resolvent-1.10.0.zip` and `dist/claude/resolvent-1.10.0.zip`: identical
   self-contained plugin distributions, with both host manifests.
 - `dist/plugin/resolvent/`: standalone local catalog source, generated from the same files.
 - `dist/resolvent.zip`: optional standalone Claude skill compatibility artifact.
@@ -116,7 +116,7 @@ The user authorized development/testing of a fixed client with future reviewed
 Autonomio workflow references on 2026-10-25. This does not establish public-directory
 acceptance or authorize unrelated repository access. The installed client fixes
 intent, destination, privacy and review boundaries. Its bundled contribution and
-1.0 through 1.4 schema references remain a compatibility baseline; the selected world's
+1.0 through 1.5 schema references remain a compatibility baseline; the selected world's
 approved current contracts and supported live guidance govern operational details.
 
 `workflows/resolvent/workflow.json` declares workflow version, entrypoint and client
@@ -558,3 +558,30 @@ edition without the controller. New runs are unaffected.
 
 Core 1.19.0 carries the updated controller; admission and validation are unchanged
 from 1.18.0. Core 1.19.1 changes only these release notes.
+
+## Protocol 1.5 (core 1.20.0)
+
+Core 1.20.0 defines and accepts contribution protocol 1.5, which adds two fields
+to 1.4 and changes nothing else. A group comparison may carry the effect
+`estimate` its claim's statement states: a `measure` (risk ratio, odds ratio,
+hazard ratio, risk difference, mean difference, standardized mean difference,
+ratio of means, or another by name), a `value`, and an optional `interval` with
+its `level`, `low` and `high`, each a number with its decimal and optional span.
+A stated test's `comparison` may be `=`, `<`, `>`, `≤` or `≥`. The submission
+schema refuses both additions under 1.0 to 1.4, so every 1.4 submission
+validates as before. The submission schema, the contract registry's submission
+protocol versions and the public workflow MCP's world protocols list 1.0 through
+1.5, and the ingestion contract records what 1.5 adds. The canonical claim schema
+keeps the estimate and the wider comparisons.
+
+A 1.5 contribution keeps editions, study records and envelopes exactly as a 1.4
+one does: admission, the edition copies, the delta check and plugin 1.10.0's
+GitHub controller treat both alike. The editions of one run may move between
+1.4 and 1.5 in either direction, and an edition that only adds an estimate to a
+claim is a new edition of the same claim. Estimate spans are checked against the
+statement like every other envelope number. A world accepts 1.5 when it adopts
+this core; to pick up a later 1.5 edition, a knowledge repository updates its
+installed controller as described for plugin 1.9.0. Plugin 1.10.0 bundles the
+updated schema, names 1.5 in its submission and contribution guidance and
+rebuilds both host packages. The fixed client protocol and live workflow remain
+at 1.0 and 1.0.3.

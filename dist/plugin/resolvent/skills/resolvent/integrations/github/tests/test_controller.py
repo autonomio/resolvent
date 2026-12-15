@@ -1247,6 +1247,17 @@ class LaterEditionCollectionTests(unittest.TestCase):
         self.assertEqual(decision["allowed_path"], PATH)
         self.assertEqual(decision["status"], "WAITING_REVIEW", decision["reason"])
 
+    def test_a_later_edition_under_1_5_is_picked_up_after_1_4_and_before_it(self):
+        for admitted, sent in (("1.4", "1.5"), ("1.5", "1.5"), ("1.5", "1.4")):
+            with self.subTest(admitted=admitted, sent=sent):
+                api = LaterEditionAPI()
+                api.admitted["schema_version"] = admitted
+                api.sent["schema_version"] = sent
+                api.sent["edition"]["replaces_sha256"] = c.digest(api.admitted)
+                observation, decision = self.observed(api)
+                self.assertEqual((observation["edition"], observation["edition_problem"]), (2, None))
+                self.assertEqual(decision["status"], "WAITING_REVIEW", decision["reason"])
+
     def test_a_later_edition_waits_for_its_edition_closure(self):
         api = LaterEditionAPI()
         api.closure_content = None
@@ -1281,7 +1292,7 @@ class LaterEditionCollectionTests(unittest.TestCase):
     def test_a_modified_run_under_an_earlier_protocol_is_refused(self):
         api = LaterEditionAPI()
         api.sent = {"id": RUN, "schema_version": "1.3", "claims": []}
-        self.refused(api, "under protocol 1.3", "only a protocol 1.4 later edition", "parent_run_id")
+        self.refused(api, "under protocol 1.3", "only a later edition under protocol 1.4 or later", "parent_run_id")
         api = LaterEditionAPI(admitted={"id": RUN, "schema_version": "1.0", "claims": []})
         self.refused(api, "admitted under protocol 1.0", "autonomio/resolvent#100")
 
