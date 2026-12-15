@@ -580,7 +580,9 @@ one does: admission, the edition copies, the delta check and plugin 1.10.0's
 GitHub controller treat both alike. The editions of one run may move between
 1.4 and 1.5 in either direction, and an edition that only adds an estimate to a
 claim changes its envelope like any other envelope change: the claim keeps its ID
-when this run alone holds it, and otherwise the run moves to a new linked claim. Estimate spans are checked against the
+when this run alone holds it, and otherwise the run moves to a new linked claim. A risk, odds or hazard ratio or a ratio of
+means must lie above 0 with both bounds, as a standard deviation must not be
+negative. Estimate spans are checked against the
 statement like every other envelope number. A world accepts 1.5 when it adopts
 this core; to pick up a later 1.5 edition, a knowledge repository updates its
 installed controller as described for plugin 1.9.0. Plugin 1.10.0 bundles the
