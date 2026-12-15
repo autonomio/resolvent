@@ -108,6 +108,28 @@ class EstimateSchemaTests(unittest.TestCase):
                     with self.assertRaisesRegex(Invalid, f'confidence level of {level} is outside 0 to 100'):
                         envelopes.check_numbers(envelope)
 
+    def test_a_ratio_estimate_and_its_bounds_lie_above_0(self):
+        bare = estimate()
+        for measure in ('risk_ratio', 'odds_ratio', 'hazard_ratio', 'ratio_of_means'):
+            for field, found in (('value', dict(bare, value={'decimal': '0'})),
+                                 ('value', dict(bare, value={'decimal': '-0.41'})),
+                                 ('interval low', dict(bare, interval=dict(bare['interval'], low={'decimal': '-1'}))),
+                                 ('interval low', dict(bare, interval=dict(bare['interval'], low={'decimal': '-0.9'},
+                                                                           high={'decimal': '0'})))):
+                with self.subTest(measure=measure, field=field, found=found):
+                    claim = stated(value=compared(estimate=dict(found, measure=measure)))['claims'][0]
+                    with self.assertRaisesRegex(Invalid, rf"{claim['id']}: its {measure.replace('_', ' ')} "
+                                                         rf"estimate's {field} -?[0-9.]+ is not above 0"):
+                        envelopes.check_numbers(claim)
+            envelopes.check_numbers(stated(value=compared(estimate=dict(bare, measure=measure)))['claims'][0])
+
+    def test_a_difference_estimate_may_be_0_or_below(self):
+        for measure in ('risk_difference', 'mean_difference', 'standardized_mean_difference', {'other': 'NNT'}):
+            with self.subTest(measure=measure):
+                found = dict(estimate(), measure=measure, value={'decimal': '-0.41'},
+                             interval={'level': {'decimal': '95'}, 'low': {'decimal': '-0.9'}, 'high': {'decimal': '0'}})
+                envelopes.check_numbers(stated(value=compared(estimate=found))['claims'][0])
+
     def test_only_a_group_comparison_carries_an_estimate(self):
         value = {'type': 'quantitative', 'number': spanned('0.41'), 'estimate': estimate()}
         self.assertTrue(errors(stated(value=value)))

@@ -72,6 +72,7 @@ def check_spans(claim: dict) -> None:
 
 NON_NEGATIVE = ('events', 'total', 'sd', 'size')
 SCALE = {'fraction': Fraction(1), 'percent': Fraction(100)}
+RATIOS = ('risk_ratio', 'odds_ratio', 'hazard_ratio', 'ratio_of_means')
 
 
 def _value(node: Any) -> Fraction | None:
@@ -129,13 +130,22 @@ def _check_sample_sizes(claim: dict) -> None:
 def check_numbers(claim: dict) -> None:
     """Every low is at most its high and every minimum at most its maximum; a confidence level lies above 0 and at
     most 100; a standard deviation or error, a dose, duration, age or sample size, and a group's events, total, SD and
-    size are never negative; a binary group's proportion lies within its scale; and groups have distinct names."""
+    size are never negative; a binary group's proportion lies within its scale; groups have distinct names; and a ratio estimate's value
+    and interval low, and so its high, are above 0."""
     _ordered(claim['envelope'], claim['id'])
     value = (claim['envelope'].get('assertion') or {}).get('value')
     if not isinstance(value, dict) or value.get('type') != 'group_comparison':
         return
     names = [group['name'] for group in value['groups'] if 'name' in group]
     model.no_duplicates(names, f"{claim['id']}: group comparison names")
+    estimate = value.get('estimate', {})
+    if estimate.get('measure') in RATIOS:
+        interval = estimate.get('interval', {})
+        for field, number in (('value', estimate.get('value')), ('interval low', interval.get('low'))):
+            found = _value(number)
+            model.fail(found is None or found > 0,
+                       f"{claim['id']}: its {estimate['measure'].replace('_', ' ')} estimate's {field} "
+                       f"{number['decimal'] if found is not None else ''} is not above 0")
     for index, group in enumerate(value['groups'], 1):
         for name in NON_NEGATIVE:
             found = _value(group.get(name))
