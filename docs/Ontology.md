@@ -480,8 +480,10 @@ evidence without changing the last 1.4 or later edition recorded on the claim.
 
 The editions of one run may move between 1.4 and 1.5 in either direction: each
 edition is checked under its own version. An edition that only adds an estimate
-or a wider comparison to a claim is a new edition of the same claim, which keeps
-its ID and its earlier envelope in `history`.
+or a wider comparison changes the claim's envelope like any other envelope change:
+a claim held by this run alone keeps its ID and its earlier envelope in `history`;
+a claim other runs also support stays as they hold it, and this run moves to a new
+claim linked to it.
 
 A later edition treats each claim the run sent before as follows:
 

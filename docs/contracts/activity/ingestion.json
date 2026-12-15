@@ -77,7 +77,7 @@
     "optional": true,
     "estimate": "a group comparison may carry the effect estimate its claim states: the measure (risk ratio, odds ratio, hazard ratio, risk difference, mean difference, standardized mean difference, ratio of means, or another named one), the value, and the interval with its level, low and high when stated; each number has its decimal and may have its span in the statement; it is absent when the claim states none",
     "test_comparisons": "a stated test compares its value with =, <, >, ≤ or ≥; 1.0 to 1.4 keep = and <",
-    "editions": "1.5 keeps editions, studies and envelopes as 1.4 does; an edition that only adds an estimate or a comparison to a claim is a new edition of the same claim, and the editions of one run may move between 1.4 and 1.5",
+    "editions": "1.5 keeps editions, studies and envelopes as 1.4 does; an edition that only adds an estimate or a comparison changes the claim's envelope like any other envelope change: the claim keeps its ID when this run alone holds it, and otherwise the run moves to a new linked claim; and the editions of one run may move between 1.4 and 1.5",
     "review": "ordinary admission and independent review, or mechanical admission without review for a verified contribution where the world opts in"
   },
   "write_interface": {
