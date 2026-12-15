@@ -697,7 +697,8 @@ later core changes the worth rules: core 1.21.0's time point matching can count
 an entry for another analysis population that earlier matched nothing. The
 world stays valid. Until a reassessment changes its grade, the claim counts as
 medium: query views, searches, the research index, research-state exports and the
-information ledger give it as medium, and its current assessment carries
+information ledger of the current records give it as medium, while the ledger of
+a past revision measures it as recorded then, and its current assessment carries
 `awaiting_reassessment` with the recorded grade, the grade it counts as, the
 reason and its worth with the numbers behind it. The maintenance queue lists it.
 The next admission lowers it to medium through a reassessment operation in its

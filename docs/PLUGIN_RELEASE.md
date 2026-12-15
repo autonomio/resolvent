@@ -612,7 +612,8 @@ shared counts that matched nothing under core 1.20.0, and where a pair then
 falls under another analysis population, a claim admitted at low can now be
 worth less than 1.8 with no record changing. Such a world stays valid. Until a
 reassessment, the claim counts as medium in queries, searches, the research
-index, research-state exports and the information ledger, its current assessment
+index, research-state exports and the information ledger of the current records
+(a past revision's ledger keeps its grade as recorded then), its current assessment
 shows `awaiting_reassessment` with its new worth and the numbers behind it, and
 maintenance lists it. The next admission lowers it to medium through a
 reassessment operation. A change that writes a claim at low still needs a worth
