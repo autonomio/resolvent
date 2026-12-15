@@ -1247,6 +1247,17 @@ class LaterEditionCollectionTests(unittest.TestCase):
         self.assertEqual(decision["allowed_path"], PATH)
         self.assertEqual(decision["status"], "WAITING_REVIEW", decision["reason"])
 
+    def test_a_later_edition_under_1_5_is_picked_up_after_1_4_and_before_it(self):
+        for admitted, sent in (("1.4", "1.5"), ("1.5", "1.5"), ("1.5", "1.4")):
+            with self.subTest(admitted=admitted, sent=sent):
+                api = LaterEditionAPI()
+                api.admitted["schema_version"] = admitted
+                api.sent["schema_version"] = sent
+                api.sent["edition"]["replaces_sha256"] = c.digest(api.admitted)
+                observation, decision = self.observed(api)
+                self.assertEqual((observation["edition"], observation["edition_problem"]), (2, None))
+                self.assertEqual(decision["status"], "WAITING_REVIEW", decision["reason"])
+
     def test_a_later_edition_waits_for_its_edition_closure(self):
         api = LaterEditionAPI()
         api.closure_content = None

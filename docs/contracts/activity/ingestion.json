@@ -2,7 +2,7 @@
   "activity_type": "ingestion",
   "kind": "mutation_pathway",
   "purpose": "deterministic_normalized_input_to_world_model_transformation",
-  "version": "1.5",
+  "version": "1.6",
   "profile": "autonomio_resolvent_template",
   "schema": "docs/schemas/submission.schema.json",
   "required_context_paths": [
@@ -70,6 +70,14 @@
     "studies": "each study a contribution names is stored once as a study record and matched across runs by its identifiers",
     "worth": "a low-uncertainty claim whose envelope names its studies needs a worth of at least 1.8, computed exactly from the count each pair of studies shares and both studies' sizes",
     "editions": "a later edition of the same run replaces the one before it once that edition is closed; the producer sends only the contribution, admission writes the copy of each edition it admits byte for byte, and every edition and its closure are kept",
+    "review": "ordinary admission and independent review, or mechanical admission without review for a verified contribution where the world opts in"
+  },
+  "effect_estimates": {
+    "submission_protocol_version": "1.5",
+    "optional": true,
+    "estimate": "a group comparison may carry the effect estimate its claim states: the measure (risk ratio, odds ratio, hazard ratio, risk difference, mean difference, standardized mean difference, ratio of means, or another named one), the value, and the interval with its level, low and high when stated; each number has its decimal and may have its span in the statement; it is absent when the claim states none",
+    "test_comparisons": "a stated test compares its value with =, <, >, ≤ or ≥; 1.0 to 1.4 keep = and <",
+    "editions": "1.5 keeps editions, studies and envelopes as 1.4 does; an edition that only adds an estimate or a comparison to a claim is a new edition of the same claim, and the editions of one run may move between 1.4 and 1.5",
     "review": "ordinary admission and independent review, or mechanical admission without review for a verified contribution where the world opts in"
   },
   "write_interface": {

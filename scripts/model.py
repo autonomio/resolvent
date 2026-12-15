@@ -207,7 +207,7 @@ def family(path: str) -> str:
     raise Invalid(f"Unexpected data path: {path}")
 
 
-EDITION_PROTOCOLS = ('1.4',)
+EDITION_PROTOCOLS = ('1.4', '1.5')
 
 
 def keeps_editions(record: dict) -> bool:
