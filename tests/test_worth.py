@@ -483,6 +483,20 @@ class LowUncertaintyTests(unittest.TestCase):
         self.assertEqual(list(information.ledger(information.counted(missing))['by_uncertainty']), ['medium'])
         with self.assertRaisesRegex(Invalid, 'worth of at least 1.8, and its studies are worth 1.5385'):
             maintain(state, [reassessment(state, [cid], 'low')], seeds=[cid])
+        with mock.patch('scripts.studies.matches_outcome', earlier_rule), mock.patch('scripts.worth.matches_outcome', earlier_rule):
+            prepared, _, _ = maintain(state, [reassessment(state, [cid], 'low')], seeds=[cid])
+        self.assertEqual(prepared[f'claims/{cid}.yaml']['uncertainty'], 'low')
+        with self.assertRaisesRegex(Invalid, 'worth of at least 1.8, and its studies are worth 1.5385'):
+            delta(state, prepared)
+
+        resent = copy.deepcopy(p)
+        resent['id'] = 'RUN-' + '4' * 32
+        resent['claims'][0]['uncertainty'] = 'medium'
+        joined = admit(copy.deepcopy(state), resent)
+        validate_state(joined, ROOT, True)
+        delta(state, joined)
+        self.assertEqual([c['id'] for c in records(joined, 'claims')], [cid])
+        self.assertEqual(joined[f'claims/{cid}.yaml']['uncertainty'], 'medium')
 
         later = enveloped('3' * 32)
         later['claims'][0].update(statement=later['claims'][0]['statement'] + ' Unrelated.', uncertainty='high')

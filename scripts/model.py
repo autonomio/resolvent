@@ -1050,19 +1050,26 @@ def validate_delta(root: Path, base: Path, current: dict[str, dict], policy_root
         if path in current and family(path) == 'claims' and path in old:
             if old[path]['uncertainty'] != current[path]['uncertainty']:
                 fail(current[path]['id'] in new_assessments, 'Uncertainty changes require an explicit reassessment')
+    from scripts.model_operations import check_reassessment_subjects, current_assessments, operation_records
+    old_ops, proposed_ops = operation_records(old), operation_records(current)
+    old_current = current_assessments(old_ops)
+    new_refs = set(proposed_ops) - set(old_ops)
+    reassessed_low = {subject for ref in new_refs if proposed_ops[ref]['kind'] == 'reassessment'
+                      and proposed_ops[ref].get('uncertainty') == 'low' for subject in proposed_ops[ref]['subject_ids']}
     written_claims = [current[path] for path in data_changes if path in current and family(path) == 'claims'
                       and (path not in old or old[path]['uncertainty'] != 'low'
-                           or old[path].get('envelope') != current[path].get('envelope'))]
+                           or old[path].get('state') != current[path].get('state')
+                           or old[path].get('envelope') != current[path].get('envelope')
+                           or current[path]['id'] in reassessed_low)]
+    written_ids = {claim['id'] for claim in written_claims}
+    current_claims = indexes(current).get('claims', {})
+    written_claims += [current_claims[cid] for cid in sorted(reassessed_low - written_ids) if cid in current_claims]
     if written_claims:
         current_index = indexes(current)
         current_studies = {i: studies.counted(record) for i, record in current_index.get('studies', {}).items()}
         current_owners = studies.owners(current_index.get('studies', {}))
         for claim in written_claims:
             studies.check_worth_floor(claim, current_studies, current_owners)
-    from scripts.model_operations import check_reassessment_subjects, current_assessments, operation_records
-    old_ops, proposed_ops = operation_records(old), operation_records(current)
-    old_current = current_assessments(old_ops)
-    new_refs = set(proposed_ops) - set(old_ops)
     for path in data_changes:
         if family(path) == 'maintenance' and path in current and current[path]['status'] == 'completed':
             from scripts.gap_finder import reviewed_editions
