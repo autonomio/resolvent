@@ -272,22 +272,30 @@ def lowered_claims(claims: dict[str, dict], studies: dict[str, dict]) -> list[st
     return lowered
 
 
-def check_low(claim: dict, records: dict[str, list[dict]], resolve: dict[str, str], independent: bool,
-              lacking: str, refuse_worth: bool = True) -> None:
-    """A low-uncertainty claim whose envelope names its studies needs a worth of at least 1.8; one whose studies are
-    unstated cannot be low; any other keeps the rule of independent evidence. With refuse_worth False, as for a
-    contribution's own records, a worth below 1.8 is left to admission, which holds the claim at medium."""
+def check_low_basis(claim: dict, independent: bool, lacking: str) -> bool:
+    """Whether a low-uncertainty claim is judged on its studies' worth: one whose envelope names its studies is; one
+    whose studies are unstated cannot be low; any other keeps the rule of independent evidence. A contribution's own
+    records are checked only this far, and admission holds a claim they put below a worth of 1.8 at medium."""
     if claim['uncertainty'] != 'low':
-        return
+        return False
     design = claim.get('envelope', {}).get('design')
     if design is None:
         model.fail(independent, f"{claim['id']}: {lacking}")
-    elif 'state' in design:
-        model.fail(False, f"{claim['id']}: low uncertainty needs its studies known, and design is {design['state']}")
-    else:
-        found = worth(design['study_ids'], claim['envelope'].get('outcome'), records, resolve)
-        if refuse_worth and not found.at_least(LOW_FLOOR):
-            shown = f"{float(found.approximate()):.4f}"
-            if shown == '1.8000':
-                shown = 'just under 1.8'
-            raise model.Invalid(f"{claim['id']}: low uncertainty needs a worth of at least 1.8, and its studies are worth {shown}")
+        return False
+    model.fail('state' not in design,
+               f"{claim['id']}: low uncertainty needs its studies known, and design is {design.get('state')}")
+    return True
+
+
+def check_low(claim: dict, records: dict[str, list[dict]], resolve: dict[str, str], independent: bool,
+              lacking: str) -> None:
+    """A low-uncertainty claim whose envelope names its studies needs a worth of at least 1.8, besides the rules of
+    check_low_basis."""
+    if not check_low_basis(claim, independent, lacking):
+        return
+    found = worth(claim['envelope']['design']['study_ids'], claim['envelope'].get('outcome'), records, resolve)
+    if not found.at_least(LOW_FLOOR):
+        shown = f"{float(found.approximate()):.4f}"
+        if shown == '1.8000':
+            shown = 'just under 1.8'
+        raise model.Invalid(f"{claim['id']}: low uncertainty needs a worth of at least 1.8, and its studies are worth {shown}")

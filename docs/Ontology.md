@@ -628,7 +628,10 @@ highest correlation any of them gives and is flagged for review. A pair whose
 shared count for the outcome is unknown has a correlation of 1 and is worth 1 until
 the count is known. The count is treated as unknown when an entry marks it or
 either size unknown, when the link has no entry for the outcome, and for every pair
-when the envelope does not state its outcome's name and time point. One exception
+when the envelope does not state its outcome's name and time point. A typed time
+point with any part unstated, its start included, is not stated for this rule:
+it matches entries with the same value and unit, but two of its studies with no
+link between them count as unknown rather than independent. One exception
 applies when a matching entry gives either size as zero. The groups then share
 no participants, even if the other size or the shared count is unknown, and the
 correlation is zero. A shared count larger than either size is invalid.

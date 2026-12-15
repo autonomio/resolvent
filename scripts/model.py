@@ -398,14 +398,13 @@ def validate_submission(p: dict, existing: dict[str, dict], existing_sources: di
                      f"{e['id']}: independent evidence needs an inspected, addressable external source")
     studies.check_studies(p)
     local_studies = {s['id']: [s] for s in p.get('studies', [])}
-    local_keys = {key: s['id'] for s in p.get('studies', []) for key in studies.identifier_keys(s)}
     for c in p["claims"]:
         check_temporal(c)
         no_duplicates(c["evidence_ids"], c["id"] + ".evidence_ids")
         fail(set(c["evidence_ids"]) <= local["evidence"], f"{c['id']}: unresolved evidence")
         envelopes.check(c, local_studies.keys(), sources.keys())
-        studies.check_low(c, local_studies, local_keys, any(evidence[e]['independent'] for e in c['evidence_ids']),
-                  'low uncertainty requires independent inspected evidence in the contribution', refuse_worth=False)
+        studies.check_low_basis(c, any(evidence[e]['independent'] for e in c['evidence_ids']),
+                                'low uncertainty requires independent inspected evidence in the contribution')
     for r in p["connectors"]:
         fail(r["from"] in known_claims and r["to"] in known_claims, f"{r['id']}: unknown connector endpoint")
         fail(r["from"] != r["to"], f"{r['id']}: self-connector")
