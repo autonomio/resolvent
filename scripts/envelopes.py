@@ -93,8 +93,11 @@ def _ordered(node: Any, claim_id: str) -> None:
     if kind in ('standard_deviation', 'standard_error'):
         number = _value(node.get('number'))
         model.fail(number is None or number >= 0, f"{claim_id}: a {kind.replace('_', ' ')} is negative")
-    if kind == 'confidence_interval' and isinstance(node.get('level'), str):
-        model.fail(0 < Fraction(node['level']) <= 100, f"{claim_id}: a confidence level of {node['level']} is outside 0 to 100")
+    level = node.get('level') if kind == 'confidence_interval' and isinstance(node.get('level'), str) else None
+    if level is None and _value(node.get('level')) is not None:
+        level = node['level']['decimal']
+    if level is not None:
+        model.fail(0 < Fraction(level) <= 100, f"{claim_id}: a confidence level of {level} is outside 0 to 100")
     if kind in ('dose', 'duration', 'age', 'sample_size'):
         for name in ('value', 'low', 'high'):
             found = _value(node.get(name))

@@ -10,6 +10,7 @@ from test_claim_envelope import SCHEMA, envelope, errors, submission
 from test_envelope_admission import enveloped
 from test_model import ROOT, state_for
 
+from scripts import envelopes
 from scripts.model import EDITION_PROTOCOLS, Invalid, keeps_editions, validate_state
 
 STATEMENT = 'Infections fell in 20/119 versus 49/118 children, risk ratio 0.41 (98.6% CI 0.23–0.71), P>0.05.'
@@ -95,6 +96,17 @@ class EstimateSchemaTests(unittest.TestCase):
             with self.subTest(state):
                 found = dict(bare, interval=dict(bare['interval'], level={'state': state, 'note': 'Not stated.'}))
                 self.assertFalse(errors(stated(value=compared(estimate=found))))
+
+    def test_an_interval_level_lies_above_0_and_at_most_100(self):
+        for level, admitted in (('98.6', True), ('100', True), ('0', False), ('150', False), ('-95', False), ('100.5', False)):
+            with self.subTest(level):
+                found = dict(estimate(), interval=dict(estimate()['interval'], level={'decimal': level}))
+                envelope = stated(value=compared(estimate=found))['claims'][0]
+                if admitted:
+                    envelopes.check_numbers(envelope)
+                else:
+                    with self.assertRaisesRegex(Invalid, f'confidence level of {level} is outside 0 to 100'):
+                        envelopes.check_numbers(envelope)
 
     def test_only_a_group_comparison_carries_an_estimate(self):
         value = {'type': 'quantitative', 'number': spanned('0.41'), 'estimate': estimate()}
