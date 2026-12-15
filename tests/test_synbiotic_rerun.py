@@ -11,7 +11,7 @@ from pathlib import Path
 from test_claim_envelope import schema_validator
 from test_model import ROOT, state_for, write_state
 
-from scripts.model import Invalid, digest, edition_path, validate_delta, validate_state
+from scripts.model import digest, edition_path, validate_delta, validate_state
 from scripts import verified_admission
 from scripts.verified_admission import plan_verified, verified
 
