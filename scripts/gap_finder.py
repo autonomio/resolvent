@@ -40,7 +40,8 @@ def recent_workset(root: Path, hours: int = 24, now: datetime | None = None) -> 
 
 def awaiting_reassessment(state: dict) -> dict[str, str]:
     """Claims an admission held at medium because their worth fell below 1.8, with why, until maintenance reviews them
-    or a later reassessment replaces the admission's."""
+    or a later reassessment replaces the admission's; and claims recorded at low that the current worth rules put
+    below 1.8, which count as medium until a reassessment changes their grade."""
     from scripts.model_operations import current_assessments, operation_records
     current = current_assessments(operation_records(state))
     idx = indexes(state)
@@ -56,6 +57,10 @@ def awaiting_reassessment(state: dict) -> dict[str, str]:
                 waiting[claim_id] = (f"{claim_id}: held at medium because run {item['submission_id']} edition "
                                      f"{item['edition']} put its studies at a worth of {item['worth']['decimal']}; "
                                      'reassess its uncertainty')
+    from scripts.studies import held_low
+    for claim_id, held in held_low(idx.get('claims', {}), idx.get('studies', {})).items():
+        waiting.setdefault(claim_id, f"{claim_id}: recorded at low, but under the current worth rules its studies are "
+                                     f"worth {held['worth']['decimal']}; it counts as medium until reassessed")
     return waiting
 
 

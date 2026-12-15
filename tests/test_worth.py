@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import unittest
 from unittest import mock
@@ -174,6 +175,11 @@ def held(p):
     return state, claim, item
 
 
+def fixture_records(state):
+    groups = ('claims', 'evidence', 'sources', 'graph', 'questions', 'studies')
+    return {group: {r['id']: r for k, r in state.items() if k.startswith(group + '/')} for group in groups}
+
+
 def combined_records():
     first = two_studies(30)
     first['claims'][0]['uncertainty'] = 'high'
@@ -345,15 +351,16 @@ class LowUncertaintyTests(unittest.TestCase):
                 self.assertIsNone(item['operation_id'])
                 self.assertIn(claim['id'], awaiting_reassessment(state))
 
-    def test_a_stored_low_claim_below_the_floor_is_refused_without_rounding_worth_up(self):
+    def test_a_reassessment_to_low_below_the_floor_is_refused_without_rounding_worth_up(self):
+        from test_model_operations import maintain, reassessment
+
         for shared, sizes, shown in ((12, (100, 100), '1.7857'), (16, (200, 100), '1.7967'),
                                      (11112, (100000, 100000), 'just under 1.8')):
             p = two_studies(shared)
             p['studies'][0]['sharing'][0]['outcomes'][0].update(size=sizes[0], other_size=sizes[1])
             state, claim, _ = held(p)
-            state[f"claims/{claim['id']}.yaml"] = dict(claim, uncertainty='low')
             with self.subTest(shared=shared), self.assertRaises(Invalid) as error:
-                validate_state(state, ROOT, True)
+                maintain(state, [reassessment(state, [claim['id']], 'low')], seeds=[claim['id']])
             self.assertTrue(str(error.exception).endswith(f'worth of at least 1.8, and its studies are worth {shown}'),
                             str(error.exception))
 
@@ -412,6 +419,74 @@ class LowUncertaintyTests(unittest.TestCase):
         s[path]['records'].append(copy.deepcopy(s[path]['records'][0]))
         with self.assertRaisesRegex(Invalid, r'Duplicate entries in T-[0-9a-f]{32}\.records'):
             validate_state(s, ROOT, True)
+
+    def test_a_low_claim_an_upgrade_puts_below_the_floor_counts_as_medium_until_the_next_admission_lowers_it(self):
+        from scripts import information
+        from test_editions import delta
+        from test_model_operations import maintain, reassessment
+
+        def earlier_rule(entry, outcome):
+            identity = entry['outcome']
+            return (identity['name'] == outcome.get('name') and isinstance(identity['time_point'], str)
+                    and identity['time_point'] == outcome.get('time_point')
+                    and identity.get('measurement') in (None, outcome.get('measurement')))
+
+        p = two_studies(10)
+        p['questions'] = [{'id': 'q1', 'question': 'Synthetic question?', 'claim_ids': ['c1']}]
+        entries = p['studies'][0]['sharing'][0]['outcomes']
+        entries[0]['analysis_population'] = 'per_protocol'
+        entries.append(dict(copy.deepcopy(entries[0]), analysis_population='intention_to_treat', shared=30))
+        entries[1]['outcome'] = dict(entries[1]['outcome'], time_point='12 Weeks')
+        with mock.patch('scripts.studies.matches_outcome', earlier_rule), mock.patch('scripts.worth.matches_outcome', earlier_rule):
+            state = admitted(p)
+        [claim] = records(state, 'claims')
+        cid = claim['id']
+        self.assertEqual(claim['uncertainty'], 'low')
+        validate_state(state, ROOT, True)
+        self.assertIn('current worth rules', awaiting_reassessment(state)[cid])
+
+        fixture = QueryFixture(state)
+        self.addCleanup(fixture.temp.cleanup)
+        query = fixture.query
+        view = query.lookup(cid)
+        held = view['current_assessment']['awaiting_reassessment']
+        self.assertEqual((view['record']['uncertainty'], view['current_assessment']['uncertainty']), ('medium', 'medium'))
+        self.assertEqual((held['recorded_uncertainty'], held['counts_as']), ('low', 'medium'))
+        self.assertEqual((held['worth']['decimal'], held['worth']['pairs'][0]['shared']), ('1.5385', 30))
+        self.assertEqual(query.search(uncertainty='low')['total'], 0)
+        self.assertEqual(query.search(uncertainty='medium')['total'], 1)
+        qid, = query.records['questions']
+        exported = query.research_state(qid, repository='example/world', complete=True)
+        jsonschema.validate(exported, RESEARCH_STATE)
+        self.assertEqual(exported['claims'][0]['uncertainty'], 'medium')
+        self.assertEqual(exported['assessments'][cid]['awaiting_reassessment'], held)
+        from scripts.research_index import HEADER, ScopedResearch
+        from test_pinned_package import Packages
+
+        packages = Packages(state, scoped=True)
+        self.addCleanup(packages.temp.cleanup)
+        index_pin = hashlib.sha256((packages.pinned_dir / HEADER).read_bytes()).hexdigest()
+        scoped = ScopedResearch(packages.pinned_dir, packages.pin, index_pin)
+        scoped.source_repo = packages.repo
+        for reader in (packages.pinned, scoped):
+            with self.subTest(reader=type(reader).__name__):
+                pinned = reader.research_state(qid, repository='example/world', complete=True)
+                self.assertEqual(pinned['claims'][0]['uncertainty'], 'medium')
+                self.assertEqual(pinned['assessments'][cid]['awaiting_reassessment'], held)
+        self.assertEqual(list(information.ledger(fixture_records(state))['by_uncertainty']), ['medium'])
+        with self.assertRaisesRegex(Invalid, 'worth of at least 1.8, and its studies are worth 1.5385'):
+            maintain(state, [reassessment(state, [cid], 'low')], seeds=[cid])
+
+        later = enveloped('3' * 32)
+        later['claims'][0].update(statement=later['claims'][0]['statement'] + ' Unrelated.', uncertainty='high')
+        lowered = admit(copy.deepcopy(state), later)
+        validate_state(lowered, ROOT, True)
+        delta(state, lowered)
+        self.assertEqual(lowered[f'claims/{cid}.yaml']['uncertainty'], 'medium')
+        closure = lowered['briefs/closed/BC-' + '3' * 32 + '.yaml']
+        item, = closure['worth_reassessments']
+        self.assertEqual((item['claim_id'], item['worth']['decimal']), (cid, '1.5385'))
+        self.assertIn('current worth rules', closure['model_operations'][0]['reason'])
 
     def test_a_new_claim_below_the_floor_on_combined_records_starts_at_medium(self):
         from test_editions import delta

@@ -235,7 +235,8 @@ def admission_changes(state: dict[str, dict], submission_id: str, decisions: dic
         worth_operations.append({
             'id': operation_id, 'kind': 'reassessment', 'subject_ids': subjects, 'basis_ids': [submission_id],
             'uncertainty': 'medium', 'predecessors': {cid: current.get(cid) for cid in subjects},
-            'reason': (f'Run {submission_id} edition {edition} puts the worth of each listed claim below 1.8. '
+            'reason': (f'After run {submission_id} edition {edition}, the studies of each listed claim are worth less '
+                       'than 1.8, from sharing this run reveals or from the current worth rules. '
                        'Hold uncertainty at medium until maintenance reviews the evidence.')})
     operations = []
     if worth_operations:

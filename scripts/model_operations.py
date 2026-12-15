@@ -327,6 +327,10 @@ def apply_operations(state, operations, *, read_state=None):
                 path, record = by_id[subject]
                 record = copy.deepcopy(record)
                 record['uncertainty'] = op.get('uncertainty')
+                if record['uncertainty'] == 'low':
+                    from scripts import studies
+                    studies.check_worth_floor(record, {i: studies.counted(r) for i, r in idx.get('studies', {}).items()},
+                                              studies.owners(idx.get('studies', {})))
                 state[path] = changes[path] = record
         elif op['kind'] == 'linkage':
             record = op.get('record', {})

@@ -264,7 +264,7 @@ def lowered_claims(claims: dict[str, dict], studies: dict[str, dict]) -> list[st
     """Active low-uncertainty claims whose envelope names studies now worth less than 1.8."""
     lowered = []
     for claim_id, claim in sorted(claims.items()):
-        if claim['state'] != 'active' or claim['uncertainty'] != 'low':
+        if claim.get('state') != 'active' or claim.get('uncertainty') != 'low':
             continue
         found = canonical_worth(claim, studies)
         if found is not None and not found.at_least(LOW_FLOOR):
@@ -287,15 +287,29 @@ def check_low_basis(claim: dict, independent: bool, lacking: str) -> bool:
     return True
 
 
-def check_low(claim: dict, records: dict[str, list[dict]], resolve: dict[str, str], independent: bool,
-              lacking: str) -> None:
-    """A low-uncertainty claim whose envelope names its studies needs a worth of at least 1.8, besides the rules of
-    check_low_basis."""
-    if not check_low_basis(claim, independent, lacking):
+def check_worth_floor(claim: dict, records: dict[str, list[dict]], resolve: dict[str, str]) -> None:
+    """Refuse an active low-uncertainty claim whose envelope names studies worth less than 1.8."""
+    ids = named_studies(claim)
+    if claim['uncertainty'] != 'low' or claim.get('state', 'active') != 'active' or ids is None:
         return
-    found = worth(claim['envelope']['design']['study_ids'], claim['envelope'].get('outcome'), records, resolve)
+    found = worth(ids, claim['envelope'].get('outcome'), records, resolve)
     if not found.at_least(LOW_FLOOR):
         shown = f"{float(found.approximate()):.4f}"
         if shown == '1.8000':
             shown = 'just under 1.8'
         raise model.Invalid(f"{claim['id']}: low uncertainty needs a worth of at least 1.8, and its studies are worth {shown}")
+
+
+def held_low(claims: dict[str, dict], studies: dict[str, dict]) -> dict[str, dict]:
+    """Active claims recorded at low whose studies are worth less than 1.8 under the current rules, each with its
+    worth report: a claim admitted under earlier rules can fall below the floor without any record changing. Each
+    counts as medium until a reassessment changes its grade."""
+    return {cid: {'recorded_uncertainty': 'low', 'counts_as': 'medium', 'reason': 'worth_below_1_8',
+                  'worth': claim_worth_report(claims[cid], studies.__getitem__)}
+            for cid in lowered_claims(claims, studies)}
+
+
+def counted_claims(claims: dict[str, dict], studies: dict[str, dict]) -> tuple[dict[str, dict], dict[str, dict]]:
+    """The claims as they count, each held claim at medium, and the held claims with why."""
+    held = held_low(claims, studies)
+    return {cid: dict(claim, uncertainty='medium') if cid in held else claim for cid, claim in claims.items()}, held

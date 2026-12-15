@@ -268,6 +268,10 @@ def bucket(count: int) -> str:
 
 
 def ledger(records: dict) -> dict:
+    from scripts.studies import counted_claims
+
+    claims, _ = counted_claims(records.get('claims', {}), records.get('studies', {}))
+    records = dict(records, claims=claims)
     m = Measure(records)
     totals = m.totals()
     links = totals['links']

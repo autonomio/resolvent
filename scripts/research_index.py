@@ -12,6 +12,7 @@ from scripts.model_context import claim_graph_links, source_ancestors
 from scripts.model_operations import current_assessments, equivalence_groups, model_digest, operation_records
 from scripts.multipart import multipart_parts
 from scripts.query_knowledge import claim_assessment, read_json
+from scripts.studies import counted_claims
 
 HEADER = 'research-index.json'
 ARTIFACT = 'research-index.data'
@@ -55,7 +56,7 @@ def header_bytes(manifest):
 def compile_index(projected, manifest):
     """Build the index after closure validation, without expanding any producer payload."""
     writer = IndexWriter()
-    records = projected['records']
+    records = dict(projected['records'])
     paths = projected['record_paths']
     provenance = projected['provenance']
     inputs = manifest['input_files']
@@ -66,10 +67,11 @@ def compile_index(projected, manifest):
     groups = equivalence_groups(state, ops=operations)
     active = current_assessments(operations)
     supplied = projected['pinned']['supplied_assessments']
+    records['claims'], held = counted_claims(records['claims'], records.get('studies', {}))
 
     @cache
     def assessment(group_id):
-        return claim_assessment(groups[group_id], records['claims'], active, supplied, 100, 0)
+        return claim_assessment(groups[group_id], records['claims'], active, supplied, 100, 0, held)
 
     related, by_run = defaultdict(set), defaultdict(list)
     for path, record in provenance_items(provenance):
@@ -99,7 +101,9 @@ def compile_index(projected, manifest):
             row = {'kind': kind, 'record': record, 'group': groups[identity],
                    'reverse': reverse, 'provenance': sorted(related[identity])}
             if kind == 'claims':
-                row['assessment'] = assessment(groups[identity][0])
+                row['assessment'] = dict(assessment(groups[identity][0]))
+                if identity in held:
+                    row['assessment']['awaiting_reassessment'] = held[identity]
                 row['graph'] = list(claim_graph_links(reverse, records['graph']))
             writer.put(row, 'record', identity)
     pointers = projected['pinned']['references']
