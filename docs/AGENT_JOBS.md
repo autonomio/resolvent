@@ -84,7 +84,7 @@ the reconstructed JSON. The trusted base must support the format and
 opt in when the run is admitted. Single-file verified contributions up to
 10 MiB continue to use the ordinary run JSON.
 
-For a schema 1.4 run, admission copies the manifest and every part, byte for
+For a schema 1.4 or later run, admission copies the manifest and every part, byte for
 byte, to `input-artefacts/editions/RUN-<id>/1.json`, `1.part-01` and so on. The
 writer writes the bytes it planned from and refuses a run, or a copy sent with
 it, whose bytes differ. The compiler's delta check against the base (`--base`,

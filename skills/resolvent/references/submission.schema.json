@@ -7,7 +7,8 @@
         "1.1",
         "1.2",
         "1.3",
-        "1.4"
+        "1.4",
+        "1.5"
       ]
     },
     "id": {
@@ -1198,6 +1199,9 @@
               "items": {
                 "type": "object"
               }
+            },
+            "estimate": {
+              "$ref": "#/$defs/effect_estimate"
             }
           },
           "required": [
@@ -1264,6 +1268,75 @@
           ]
         }
       ]
+    },
+    "effect_estimate": {
+      "description": "The effect estimate a claim states beside its groups, such as \"risk ratio 0.41 (98.6% CI 0.23–0.71)\": its measure, its value and, when the claim states it, its interval. Carried only when the claim's text states the estimate; absent, the claim states none.",
+      "type": "object",
+      "properties": {
+        "measure": {
+          "anyOf": [
+            {
+              "enum": [
+                "risk_ratio",
+                "odds_ratio",
+                "hazard_ratio",
+                "risk_difference",
+                "mean_difference",
+                "standardized_mean_difference",
+                "ratio_of_means"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "other": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "other"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "value": {
+          "$ref": "#/$defs/number"
+        },
+        "interval": {
+          "type": "object",
+          "properties": {
+            "level": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/number"
+                },
+                {
+                  "$ref": "#/$defs/unstated"
+                }
+              ]
+            },
+            "low": {
+              "$ref": "#/$defs/number"
+            },
+            "high": {
+              "$ref": "#/$defs/number"
+            }
+          },
+          "required": [
+            "level",
+            "low",
+            "high"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "measure",
+        "value"
+      ],
+      "additionalProperties": false
     },
     "statistical_uncertainty": {
       "oneOf": [
@@ -2248,7 +2321,10 @@
         "comparison": {
           "enum": [
             "=",
-            "<"
+            "<",
+            ">",
+            "≤",
+            "≥"
           ]
         },
         "value": {
@@ -2500,7 +2576,7 @@
       "additionalProperties": false
     }
   },
-  "$comment": "Schema 1.4 adds optional claim envelopes, study records and editions. Schema 1.3 adds optional report passage targets; legacy 1.0 through 1.2 remain supported.",
+  "$comment": "Schema 1.5 adds an optional effect estimate to a group comparison and the comparisons >, ≤ and ≥ to a stated test. Schema 1.4 adds optional claim envelopes, study records and editions. Schema 1.3 adds optional report passage targets; legacy 1.0 through 1.2 remain supported.",
   "allOf": [
     {
       "if": {
@@ -2610,6 +2686,56 @@
               ]
             }
           ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "schema_version": {
+            "enum": [
+              "1.0",
+              "1.1",
+              "1.2",
+              "1.3",
+              "1.4"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "claims": {
+            "items": {
+              "properties": {
+                "envelope": {
+                  "properties": {
+                    "assertion": {
+                      "properties": {
+                        "value": {
+                          "not": {
+                            "required": [
+                              "estimate"
+                            ]
+                          }
+                        },
+                        "test": {
+                          "properties": {
+                            "comparison": {
+                              "enum": [
+                                "=",
+                                "<"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     }

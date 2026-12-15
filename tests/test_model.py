@@ -54,7 +54,7 @@ def decisions(p,action='accept'):
          'connection_review':({c['id']:{'considered_claim_ids':[],'outcome':'no_justified_connection','reason':'Synthetic isolated fixture.'} for c in p['claims']} if action in ('accept','merge') else {}),'follow_up_gaps':[]}
 def state_for(p):
     state = {f"input-artefacts/{p['id']}.json": p}
-    if p.get('schema_version') == '1.4':
+    if model.keeps_editions(p):
         state[model.edition_path('edition', p['id'], model.edition_number(p))] = p
     return state
 
@@ -105,14 +105,14 @@ class ModelTests(unittest.TestCase):
   accepted=read_data(ROOT/'docs/schemas/submission.schema.json')['properties']['schema_version']['enum']
   registry=read_data(ROOT/'docs/contracts/governance/contract_registry.json')['submission_protocol_versions']
   workflow=(ROOT/'scripts/workflow_mcp/src/workflow.ts').read_text()
-  self.assertEqual(accepted,['1.0','1.1','1.2','1.3','1.4'])
+  self.assertEqual(accepted,['1.0','1.1','1.2','1.3','1.4','1.5'])
   self.assertEqual(registry,accepted)
   self.assertIn('WORLD_PROTOCOLS = '+json.dumps(accepted)+' as const;',workflow)
   p=contribution()
   for version in accepted:
    p['schema_version']=version
    with self.subTest(version=version):validate_state(state_for(p),ROOT)
-  p['schema_version']='1.5'
+  p['schema_version']='1.6'
   with self.assertRaisesRegex(Invalid,'schema_version'):
    validate_state(state_for(p),ROOT)
  def test_proposal_not_admitted(self):

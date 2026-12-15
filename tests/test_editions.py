@@ -1267,7 +1267,7 @@ class EditionStateTests(unittest.TestCase):
         p = contribution()
         s = state_for(p)
         s[edition_path('edition', p['id'], 1)] = p
-        with self.assertRaisesRegex(Invalid, 'only a schema 1.4 contribution keeps editions'):
+        with self.assertRaisesRegex(Invalid, 'only a contribution under protocol 1.4 or later keeps editions'):
             validate_state(s, ROOT)
 
     def test_replacements_name_each_other_and_only_withdrawn_claims_are_replaced(self):

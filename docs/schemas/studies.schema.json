@@ -89,7 +89,7 @@
   ],
   "additionalProperties": false,
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$comment": "A canonical study record (schema 1.4). Claims point to its id; its key and aliases are the identifiers that resolve to it, and its key can change when a record with an earlier identifier in the registry order joins it. Each run's record is kept as sent.",
+  "$comment": "A canonical study record (schema 1.4 and later). Claims point to its id; its key and aliases are the identifiers that resolve to it, and its key can change when a record with an earlier identifier in the registry order joins it. Each run's record is kept as sent.",
   "$defs": {
     "doi_key": {
       "type": "string",
