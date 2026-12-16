@@ -653,3 +653,10 @@ The new Python reader is independent of the installed plugin and its tools.
 Existing query entry points, compiled packages, submission protocols, admission,
 skills and live workflow references are unchanged. No plugin release, new
 permission, data migration or rebuild of existing knowledge packages is needed.
+
+## Optional indexed lookup (core 1.24.0)
+
+The Python claim reader accepts optional postings and neighbor lookups.
+The plugin does not invoke that module. Its tools, contribution protocols,
+compiled packages and default search behavior are unchanged. No plugin update
+or knowledge package rebuild is required.

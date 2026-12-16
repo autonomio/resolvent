@@ -3,7 +3,9 @@
 The host owns storage, snapshot isolation and validation. This module has no
 repository, compiler or third-party imports. Search matches are discovery hints.
 """
-from collections import defaultdict
+from collections import Counter, defaultdict
+from heapq import nsmallest
+from itertools import chain
 import json
 import re
 
@@ -19,29 +21,56 @@ def _words(text):
     return set(re.findall(r'\w+', text.casefold()))
 
 
+def index_terms(statement):
+    """One posting per distinct word, plus the empty enumeration key."""
+    return _words(statement) | {''}
+
+
+def inverted_index(claims):
+    """Build an optional in-memory lookup over a fixed authorized mapping."""
+    terms = defaultdict(list)
+    for key, row in claims.items():
+        if row['state'] in ('active', 'retired'):
+            for word in index_terms(row['statement']):
+                terms[word, row['state']].append(key)
+
+    def postings(word, include_retired):
+        active = terms.get((word, 'active'), ())
+        return chain(active, terms.get((word, 'retired'), ())) if include_retired else iter(active)
+
+    return postings
+
+
 class ClaimReader:
     """One view of claim metadata, directed links and lazily loaded detail.
 
     claims maps IDs to records with statement and state. Each link is a tuple
     (from_id, relation, to_id, via_id). load(id) returns JSON for inspection.
-    Keep these inputs fixed for the lifetime of the reader.
+    Keep these inputs fixed for the lifetime of the reader. Optional callbacks
+    postings(word, include_retired) and neighbors(id) belong to that same view.
+    Supply unique visible IDs per word and (other, kind, direction, via)
+    tuples for each requested neighborhood. Use links=() with neighbors.
     """
 
-    def __init__(self, revision, claims, links, load):
+    def __init__(self, revision, claims, links, load, *, postings=None, neighbors=None):
         if not isinstance(revision, str) or not revision:
             raise ValueError('A fixed revision is required')
         self.revision = revision
         self.claims = claims
         self.load = load
+        self.postings = postings
+        self.neighbors = neighbors
         self.links = defaultdict(list)
         for start, relation, end, via in links:
+            if neighbors is not None:
+                raise ValueError('Use either links or a neighbor lookup')
             if start not in claims or end not in claims:
                 raise ValueError('Link outside this revision')
             self.links[start].append((end, relation, 'outgoing', via))
             self.links[end].append((start, relation, 'incoming', via))
 
     @classmethod
-    def from_knowledge(cls, knowledge):
+    def from_knowledge(cls, knowledge, *, indexed=False):
         """Adapt an already verified Knowledge object. Never open a package here."""
         records = knowledge.records
 
@@ -55,7 +84,8 @@ class ClaimReader:
                         yield claim, 'premise', premise, row['id']
 
         return cls(knowledge.build['manifest_sha256'], records['claims'], links(),
-                   lambda key: knowledge.lookup(key, level=2))
+                   lambda key: knowledge.lookup(key, level=2),
+                   postings=inverted_index(records['claims']) if indexed else None)
 
     def read(self, operation, query, *, offset=0, limit=20, max_bytes=MAX_BYTES, include_retired=False):
         """Read one bounded page. Offsets count cards, or characters for inspect."""
@@ -84,31 +114,46 @@ class ClaimReader:
             words = _words(query)
             if query.strip() and not words:
                 raise ValueError('Use keywords or an empty query to enumerate claims')
-            hits = []
-            for key, row in self.claims.items():
-                if visible(key):
-                    score = len(words & _words(row['statement'])) if words else 0
-                    if score or not words:
-                        hits.append((-score, key))
-            hits.sort()
-            items = (dict(card(key), relevance=-score) for score, key in hits[offset:offset+limit])
+            if self.postings is None:
+                scores = {}
+                for key, row in self.claims.items():
+                    if visible(key):
+                        score = len(words & _words(row['statement'])) if words else 0
+                        if score or not words:
+                            scores[key] = score
+            else:
+                scores = Counter()
+                for word in words or {''}:
+                    scores.update(self.postings(word, include_retired))
+            total = len(scores)
+            keys = nsmallest(offset + limit, scores, key=lambda key: (-scores[key], key))
+
+            def ranked():
+                for key in keys[offset:]:
+                    if self.postings is not None and not visible(key):
+                        raise ValueError('Index outside this view')
+                    yield dict(card(key), relevance=scores[key] if words else 0)
+
+            items = ranked()
         elif operation in ('expand', 'inspect'):
             if not visible(query):
                 raise ValueError('Unknown claim in this view')
             if operation == 'inspect':
                 page['state'] = self.claims[query]['state']
                 return _passage(page, _json(self.load(query)), max_bytes)
-            hits = sorted(link for link in self.links.get(query, ()) if visible(link[0]))
+            edges = self.neighbors(query) if self.neighbors is not None else self.links.get(query, ())
+            hits = sorted(link for link in edges if visible(link[0]))
+            total = len(hits)
             items = (dict(card(key), relation=kind, direction=direction, via=via)
                      for key, kind, direction, via in hits[offset:offset+limit])
         else:
             raise ValueError('Use find, expand or inspect')
 
-        page.update(items=[], total=len(hits))
+        page.update(items=[], total=total)
         for item in items:
             end = offset + len(page['items']) + 1
             candidate = dict(page, items=page['items'] + [item],
-                             next_offset=end if end < len(hits) else None)
+                             next_offset=end if end < total else None)
             if len(_json(candidate).encode()) > max_bytes:
                 if not page['items']:
                     raise ValueError('Page cannot fit one claim card')

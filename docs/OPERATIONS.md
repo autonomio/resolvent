@@ -982,6 +982,24 @@ mapping from ID to statement and state, an iterable of directed tuples
 data for that claim. The caller owns stable IDs, scope and the meaning of its
 links. This adapter does not turn a producer snapshot into an admitted world.
 
+For repeated searches over the same package, opt in with
+`ClaimReader.from_knowledge(knowledge, indexed=True)`. This builds an inverted
+index in memory once. Existing callers still scan by default.
+
+For persistent storage pass `postings=lookup` to the constructor. Index the
+distinct terms from `index_terms(statement)`, including the empty enumeration
+key. For each term, `lookup(term, include_retired)` yields each visible claim ID
+once, in any order. Include retired IDs only on request, never withdrawn ones.
+The reader ranks the union and computes exact totals. Cost depends on the number
+of matching IDs. A common word or enumeration can still match the entire view.
+An in-memory host can use `postings=inverted_index(claims)`.
+
+The claims mapping can load metadata by ID. To read links on demand, use
+`links=()` and `neighbors=lookup_edges`. For a given ID yield tuples of the
+other ID, relation, direction (`incoming` or `outgoing`) and via ID. The host
+must pin all lookups to the same authorized snapshot and invalidate stale
+indexes when that snapshot changes. Only inspection calls the detail loader.
+
 - `find` ranks by the number of distinct query words in the statement, then
   by ID. An empty query enumerates claims. Relevance implies no relationship.
 - `expand` returns one hop in either direction, with the original relation and
