@@ -135,6 +135,8 @@ class QueryTests(unittest.TestCase):
         before = self.query.lookup(two, level=2)
         reader = ClaimReader.from_knowledge(self.query)
         page = reader.read('find', 'azure')
+        indexed = ClaimReader.from_knowledge(self.query, indexed=True)
+        self.assertEqual(indexed.read('find', 'azure'), page)
         self.assertEqual(page['revision'], self.query.build['manifest_sha256'])
         self.assertEqual([row['id'] for row in page['items']], [two])
         links = reader.read('expand', one)['items']
