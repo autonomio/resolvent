@@ -50,9 +50,11 @@ class ClaimReader:
     postings(word, include_retired) and neighbors(id) belong to that same view.
     Supply unique visible IDs per word and (other, kind, direction, via)
     tuples for each requested neighborhood. Use links=() with neighbors.
+    A lazy store can supply state(id) returning the current state or None
+    for an unknown ID without reading the full card.
     """
 
-    def __init__(self, revision, claims, links, load, *, postings=None, neighbors=None):
+    def __init__(self, revision, claims, links, load, *, postings=None, neighbors=None, state=None):
         if not isinstance(revision, str) or not revision:
             raise ValueError('A fixed revision is required')
         self.revision = revision
@@ -60,6 +62,7 @@ class ClaimReader:
         self.load = load
         self.postings = postings
         self.neighbors = neighbors
+        self.state = state
         self.links = defaultdict(list)
         for start, relation, end, via in links:
             if neighbors is not None:
@@ -101,9 +104,12 @@ class ClaimReader:
             raise ValueError('Query exceeds page budget')
 
         def visible(key):
-            row = self.claims.get(key)
-            return row is not None and (row['state'] == 'active' or
-                                        (include_retired and row['state'] == 'retired'))
+            if self.state is None:
+                row = self.claims.get(key)
+                state = row['state'] if row is not None else None
+            else:
+                state = self.state(key)
+            return state == 'active' or (include_retired and state == 'retired')
 
         def card(key):
             row = self.claims[key]
@@ -125,16 +131,13 @@ class ClaimReader:
                 scores = Counter()
                 for word in words or {''}:
                     scores.update(self.postings(word, include_retired))
+                # Validate before counting, even when the bad ID is off-page.
+                if any(not visible(key) for key in scores):
+                    raise ValueError('Index outside this view')
             total = len(scores)
             keys = nsmallest(offset + limit, scores, key=lambda key: (-scores[key], key))
 
-            def ranked():
-                for key in keys[offset:]:
-                    if self.postings is not None and not visible(key):
-                        raise ValueError('Index outside this view')
-                    yield dict(card(key), relevance=scores[key] if words else 0)
-
-            items = ranked()
+            items = (dict(card(key), relevance=scores[key] if words else 0) for key in keys[offset:])
         elif operation in ('expand', 'inspect'):
             if not visible(query):
                 raise ValueError('Unknown claim in this view')

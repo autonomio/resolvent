@@ -994,7 +994,10 @@ The reader ranks the union and computes exact totals. Cost depends on the number
 of matching IDs. A common word or enumeration can still match the entire view.
 An in-memory host can use `postings=inverted_index(claims)`.
 
-The claims mapping can load metadata by ID. To read links on demand, use
+The reader checks every matching ID against the authorized view before
+counting it, including off-page matches. For a lazy mapping, optionally pass
+`state=lookup_state` to return the same authoritative claim state by ID or
+`None` if absent, without loading the statement. To read links on demand, use
 `links=()` and `neighbors=lookup_edges`. For a given ID yield tuples of the
 other ID, relation, direction (`incoming` or `outgoing`) and via ID. The host
 must pin all lookups to the same authorized snapshot and invalidate stale

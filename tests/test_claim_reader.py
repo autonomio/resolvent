@@ -87,7 +87,7 @@ class ReaderTests(unittest.TestCase):
                 return super().get(key)
 
         reader = ClaimReader('revision', Lazy(self.rows), (), self.reader.load,
-                             postings=inverted_index(self.rows),
+                             postings=inverted_index(self.rows), state=lambda k: self.rows[k]['state'],
                              neighbors=lambda key: [('2', 'dependency', 'outgoing', 'edge')])
         self.assertEqual(reader.read('find', '1 KEY', limit=1)['items'][0]['id'], '1')
         for history in (False, True):
@@ -99,3 +99,12 @@ class ReaderTests(unittest.TestCase):
             bad.read('find', '3', include_retired=True)
         with self.assertRaisesRegex(ValueError, 'either'):
             ClaimReader('r', self.rows, [('1', 'p', '2', 'id')], None, neighbors=lambda _: [])
+
+    def test_bad_off_page_ids_cannot_inflate_totals(self):
+        for hidden in ('2', '3', 'not-in-scope'):
+            reader = ClaimReader('revision', self.rows, (), self.reader.load,
+                                 postings=lambda *_: ['1', hidden])
+            for offset in (0, 100):
+                with self.assertRaisesRegex(ValueError, 'outside'):
+                    reader.read('find', 'key', offset=offset, limit=1)
+        self.assertEqual(self.reads, [])
