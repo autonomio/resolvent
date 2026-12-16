@@ -337,6 +337,22 @@ class LowUncertaintyTests(unittest.TestCase):
                 [claim] = records(state, 'claims')
                 self.assertEqual(claim['uncertainty'], grade)
 
+    def test_a_less_specific_named_start_matching_two_entries_flags_the_pair_and_uses_the_larger_overlap(self):
+        from scripts.worth import worth
+
+        def entry(start, shared):
+            return {'outcome': {'name': 'HbA1c', 'time_point': typed_time_point({'other': start})},
+                    'shared': shared, 'size': 100, 'other_size': 100, 'analysis_population': 'intention_to_treat'}
+        a = {'id': 'a', 'sharing': [{'study_id': 'b', 'shares': 'participants', 'outcomes': [
+            entry('hospital discharge', 10), entry('emergency-department discharge', 30)]}]}
+        outcome = {'name': 'HbA1c', 'time_point': typed_time_point({'other': 'discharge'})}
+        found = worth(['a', 'b'], outcome, {'a': [a], 'b': [{'id': 'b'}]}, {'a': 'a', 'b': 'b'})
+        self.assertEqual(found.pairs[0]['shared'], 30)
+        self.assertTrue(found.pairs[0]['flagged'])
+        only = {'name': 'HbA1c', 'time_point': typed_time_point({'other': 'hospital discharge'})}
+        found = worth(['a', 'b'], only, {'a': [a], 'b': [{'id': 'b'}]}, {'a': 'a', 'b': 'b'})
+        self.assertEqual((found.pairs[0]['shared'], found.pairs[0]['flagged']), (10, False))
+
     def test_time_points_with_different_values_units_or_stated_starts_do_not_match(self):
         from scripts.worth import same_time_point
 
