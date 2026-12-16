@@ -128,6 +128,21 @@ class QueryTests(unittest.TestCase):
             manifest['artifacts']['knowledge.json'] = {'sha256': sha256(contents), 'bytes': len(contents)}
             (self.package / 'manifest.json').write_bytes(json_bytes(manifest))
 
+    def test_optional_reader_on_existing_package_preserves_query_results(self):
+        from scripts.claim_reader import ClaimReader
+
+        one, two = ident('claims', 'c1'), ident('claims', 'c2')
+        before = self.query.lookup(two, level=2)
+        reader = ClaimReader.from_knowledge(self.query)
+        page = reader.read('find', 'azure')
+        self.assertEqual(page['revision'], self.query.build['manifest_sha256'])
+        self.assertEqual([row['id'] for row in page['items']], [two])
+        links = reader.read('expand', one)['items']
+        self.assertEqual({(r['id'], r['relation']) for r in links}, {(two, 'dependency'), (two, 'premise')})
+        self.assertEqual(json.loads(reader.read('inspect', two)['text']), before)
+        self.assertEqual(self.query.lookup(two, level=2), before)
+        self.assertEqual(self.query.lookup(ident('claims', 'c3'))['record']['state'], 'retired')
+
     def test_l0_keeps_claim_identity_scope_uncertainty_lifecycle_and_evidence_ids(self):
         for number in (1, 2, 3):
             cid = ident('claims', f'c{number}')

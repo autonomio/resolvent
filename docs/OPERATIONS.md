@@ -956,3 +956,47 @@ PR delta validation recomputes the admission on the actual base and fails unless
 the delta is exactly that result, so an agent closure, an edited record or a stale
 base cannot pass as mechanical. Contributions without a receipt, and closures
 already merged, are unaffected.
+
+## Optional claim reader
+
+A host can use the standard-library module `scripts/claim_reader.py` without
+a compiler, Git checkout or database connection. Give it one authorized,
+immutable revision. Keep a separate reader for each world and revision. The
+host validates that snapshot, supplies its directed links and loads detail on
+demand. This API grants no access and never admits, edits or regrades a claim.
+
+```python
+from scripts.claim_reader import ClaimReader
+
+# A verified Knowledge object, opened with the usual manifest pin.
+reader = ClaimReader.from_knowledge(knowledge)
+page = reader.read('find', 'temperature')
+for hit in page['items']:
+    links = reader.read('expand', hit['id'])
+    record = reader.read('inspect', hit['id'])
+```
+
+For another store use `ClaimReader(revision, claims, links, load)`. Supply a
+mapping from ID to statement and state, an iterable of directed tuples
+`(from_id, relation, to_id, via_id)` and a function `load(id)` returning JSON
+data for that claim. The caller owns stable IDs, scope and the meaning of its
+links. This adapter does not turn a producer snapshot into an admitted world.
+
+- `find` ranks by the number of distinct query words in the statement, then
+  by ID. An empty query enumerates claims. Relevance implies no relationship.
+- `expand` returns one hop in either direction, with the original relation and
+  its basis. The Knowledge adapter follows active connectors and direct evidence
+  premises. Use the existing `dependents` command for full impact analysis.
+- `inspect` pages the JSON representation of the selected detail. For Knowledge
+  this is the existing level-2 lookup, including its own related-record limits.
+  Concatenate the text pages before decoding JSON.
+
+Pages identify the revision. Follow `next_offset` on that same reader and
+query until null. Offsets count cards for discovery and characters for detail.
+The default is 20 cards, at most 100. The complete response is limited to 32 KiB
+when serialized as UTF-8 with Python's `json.dumps(..., ensure_ascii=False)`.
+Smaller limits down to 1024 bytes can fail if a single card cannot fit.
+Only active claims are selectable by default. Set `include_retired=True` to
+select historical claims explicitly. These filters govern selection, not
+redaction of an authorized record's provenance. Apply access controls before
+constructing the reader.
