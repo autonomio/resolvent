@@ -603,8 +603,10 @@ either start is unstated. Two named starts are the same when their names are
 equal ignoring case, or when one name ends with the other as whole words:
 "discharge" and "emergency-department discharge" are the same start, "hospital
 discharge" and "emergency-department discharge" are not. A named start is never
-the same as a listed start such as `randomization`. Two different stated starts
-never match. Text that is
+the same as a listed start such as `randomization`, and any other two stated
+starts never match. The rule is not transitive: a claim's "discharge" matches
+entries at both "hospital discharge" and "emergency-department discharge", and a
+pair with counts from both is flagged and uses the larger overlap. Text that is
 only a number and a unit, such as "6 weeks", has that value and unit and no
 stated start; other text matches only the same text. A claim's own time point,
 such as 6 weeks from randomization, therefore matches shared counts recorded at
