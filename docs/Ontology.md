@@ -599,7 +599,12 @@ outcome: the entries whose `name` equals the envelope's `outcome.name`, whose
 where they give one, equals `outcome.measurement`. Two time points name the same
 time when they are the same text, or when their values are the same number and
 their units are the same, whatever their spans, and their starts are the same or
-either start is unstated. Two different stated starts never match. Text that is
+either start is unstated. Two named starts are the same when their names are
+equal ignoring case, or when one name ends with the other as whole words:
+"discharge" and "emergency-department discharge" are the same start, "hospital
+discharge" and "emergency-department discharge" are not. A named start is never
+the same as a listed start such as `randomization`. Two different stated starts
+never match. Text that is
 only a number and a unit, such as "6 weeks", has that value and unit and no
 stated start; other text matches only the same text. A claim's own time point,
 such as 6 weeks from randomization, therefore matches shared counts recorded at
