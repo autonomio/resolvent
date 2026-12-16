@@ -628,3 +628,21 @@ The submission format,
 the plugin's guidance and its bundled schema are unchanged, so no plugin
 release is needed; the fixed client protocol and live workflow remain at 1.0
 and 1.0.3.
+
+## Named starts in worth (core 1.22.0)
+
+Core 1.22.0 widens how two time points' starts match when worth looks for the
+shared counts of a claim's outcome. Two named starts match when their names are
+equal ignoring case, or when one name ends with the other as whole words: a
+claim's time point of 2 days from "discharge" matches shared counts recorded at
+2 days from "emergency-department discharge", because the claim is less specific
+rather than contradicting. "hospital discharge" still does not match
+"emergency-department discharge", and a named start never matches a listed start
+such as `randomization`.
+
+Upgraded worlds may list claims for reassessment, as described for core 1.21.0:
+shared counts that matched nothing before can now be counted, and a claim
+admitted at low can then be worth less than 1.8 with no record changing. Until
+a reassessment it counts as medium. The submission format, the plugin's guidance
+and its bundled schema are unchanged, so no plugin release is needed; the fixed
+client protocol and live workflow remain at 1.0 and 1.0.3.

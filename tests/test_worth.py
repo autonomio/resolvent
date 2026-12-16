@@ -324,6 +324,35 @@ class LowUncertaintyTests(unittest.TestCase):
                 self.assertNotIn('admission_uncertainty', claim)
                 self.assertEqual(awaiting_reassessment(state), {})
 
+    def test_the_claims_less_specific_named_start_matches_shared_counts_at_a_named_start_ending_with_it(self):
+        for start, grade in (('discharge', 'low'), ('hospital discharge', 'medium')):
+            p = two_studies(10)
+            p['schema_version'] = '1.5'
+            entry = p['studies'][0]['sharing'][0]['outcomes'][0]
+            entry['outcome']['time_point'] = typed_time_point({'other': 'emergency-department discharge'})
+            p['claims'][0]['envelope']['outcome']['time_point'] = typed_time_point({'other': start})
+            with self.subTest(start=start):
+                state = admitted(p)
+                validate_state(state, ROOT, True)
+                [claim] = records(state, 'claims')
+                self.assertEqual(claim['uncertainty'], grade)
+
+    def test_a_less_specific_named_start_matching_two_entries_flags_the_pair_and_uses_the_larger_overlap(self):
+        from scripts.worth import worth
+
+        def entry(start, shared):
+            return {'outcome': {'name': 'HbA1c', 'time_point': typed_time_point({'other': start})},
+                    'shared': shared, 'size': 100, 'other_size': 100, 'analysis_population': 'intention_to_treat'}
+        a = {'id': 'a', 'sharing': [{'study_id': 'b', 'shares': 'participants', 'outcomes': [
+            entry('hospital discharge', 10), entry('emergency-department discharge', 30)]}]}
+        outcome = {'name': 'HbA1c', 'time_point': typed_time_point({'other': 'discharge'})}
+        found = worth(['a', 'b'], outcome, {'a': [a], 'b': [{'id': 'b'}]}, {'a': 'a', 'b': 'b'})
+        self.assertEqual(found.pairs[0]['shared'], 30)
+        self.assertTrue(found.pairs[0]['flagged'])
+        only = {'name': 'HbA1c', 'time_point': typed_time_point({'other': 'hospital discharge'})}
+        found = worth(['a', 'b'], only, {'a': [a], 'b': [{'id': 'b'}]}, {'a': 'a', 'b': 'b'})
+        self.assertEqual((found.pairs[0]['shared'], found.pairs[0]['flagged']), (10, False))
+
     def test_time_points_with_different_values_units_or_stated_starts_do_not_match(self):
         from scripts.worth import same_time_point
 
@@ -338,6 +367,21 @@ class LowUncertaintyTests(unittest.TestCase):
         self.assertFalse(same_time_point(typed('6', 'week', unstated), typed('6', 'month', unstated)))
         self.assertFalse(same_time_point('4–6 weeks after treatment', typed('6', 'week', unstated)))
         self.assertFalse(same_time_point(typed('6', 'week', 'randomization'), unstated))
+
+    def test_a_named_start_matches_the_same_name_or_one_ending_with_it_as_whole_words(self):
+        from scripts.worth import same_time_point
+
+        def at(start):
+            return {'value': {'decimal': '2'}, 'unit': 'day', 'from': start}
+        self.assertTrue(same_time_point(at({'other': 'discharge'}), at({'other': 'emergency-department discharge'})))
+        self.assertTrue(same_time_point(at({'other': 'Emergency-department discharge'}), at({'other': ' discharge'})))
+        self.assertTrue(same_time_point(at({'other': 'Discharge'}), at({'other': 'discharge'})))
+        self.assertFalse(same_time_point(at({'other': 'hospital discharge'}),
+                                         at({'other': 'emergency-department discharge'})))
+        self.assertFalse(same_time_point(at({'other': 'charge'}), at({'other': 'discharge'})))
+        self.assertFalse(same_time_point(at({'other': 'discharge'}), at({'other': 'discharge planning'})))
+        self.assertFalse(same_time_point(at({'other': 'randomization'}), at('randomization')))
+        self.assertFalse(same_time_point(at({'other': ''}), at({'other': 'discharge'})))
 
     def test_a_contribution_whose_own_records_put_worth_below_1_8_is_admitted_at_medium(self):
         p = enveloped()
