@@ -646,3 +646,10 @@ admitted at low can then be worth less than 1.8 with no record changing. Until
 a reassessment it counts as medium. The submission format, the plugin's guidance
 and its bundled schema are unchanged, so no plugin release is needed; the fixed
 client protocol and live workflow remain at 1.0 and 1.0.3.
+
+## Optional claim reader (core 1.23.0)
+
+The new Python reader is independent of the installed plugin and its tools.
+Existing query entry points, compiled packages, submission protocols, admission,
+skills and live workflow references are unchanged. No plugin release, new
+permission, data migration or rebuild of existing knowledge packages is needed.
