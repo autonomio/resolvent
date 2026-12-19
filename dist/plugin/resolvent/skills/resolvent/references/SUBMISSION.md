@@ -1,4 +1,4 @@
-# Contribution protocol 1.5 (legacy 1.0 through 1.4 supported)
+# Contribution protocol 1.6 (legacy 1.0 through 1.5 supported)
 
 Normalized input: `input-artefacts/RUN-<32 lowercase hexadecimal UUID>.json`.
 The authoritative machine schema is `docs/schemas/submission.schema.json` in the
@@ -8,7 +8,7 @@ admission under `ADMISSION.md`, producing the canonical YAML and required
 brief/result/closure artifacts. A proposal-only PR is unfinished authoring work
 when the invoking agent can perform that approved job.
 
-Required fields: schema_version="1.0", "1.1", "1.2", "1.3", "1.4" or "1.5", id, input_method, created_at (ISO datetime
+Required fields: schema_version="1.0", "1.1", "1.2", "1.3", "1.4", "1.5" or "1.6", id, input_method, created_at (ISO datetime
 with timezone), researcher, title, scope, origin, parent_run_id (null for first run),
 brief, result, sources, evidence, claims, connectors, questions, handoff,
 method_metadata. `researcher` is an attributed name/handle from known context;
@@ -43,6 +43,16 @@ A group comparison's `estimate` and a test's `>`, `≤` or `≥` comparison requ
 number with its decimal and span; give the level as `unstated` when the statement
 writes only the bounds. A risk, odds or hazard ratio or a ratio of means, and its
 interval's bounds, must be above 0. Leave it out when the statement states none.
+Protocol 1.6 adds four things. An outcome's `scale` lists each scale range the
+statement states, such as "0–10", each with `low` below `high` as numbers with
+their spans and an optional `name`; leave it out when the statement states none.
+A confidence interval's `level` may be a number with its span; a plain decimal
+stays valid. A `reported_values` assertion value lists two or more `entries` of
+one quantity reported in different ways, each with its `value`, where it was
+`reported_in` (`abstract`, `body`, `table`, `figure` or `{"other": "<name>"}`) and
+optionally its `unit` and a `basis` of `reported` or `calculated`. And a span may
+write its decimal with a leading point or trailing zeros, as ".107" for 0.107 or
+"995.20" for 995.2, keeping the sign and the value; 1.0 to 1.5 keep the exact rule.
 An envelope is optional. A low-uncertainty claim whose envelope names its
 studies needs a study worth of at least 1.8, computed from the count each pair
 of studies shares and both studies' sizes; one whose studies are unstated

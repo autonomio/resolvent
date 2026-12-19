@@ -1,6 +1,6 @@
 # Resolvent plugin releases
 
-Resolvent 1.10.0 is the generic Autonomio plugin. The developer and website are
+Resolvent 1.11.0 is the generic Autonomio plugin. The developer and website are
 Autonomio and https://autonom.io. Its description identifies the supported task:
 update a Resolvent world model in a GitHub repository the user can access from
 the chat where the plugin is invoked.
@@ -51,7 +51,7 @@ repository operations remain in the invoking host or local session.
 - `.claude-plugin/marketplace.json`: local Claude catalog.
 - `assets/resolvent.svg` and `assets/resolvent.png`: original icon and directory PNG.
 - `docs/PLUGIN_README.md`: standalone README included in each plugin package.
-- `dist/chatgpt/resolvent-1.10.0.zip` and `dist/claude/resolvent-1.10.0.zip`: identical
+- `dist/chatgpt/resolvent-1.11.0.zip` and `dist/claude/resolvent-1.11.0.zip`: identical
   self-contained plugin distributions, with both host manifests.
 - `dist/plugin/resolvent/`: standalone local catalog source, generated from the same files.
 - `dist/resolvent.zip`: optional standalone Claude skill compatibility artifact.
@@ -116,7 +116,7 @@ The user authorized development/testing of a fixed client with future reviewed
 Autonomio workflow references on 2026-10-25. This does not establish public-directory
 acceptance or authorize unrelated repository access. The installed client fixes
 intent, destination, privacy and review boundaries. Its bundled contribution and
-1.0 through 1.5 schema references remain a compatibility baseline; the selected world's
+1.0 through 1.6 schema references remain a compatibility baseline; the selected world's
 approved current contracts and supported live guidance govern operational details.
 
 `workflows/resolvent/workflow.json` declares workflow version, entrypoint and client
@@ -660,3 +660,29 @@ The Python claim reader accepts optional postings and neighbor lookups.
 The plugin does not invoke that module. Its tools, contribution protocols,
 compiled packages and default search behavior are unchanged. No plugin update
 or knowledge package rebuild is required.
+
+## Protocol 1.6 (core 1.25.0)
+
+Core 1.25.0 defines and accepts contribution protocol 1.6, which adds four things
+to 1.5 and changes nothing else. An outcome may list the `scale` ranges its
+statement states, each with a `low` below its `high` and an optional `name`; a
+confidence interval's `level` may be a number with its span; a `reported_values`
+assertion value lists two or more `entries` of one quantity, each with its
+`value`, where it was `reported_in` and optionally its `unit` and `basis`; and a
+span may write its decimal with a leading point or trailing zeros, keeping the
+sign and the value, as ".107" for 0.107 or "995.20" for 995.2. The submission
+schema refuses the first three under 1.0 to 1.5, and admission reads a 1.0 to 1.5
+contribution's spans by the exact rule, so every 1.5 submission validates as
+before. A canonical claim's spans are read under 1.6 only when an edition sent
+under 1.6 changed it or its history keeps one. The submission schema, the
+contract registry's submission protocol versions and the public workflow MCP's
+world protocols list 1.0 through 1.6, the ingestion contract records what 1.6
+adds, and the canonical claim schema keeps every addition.
+
+A 1.6 contribution keeps editions, study records and envelopes as 1.4 and 1.5
+do, in the core and in plugin 1.11.0's GitHub controller, and the editions of one
+run may move between 1.4, 1.5 and 1.6. Plugin 1.11.0 bundles the updated schema,
+names 1.6 in its submission and contribution guidance and rebuilds both host
+packages. A world accepts 1.6 when it adopts this core; to pick up a later 1.6
+edition, a knowledge repository updates its installed controller as described
+for plugin 1.9.0. The fixed client protocol and live workflow are unchanged.
