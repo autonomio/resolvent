@@ -151,5 +151,50 @@ class ScaleTests(unittest.TestCase):
         self.assertNotIn('scale', after['history'][0]['envelope']['outcome'])
 
 
+def leveled(level, version: str = '1.6') -> dict:
+    return told(version, uncertainty={'kind': 'confidence_interval', 'level': level, 'low': at('0.40'),
+                                      'high': at('2.00')})
+
+
+class LevelSpanTests(unittest.TestCase):
+    def test_a_1_6_confidence_level_validates_with_its_span_as_a_plain_decimal_or_unstated(self):
+        for level in (at('95'), {'decimal': '95'}, '95', {'state': 'unreported'}):
+            with self.subTest(level=level):
+                p = leveled(level)
+                self.assertEqual(errors(p), [])
+                validate_state(state_for(p), ROOT)
+
+    def test_a_level_number_without_a_decimal_or_with_a_malformed_one_is_refused(self):
+        for level in ({'span': at('95')['span']}, {'decimal': '95%'}, {'decimal': '95', 'unit': 'percent'}):
+            with self.subTest(level=level):
+                self.assertTrue(errors(leveled(level)))
+
+    def test_a_level_span_must_hold_and_write_its_decimal(self):
+        for level, message in ((at('95', '90'), 'does not write 90'),
+                               ({'decimal': '95', 'span': {'start': 0, 'end': 2, 'text': '95'}}, 'does not hold')):
+            with self.subTest(message=message):
+                with self.assertRaisesRegex(Invalid, message):
+                    validate_state(state_for(leveled(level)), ROOT)
+
+    def test_a_level_number_lies_above_0_and_at_most_100(self):
+        for decimal in ('0', '150'):
+            with self.subTest(decimal=decimal):
+                with self.assertRaisesRegex(Invalid, f'a confidence level of {decimal} is outside 0 to 100'):
+                    validate_state(state_for(leveled({'decimal': decimal})), ROOT)
+
+    def test_1_5_and_earlier_refuse_a_level_number_and_keep_a_plain_level(self):
+        for version in ('1.4', '1.5'):
+            with self.subTest(version=version):
+                self.assertTrue(errors(leveled(at('95'), version)))
+                self.assertTrue(errors(leveled({'decimal': '95'}, version)))
+                self.assertEqual(errors(leveled('95', version)), [])
+
+    def test_the_canonical_claim_keeps_a_level_with_its_span(self):
+        s = admit({}, leveled(at('95')))
+        validate_state(s, ROOT, True)
+        [canonical] = records(s, 'claims')
+        self.assertEqual(canonical['envelope']['assertion']['uncertainty']['level'], at('95'))
+
+
 if __name__ == '__main__':
     unittest.main()

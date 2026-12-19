@@ -1189,6 +1189,9 @@
                   "$ref": "#/$defs/decimal"
                 },
                 {
+                  "$ref": "#/$defs/number"
+                },
+                {
                   "$ref": "#/$defs/unstated"
                 }
               ]
