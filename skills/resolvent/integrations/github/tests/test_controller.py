@@ -1247,8 +1247,9 @@ class LaterEditionCollectionTests(unittest.TestCase):
         self.assertEqual(decision["allowed_path"], PATH)
         self.assertEqual(decision["status"], "WAITING_REVIEW", decision["reason"])
 
-    def test_a_later_edition_under_1_5_is_picked_up_after_1_4_and_before_it(self):
-        for admitted, sent in (("1.4", "1.5"), ("1.5", "1.5"), ("1.5", "1.4")):
+    def test_a_later_edition_under_1_5_or_1_6_is_picked_up_after_an_earlier_protocol_and_before_it(self):
+        for admitted, sent in (("1.4", "1.5"), ("1.5", "1.5"), ("1.5", "1.4"), ("1.5", "1.6"), ("1.6", "1.6"),
+                               ("1.6", "1.4")):
             with self.subTest(admitted=admitted, sent=sent):
                 api = LaterEditionAPI()
                 api.admitted["schema_version"] = admitted
