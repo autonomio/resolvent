@@ -8,7 +8,7 @@ from collections.abc import Callable
 from graphlib import TopologicalSorter
 
 from scripts.model import PREFIXES, Invalid, digest, edition_number, fail, keeps_editions
-from scripts.envelopes import canonical_envelope, comparable, joined_envelope, spans_fit
+from scripts.envelopes import canonical_envelope, comparable, joined_envelope, spans_fit, writes_forms
 from scripts.studies import planned_studies
 from scripts.temporal import merge_temporal, temporal_scope
 
@@ -114,10 +114,12 @@ def detach(claim: dict, evidence: set, sources: set) -> None:
                 provenance[name] = remaining
 
 
-def difference(claim: dict, candidate: dict, *, exact: bool = False, updating: bool = False) -> str | None:
-    """Explain why the incoming scope or envelope cannot join this claim."""
+def difference(claim: dict, candidate: dict, *, exact: bool = False, updating: bool = False,
+               forms: bool = False) -> str | None:
+    """Explain why the incoming scope or envelope cannot join this claim; its spans are read as the sending protocol
+    reads them, with `forms` from 1.6."""
     incoming, held = candidate.get('envelope'), claim.get('envelope')
-    if incoming is not None and not spans_fit(incoming, claim['statement']):
+    if incoming is not None and not spans_fit(incoming, claim['statement'], forms=forms):
         return 'envelope_differs'
     if updating and not claim['evidence_ids']:
         return None
@@ -165,6 +167,7 @@ class Admission:
     def __init__(self, claims: dict, sent: dict, previous: tuple | None, maps: dict, decisions: dict,
                  grades: dict[str, set[str]] | None = None, admitted: Callable[[dict], str] | None = None):
         self.run, self.number = sent['id'], edition_number(sent)
+        self.forms = writes_forms(sent)
         self.grades = grades or {}
         self.admitted = admitted or (lambda claim: claim['uncertainty'])
         self.claims = dict(claims)
@@ -302,7 +305,7 @@ class Admission:
             prior = self.profiles[prior_id]
             reason = change_reason(self.previous[local], candidate)
             strict = 'envelope' in self.previous[local] or 'envelope' in candidate
-            reason = reason or difference(prior, candidate, exact=strict, updating=True)
+            reason = reason or difference(prior, candidate, exact=strict, updating=True, forms=self.forms)
             if not reason:
                 fail(action == 'accept' or decision.get('target') == prior_id,
                      f'{local}: a later edition updates its own claim; merge it into no other')
@@ -314,7 +317,7 @@ class Admission:
 
         def matches(target: dict) -> bool:
             return (answers(target)
-                    and difference(target, candidate, exact=strict) is None)
+                    and difference(target, candidate, exact=strict, forms=self.forms) is None)
 
         if action == 'merge':
             cid = decision.get('target')

@@ -11,6 +11,7 @@ from test_envelope_admission import enveloped, records
 from test_model import ROOT, state_for
 from test_protocol_1_5 import assertion, compared, estimate, spanned, stated
 
+from scripts.editions import difference
 from scripts.model import Invalid, keeps_editions, validate_state
 
 TEXT = ('Pain on a 0–10 visual analogue scale or a 0–100 scale fell by 1.20 points (95% CI 0.40 to 2.00) at 24 '
@@ -275,6 +276,105 @@ class ReportedValuesTests(unittest.TestCase):
         validate_state(s, ROOT, True)
         [canonical] = records(s, 'claims')
         self.assertEqual(canonical['envelope']['assertion']['value'], {'type': 'reported_values', 'entries': entries()})
+
+
+def written(version: str = '1.6', token: str = '1' * 32) -> dict:
+    return told(version, token, value={'type': 'quantitative', 'number': at('1.20', '1.2')},
+                uncertainty={'kind': 'confidence_interval', 'level': '95', 'low': at('0.40', '0.4'),
+                             'high': at('2.00', '2')},
+                test={'statistic': 'p', 'comparison': '=', 'value': at('.107', '0.107')})
+
+
+def alone(text: str, decimal: str, version: str = '1.6') -> dict:
+    p = told(version, value={'type': 'quantitative', 'number': {'decimal': decimal}}, uncertainty={'state': 'unreported'})
+    statement = f'The mean difference was {text} points.'
+    start = statement.index(text)
+    p['claims'][0]['statement'] = statement
+    p['claims'][0]['envelope']['assertion']['value']['number']['span'] = {'start': start, 'end': start + len(text),
+                                                                         'text': text}
+    return p
+
+
+class SpanFormTests(unittest.TestCase):
+    def test_a_leading_point_or_trailing_zeros_validate_under_1_6(self):
+        for text, decimal in (('.107', '0.107'), ('-.5', '-0.5'), ('995.20', '995.2'), ('+.5', '0.5'),
+                              ('1,234.50', '1234.5'), ('0.50', '0.5')):
+            with self.subTest(text=text):
+                validate_state(state_for(alone(text, decimal)), ROOT)
+        validate_state(state_for(written()), ROOT)
+
+    def test_a_span_whose_sign_or_value_differs_is_refused_under_1_6(self):
+        for text, decimal in (('995.20', '9952'), ('995.20', '99.52'), ('.107', '-0.107'), ('-.5', '0.5'),
+                              ('.107', '0.1070001'), ('00.5', '0.5'), ('5.', '5')):
+            with self.subTest(text=text, decimal=decimal):
+                with self.assertRaisesRegex(Invalid, f'does not write {decimal}'):
+                    validate_state(state_for(alone(text, decimal)), ROOT)
+
+    def test_1_5_and_earlier_keep_the_exact_rule(self):
+        for version in ('1.4', '1.5'):
+            for text, decimal in (('.107', '0.107'), ('995.20', '995.2'), ('-.5', '-0.5')):
+                with self.subTest(version=version, text=text):
+                    with self.assertRaisesRegex(Invalid, f'does not write {decimal}'):
+                        validate_state(state_for(alone(text, decimal, version)), ROOT)
+            with self.subTest(version=version, text='995.2'):
+                validate_state(state_for(alone('995.2', '995.2', version)), ROOT)
+
+    def test_the_canonical_claim_keeps_spans_in_these_forms(self):
+        s = admit({}, written())
+        validate_state(s, ROOT, True)
+        [canonical] = records(s, 'claims')
+        self.assertEqual(canonical['envelope']['assertion']['test']['value'], at('.107', '0.107'))
+
+    def test_a_1_6_edition_adding_spans_in_these_forms_to_a_1_5_claim_is_a_new_edition_of_the_same_claim(self):
+        p = told('1.5', value={'type': 'quantitative', 'number': {'decimal': '1.2'}}, uncertainty={'state': 'unreported'})
+        s = admit({}, p)
+        before = claim(s, p['id'], 'c1')
+
+        def risen(q):
+            q['schema_version'] = '1.6'
+            q['claims'][0]['envelope']['assertion']['value']['number'] = at('1.20', '1.2')
+        admit(s, following(p, risen))
+        validate_state(s, ROOT, True)
+        after = claim(s, p['id'], 'c1')
+        self.assertEqual(after['id'], before['id'])
+        self.assertEqual(after['envelope']['assertion']['value']['number'], at('1.20', '1.2'))
+
+    def test_a_1_5_run_writing_a_span_only_1_6_reads_is_refused_though_a_1_6_claim_holds_the_same_envelope(self):
+        s = admit({}, written())
+        with self.assertRaisesRegex(Invalid, 'does not write'):
+            admit(s, written('1.5', '2' * 32))
+
+    def test_a_1_5_run_without_an_envelope_joins_a_claim_whose_1_6_envelope_writes_these_forms(self):
+        s = admit({}, written())
+        later = written('1.5', '2' * 32)
+        del later['claims'][0]['envelope']
+        admit(s, later)
+        validate_state(s, ROOT, True)
+        [joined] = records(s, 'claims')
+        self.assertEqual(joined['edition']['submission_id'], later['id'])
+        self.assertEqual(joined['envelope']['assertion']['test']['value'], at('.107', '0.107'))
+        self.assertEqual(len(joined['evidence_ids']), 2)
+
+    def test_a_canonical_span_still_writes_its_value_under_1_6(self):
+        s = admit({}, written())
+        [found] = records(s, 'claims')
+        found['envelope']['assertion']['test']['value']['decimal'] = '0.108'
+        with self.assertRaisesRegex(Invalid, f"{found['id']}: span '.107' does not write 0.108"):
+            validate_state(s, ROOT, True)
+
+    def test_a_canonical_claim_only_1_5_editions_changed_keeps_the_exact_rule(self):
+        p = told('1.5', value={'type': 'quantitative', 'number': at('1.20')}, uncertainty={'state': 'unreported'})
+        s = admit({}, p)
+        [found] = records(s, 'claims')
+        found['envelope']['assertion']['value']['number']['decimal'] = '1.2'
+        with self.assertRaisesRegex(Invalid, f"{found['id']}: span '1.20' does not write 1.2"):
+            validate_state(s, ROOT, True)
+
+    def test_an_incoming_envelope_fits_a_claim_as_its_own_protocol_reads_its_spans(self):
+        sent = written()['claims'][0]
+        held = {'statement': TEXT, 'envelope': sent['envelope'], 'evidence_ids': []}
+        self.assertIsNone(difference(held, sent, forms=True))
+        self.assertEqual(difference(held, sent), 'envelope_differs')
 
 
 if __name__ == '__main__':

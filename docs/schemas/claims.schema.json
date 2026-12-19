@@ -1170,7 +1170,7 @@
         "text"
       ],
       "additionalProperties": false,
-      "description": "The span of the statement that writes a number: its start and end, counted in code points, and its text. The text writes the decimal: the same sign, digits and decimal point, allowing thousands separators, a minus sign written as − and a leading +; or it writes the number with a power of ten (a mantissa, which may carry a sign, then ×, x or ·, then 10 with an exponent after ^ or in superscript, or the e form such as 5e9) whose value is exactly the decimal."
+      "description": "The span of the statement that writes a number: its start and end, counted in code points, and its text. The text writes the decimal: the same sign, digits and decimal point, allowing thousands separators, a minus sign written as − and a leading +; or it writes the number with a power of ten (a mantissa, which may carry a sign, then ×, x or ·, then 10 with an exponent after ^ or in superscript, or the e form such as 5e9) whose value is exactly the decimal. Under protocol 1.6 the text may also write the same value with the same sign but a leading point or trailing zeros, as \".107\" for 0.107, \"-.5\" for -0.5 or \"995.20\" for 995.2."
     },
     "effect_estimate": {
       "description": "The effect estimate a claim states beside its groups, such as \"risk ratio 0.41 (98.6% CI 0.23–0.71)\": its measure, its value and, when the claim states it, its interval. Carried only when the claim's text states the estimate; absent, the claim states none.",

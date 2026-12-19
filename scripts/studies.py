@@ -129,11 +129,20 @@ def check_canonical(claims: dict[str, dict], studies: dict[str, dict], sources: 
         for study in (sent(run, number) or {}).get('studies', []):
             model.fail((run, study['id']) in held, f"{run}: no record holds study {study['id']} from edition {number}")
     for claim in claims.values():
-        envelopes.check(claim, studies.keys(), sources.keys(), canonical=True)
+        forms = reads_forms(claim, sent)
+        envelopes.check(claim, studies.keys(), sources.keys(), canonical=True, forms=forms)
         for entry in claim.get('history', []):
             label = f"{claim['id']} as of edition {entry['edition']} of {entry['submission_id']}"
             envelopes.check(dict(entry, id=label, statement=claim['statement']), studies.keys(), sources.keys(),
-                            canonical=True)
+                            canonical=True, forms=forms)
+
+
+def reads_forms(claim: dict, sent: Callable[[str, int], dict | None]) -> bool:
+    """Whether an edition that changed the claim, or whose support its history keeps, was sent under a protocol whose
+    spans may write their decimals with a leading point or trailing zeros."""
+    stamps = [claim.get('edition'), *({'submission_id': entry['submission_id'], 'number': entry['edition']}
+                                      for entry in claim.get('history', []))]
+    return any(envelopes.writes_forms(sent(stamp['submission_id'], stamp['number']) or {}) for stamp in stamps if stamp)
 
 
 def canonical_record(record_id: str, study: dict, submission_id: str, edition: int) -> dict:
