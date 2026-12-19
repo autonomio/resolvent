@@ -152,10 +152,10 @@
       "sha256": "6006f52e2427a47bd95d8ed1bf541b9bdbe940175e0e2bee2940e735d8a7eace"
     },
     "dist/chatgpt/resolvent-1.11.0.zip": {
-      "bytes": 131630,
-      "git_blob": "9b818bb2818d95783112157fbceeec816a08f676",
+      "bytes": 131634,
+      "git_blob": "cacbb75e22c3b8bb49fe0635ad01f48a545867c1",
       "mode": "100644",
-      "sha256": "0bc418b55b8b577e81adf2c273d7ac84c8e749316c0863eed6406721665933b1"
+      "sha256": "6633531a9eaccc7d8f13c02b64acd7578d409344050da82ffc458ee88d28ccf7"
     },
     "dist/chatgpt/resolvent-1.2.0.zip": {
       "bytes": 114665,
@@ -230,10 +230,10 @@
       "sha256": "6006f52e2427a47bd95d8ed1bf541b9bdbe940175e0e2bee2940e735d8a7eace"
     },
     "dist/claude/resolvent-1.11.0.zip": {
-      "bytes": 131630,
-      "git_blob": "9b818bb2818d95783112157fbceeec816a08f676",
+      "bytes": 131634,
+      "git_blob": "cacbb75e22c3b8bb49fe0635ad01f48a545867c1",
       "mode": "100644",
-      "sha256": "0bc418b55b8b577e81adf2c273d7ac84c8e749316c0863eed6406721665933b1"
+      "sha256": "6633531a9eaccc7d8f13c02b64acd7578d409344050da82ffc458ee88d28ccf7"
     },
     "dist/claude/resolvent-1.2.0.zip": {
       "bytes": 114665,
@@ -488,10 +488,10 @@
       "sha256": "dc544031d6acfced8ef4816b57aefe3fab24b41f60e0e953b878108ef3d2f299"
     },
     "dist/plugin/resolvent/skills/resolvent/references/submission.schema.json": {
-      "bytes": 69987,
-      "git_blob": "273aa98ea67249d7e76d35304fdfa5e480d36114",
+      "bytes": 70053,
+      "git_blob": "ce19633e70a278f7c29687bdb5c022e543d2e5f2",
       "mode": "100644",
-      "sha256": "e5352e50b5a9c8fd7e18abc0405e1db9639c76b19abd1f7a831a68f94358e3bb"
+      "sha256": "b8699368e804646e058e8494afceb5ad6dbbefebce08ae4fbe7448537a54cdf0"
     },
     "dist/plugin/resolvent/skills/resolvent/scripts/load_workflow.py": {
       "bytes": 5643,
@@ -506,10 +506,10 @@
       "sha256": "131527ef53ea0d4817d4bd1db9efe0d69d701f969901598df76eaeb6a9ed31a7"
     },
     "dist/resolvent.zip": {
-      "bytes": 115217,
-      "git_blob": "1221c5b3ec91348a429400848ec49b0b1088409b",
+      "bytes": 115221,
+      "git_blob": "a40bba14a227ba0c4d3ac80e8a49955ee9594c62",
       "mode": "100644",
-      "sha256": "01436c1647f12f8383377bde5df686d0bab437314aa04d7882f3276bbca046db"
+      "sha256": "92a0b26e3b1b35801cbc271ff2996a5f4f4e4f8dffa66c7c6b0c43320fc53b9e"
     },
     "docs/AGENT_JOBS.md": {
       "bytes": 24605,
@@ -686,10 +686,10 @@
       "sha256": "6e5cfd041d099db80892607a214b08b94f9052c94735901486b2185968489f4c"
     },
     "docs/schemas/claims.schema.json": {
-      "bytes": 44123,
-      "git_blob": "01025d5a99285b3fbd1494c2a0433f0de2de6f04",
+      "bytes": 44189,
+      "git_blob": "912d93fec89082154f8a920d31a1edfbd8046fbf",
       "mode": "100644",
-      "sha256": "7cf4d1cb19daee85084c3902d895b3a5240ea0a73f233730af32fb464cf6bb5a"
+      "sha256": "19e8d1695e1f3a52f8e6314ddf7f0fb0bb90e572f3a7933744c2600002b3755e"
     },
     "docs/schemas/closure.schema.json": {
       "bytes": 20796,
@@ -740,10 +740,10 @@
       "sha256": "f03e1a82eb25faebacaca86c6400ab4397e08efaf77be402f674722abc1df892"
     },
     "docs/schemas/submission.schema.json": {
-      "bytes": 69987,
-      "git_blob": "273aa98ea67249d7e76d35304fdfa5e480d36114",
+      "bytes": 70053,
+      "git_blob": "ce19633e70a278f7c29687bdb5c022e543d2e5f2",
       "mode": "100644",
-      "sha256": "e5352e50b5a9c8fd7e18abc0405e1db9639c76b19abd1f7a831a68f94358e3bb"
+      "sha256": "b8699368e804646e058e8494afceb5ad6dbbefebce08ae4fbe7448537a54cdf0"
     },
     "plugin.json": {
       "bytes": 7439,
@@ -842,10 +842,10 @@
       "sha256": "6340701779b6f0219a58655b3d16800ddea1b6fb057be532fc2d6443a5e5d3d6"
     },
     "scripts/envelopes.py": {
-      "bytes": 12588,
-      "git_blob": "8e7e1c93ee80ef40070bc1aab7f24ba4fabed4ea",
+      "bytes": 12614,
+      "git_blob": "4b223e23a57f8839c63d6f84f80250cd0a32603b",
       "mode": "100644",
-      "sha256": "992bf1a436fd788c21131d7bb4e9837a1e33773b0dca18dd61c0afdcede3b7d4"
+      "sha256": "a170d17332c6bb787d74d472bda38bc424d7d2dcf938c21529cc25481ae4ab1f"
     },
     "scripts/gap_finder.py": {
       "bytes": 10562,
@@ -1244,10 +1244,10 @@
       "sha256": "dc544031d6acfced8ef4816b57aefe3fab24b41f60e0e953b878108ef3d2f299"
     },
     "skills/resolvent/references/submission.schema.json": {
-      "bytes": 69987,
-      "git_blob": "273aa98ea67249d7e76d35304fdfa5e480d36114",
+      "bytes": 70053,
+      "git_blob": "ce19633e70a278f7c29687bdb5c022e543d2e5f2",
       "mode": "100644",
-      "sha256": "e5352e50b5a9c8fd7e18abc0405e1db9639c76b19abd1f7a831a68f94358e3bb"
+      "sha256": "b8699368e804646e058e8494afceb5ad6dbbefebce08ae4fbe7448537a54cdf0"
     },
     "skills/resolvent/scripts/load_workflow.py": {
       "bytes": 5643,
@@ -1412,10 +1412,10 @@
       "sha256": "02613d51348c04193d42693ad55c21885ee44432ba130f36614ab0c3de8e5090"
     },
     "tests/test_protocol_1_6.py": {
-      "bytes": 19109,
-      "git_blob": "175f7a0aa1dfd645f66fe432c730ce38e6441690",
+      "bytes": 19382,
+      "git_blob": "2675c2c92e7766c4e25315289a06a7787752c29e",
       "mode": "100644",
-      "sha256": "739489c11cc5f3ee050deb2bc3014d282181eadcd229c74fd7ee740766f289ac"
+      "sha256": "33ec938c448d6c48cd0cd5ed7ca7f9686c22781efb85fe21abcc43a2c4d43af8"
     },
     "tests/test_query_knowledge.py": {
       "bytes": 21162,
