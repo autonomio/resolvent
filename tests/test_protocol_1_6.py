@@ -6,10 +6,38 @@ import unittest
 
 from test_claim_envelope import envelope, errors, submission
 from test_editions import admit, claim, following
+from test_envelope_admission import enveloped, records
 from test_model import ROOT, state_for
 from test_protocol_1_5 import assertion, compared, estimate, spanned, stated
 
-from scripts.model import keeps_editions, validate_state
+from scripts.model import Invalid, keeps_editions, validate_state
+
+TEXT = ('Pain on a 0–10 visual analogue scale or a 0–100 scale fell by 1.20 points (95% CI 0.40 to 2.00) at 24 '
+        'hours, P = .107.')
+
+
+def at(text: str, decimal: str | None = None, after: str = '') -> dict:
+    start = TEXT.index(text, TEXT.index(after) + len(after) if after else 0)
+    return {'decimal': decimal or text, 'span': {'start': start, 'end': start + len(text), 'text': text}}
+
+
+def scale(low: str, high: str, name: str | None = None) -> dict:
+    found = {'low': at(low, after=TEXT[:TEXT.index(f'{low}–{high}')]), 'high': at(high, after=f'{low}–')}
+    return dict(found, name=name) if name else found
+
+
+def told(version: str = '1.6', token: str = '1' * 32, scales: list | None = None, **assertion_fields) -> dict:
+    p = enveloped(token)
+    p['schema_version'] = version
+    claim = p['claims'][0]
+    claim['statement'] = TEXT
+    found = {'relation': 'causal', 'value': {'type': 'quantitative', 'number': at('1.20')},
+             'uncertainty': {'kind': 'confidence_interval', 'level': '95', 'low': at('0.40'), 'high': at('2.00')}}
+    found.update(assertion_fields)
+    claim['envelope']['assertion'] = found
+    if scales is not None:
+        claim['envelope']['outcome']['scale'] = scales
+    return p
 
 
 class VersionTests(unittest.TestCase):
@@ -53,6 +81,74 @@ class VersionTests(unittest.TestCase):
         admit(s, following(p, fallen))
         validate_state(s, ROOT, True)
         self.assertNotIn('estimate', claim(s, p['id'], 'c1')['envelope']['assertion']['value'])
+
+
+class ScaleTests(unittest.TestCase):
+    def test_a_1_6_outcome_validates_with_one_scale_two_named_scales_or_none(self):
+        for scales in (None, [scale('0', '10')], [scale('0', '10', 'visual analogue scale'), scale('0', '100')]):
+            with self.subTest(scales=scales):
+                p = told(scales=scales)
+                self.assertEqual(errors(p), [])
+                validate_state(state_for(p), ROOT)
+
+    def test_a_malformed_scale_is_refused(self):
+        whole = scale('0', '10')
+        wrong = {
+            'no low': {'high': whole['high']},
+            'no high': {'low': whole['low']},
+            'a low without a decimal': dict(whole, low={'span': whole['low']['span']}),
+            'a high that is not a decimal': dict(whole, high={'decimal': '.10'}),
+            'an unstated end': dict(whole, low={'state': 'unreported'}),
+            'an empty name': dict(whole, name=''),
+            'an unknown field': dict(whole, unit='points'),
+        }
+        for label, found in wrong.items():
+            with self.subTest(label=label):
+                self.assertTrue(errors(told(scales=[found])))
+        self.assertTrue(errors(told(scales=[])))
+        self.assertTrue(errors(told(scales=whole)))
+
+    def test_a_scale_whose_low_is_not_below_its_high_is_refused(self):
+        for low, high in (('10', '0'), ('10', '10')):
+            with self.subTest(low=low, high=high):
+                p = told(scales=[{'low': {'decimal': low}, 'high': {'decimal': high}}])
+                self.assertEqual(errors(p), [])
+                with self.assertRaisesRegex(Invalid, 'does not run from a low below its high|is above its high'):
+                    validate_state(state_for(p), ROOT)
+
+    def test_a_scale_span_must_hold_and_write_its_decimal(self):
+        for broken, message in ((lambda n: n.update(decimal='5'), 'does not write 5'),
+                                (lambda n: n['span'].update(start=n['span']['start'] + 1, end=n['span']['end'] + 1),
+                                 'does not hold')):
+            with self.subTest(message=message):
+                found = scale('0', '100')
+                broken(found['high'])
+                with self.assertRaisesRegex(Invalid, message):
+                    validate_state(state_for(told(scales=[found])), ROOT)
+
+    def test_1_5_and_earlier_refuse_a_scale(self):
+        for version in ('1.4', '1.5'):
+            with self.subTest(version=version):
+                self.assertTrue(errors(told(version, scales=[scale('0', '10')])))
+                self.assertEqual(errors(told(version)), [])
+
+    def test_the_canonical_claim_keeps_its_scales(self):
+        scales = [scale('0', '10'), scale('0', '100')]
+        s = admit({}, told(scales=scales))
+        validate_state(s, ROOT, True)
+        [canonical] = records(s, 'claims')
+        self.assertEqual(canonical['envelope']['outcome']['scale'], scales)
+
+    def test_an_edition_adding_a_scale_is_a_new_edition_of_the_same_claim(self):
+        p = told()
+        s = admit({}, p)
+        before = claim(s, p['id'], 'c1')
+        admit(s, following(p, lambda q: q['claims'][0]['envelope']['outcome'].update(scale=[scale('0', '10')])))
+        validate_state(s, ROOT, True)
+        after = claim(s, p['id'], 'c1')
+        self.assertEqual(after['id'], before['id'])
+        self.assertEqual(after['envelope']['outcome']['scale'], [scale('0', '10')])
+        self.assertNotIn('scale', after['history'][0]['envelope']['outcome'])
 
 
 if __name__ == '__main__':

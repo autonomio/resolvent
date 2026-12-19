@@ -127,12 +127,23 @@ def _check_sample_sizes(claim: dict) -> None:
                 seen.add(key)
 
 
+def _check_scales(claim: dict) -> None:
+    outcome = claim['envelope'].get('outcome')
+    for scale in outcome.get('scale', []) if isinstance(outcome, dict) else []:
+        low, high = _value(scale.get('low')), _value(scale.get('high'))
+        if low is not None and high is not None:
+            model.fail(low < high, f"{claim['id']}: a scale from {scale['low']['decimal']} to "
+                                   f"{scale['high']['decimal']} does not run from a low below its high")
+
+
 def check_numbers(claim: dict) -> None:
     """Every low is at most its high and every minimum at most its maximum; a confidence level lies above 0 and at
     most 100; a standard deviation or error, a dose, duration, age or sample size, and a group's events, total, SD and
-    size are never negative; a binary group's proportion lies within its scale; groups have distinct names; and a ratio estimate's value
-    and interval low, and so its high, are above 0."""
+    size are never negative; a binary group's proportion lies within its scale; groups have distinct names; a ratio estimate's value
+    and interval low, and so its high, are above 0; and each scale an outcome is measured on runs from a low below its
+    high."""
     _ordered(claim['envelope'], claim['id'])
+    _check_scales(claim)
     value = (claim['envelope'].get('assertion') or {}).get('value')
     if not isinstance(value, dict) or value.get('type') != 'group_comparison':
         return
