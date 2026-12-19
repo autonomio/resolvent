@@ -2,9 +2,10 @@
 commonly writes."""
 from __future__ import annotations
 
+import json
 import unittest
 
-from test_claim_envelope import envelope, errors, submission
+from test_claim_envelope import SCHEMA, envelope, errors, submission
 from test_editions import admit, claim, following
 from test_envelope_admission import enveloped, records
 from test_model import ROOT, state_for
@@ -41,6 +42,12 @@ def told(version: str = '1.6', token: str = '1' * 32, scales: list | None = None
 
 
 class VersionTests(unittest.TestCase):
+    def test_the_canonical_claim_schema_mirrors_each_definition_1_6_extends(self):
+        claims = json.loads((ROOT / 'docs/schemas/claims.schema.json').read_bytes())
+        for name in ('outcome', 'statistical_uncertainty', 'assertion_value', 'number', 'span'):
+            with self.subTest(name=name):
+                self.assertEqual(claims['$defs'][name], SCHEMA['$defs'][name])
+
     def test_a_1_5_submission_validates_unchanged_under_1_6(self):
         for p in (submission(), submission(envelope=envelope()), stated(),
                   stated(value=compared(), test={'comparison': '>', 'value': spanned('0.05')})):
@@ -193,6 +200,81 @@ class LevelSpanTests(unittest.TestCase):
         validate_state(s, ROOT, True)
         [canonical] = records(s, 'claims')
         self.assertEqual(canonical['envelope']['assertion']['uncertainty']['level'], at('95'))
+
+
+REPORTED = 'Placebo vomiting in the first 4 hours was printed as 24.0%, though its count of 75/314 gives 23.9%.'
+
+
+def on(text: str, decimal: str | None = None) -> dict:
+    start = REPORTED.index(text)
+    return {'decimal': decimal or text, 'span': {'start': start, 'end': start + len(text), 'text': text}}
+
+
+def entries() -> list:
+    return [{'value': on('24.0'), 'reported_in': 'table', 'unit': 'percent'},
+            {'value': on('23.9'), 'reported_in': {'other': 'count 75/314'}, 'unit': 'percent', 'basis': 'calculated'}]
+
+
+def reported(found: list | None = None, version: str = '1.6') -> dict:
+    p = told(version, value={'type': 'reported_values', 'entries': entries() if found is None else found},
+             uncertainty={'state': 'unreported'})
+    p['claims'][0]['statement'] = REPORTED
+    return p
+
+
+class ReportedValuesTests(unittest.TestCase):
+    def test_reported_values_validate_with_two_or_more_entries(self):
+        third = {'value': on('24.0'), 'reported_in': 'abstract', 'basis': 'reported'}
+        places = [[{'value': on('24.0'), 'reported_in': place}, {'value': on('23.9'), 'reported_in': 'body'}]
+                  for place in ('abstract', 'body', 'table', 'figure')]
+        for found in (entries(), [*entries(), third], *places):
+            with self.subTest(found=found):
+                p = reported(found)
+                self.assertEqual(errors(p), [])
+                validate_state(state_for(p), ROOT)
+
+    def test_fewer_than_two_entries_are_refused(self):
+        for found in ([], entries()[:1]):
+            with self.subTest(count=len(found)):
+                self.assertTrue(errors(reported(found)))
+
+    def test_a_malformed_entry_is_refused(self):
+        whole = entries()[0]
+        wrong = {
+            'no reported_in': {k: v for k, v in whole.items() if k != 'reported_in'},
+            'an unknown place': dict(whole, reported_in='supplement'),
+            'other without its name': dict(whole, reported_in='other'),
+            'an empty other name': dict(whole, reported_in={'other': ''}),
+            'no value': {k: v for k, v in whole.items() if k != 'value'},
+            'a value without a decimal': dict(whole, value={'span': whole['value']['span']}),
+            'an unstated value': dict(whole, value={'state': 'unreported'}),
+            'an unknown basis': dict(whole, basis='estimated'),
+            'an empty unit': dict(whole, unit=''),
+            'an unknown field': dict(whole, note='x'),
+        }
+        for label, found in wrong.items():
+            with self.subTest(label=label):
+                self.assertTrue(errors(reported([found, entries()[1]])))
+
+    def test_an_entry_span_must_hold_and_write_its_decimal(self):
+        for broken, message in ((lambda n: n.update(decimal='24.1'), 'does not write 24.1'),
+                                (lambda n: n['span'].update(start=0, end=4), 'does not hold')):
+            with self.subTest(message=message):
+                found = entries()
+                broken(found[1]['value'])
+                with self.assertRaisesRegex(Invalid, message):
+                    validate_state(state_for(reported(found)), ROOT)
+
+    def test_1_5_and_earlier_refuse_reported_values(self):
+        for version in ('1.4', '1.5'):
+            with self.subTest(version=version):
+                self.assertTrue(errors(reported(version=version)))
+
+    def test_the_canonical_claim_keeps_reported_values(self):
+        s = admit({}, reported())
+        validate_state(s, ROOT, True)
+        [canonical] = records(s, 'claims')
+        self.assertEqual(canonical['envelope']['assertion']['value'], {'type': 'reported_values', 'entries': entries()})
 
 
 if __name__ == '__main__':

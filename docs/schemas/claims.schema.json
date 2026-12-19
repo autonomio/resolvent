@@ -657,6 +657,72 @@
               }
             }
           ]
+        },
+        {
+          "type": "object",
+          "description": "One quantity its sources report two or more ways, such as 24.0% printed beside a count of 75/314 that gives 23.9%, or 40% in a full report and 48% in its abstract: each value with where it was reported.",
+          "properties": {
+            "type": {
+              "const": "reported_values"
+            },
+            "entries": {
+              "type": "array",
+              "minItems": 2,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "$ref": "#/$defs/number"
+                  },
+                  "reported_in": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "abstract",
+                          "body",
+                          "table",
+                          "figure"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "other": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "other"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "unit": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "basis": {
+                    "enum": [
+                      "reported",
+                      "calculated"
+                    ]
+                  }
+                },
+                "required": [
+                  "value",
+                  "reported_in"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "type",
+            "entries"
+          ],
+          "additionalProperties": false
         }
       ]
     },
