@@ -141,7 +141,7 @@ recorded knowledge. A bounded search does not prove completeness or truth.
 
 For contributions, use the verified workflow and bundled `references/CONTRIBUTION.md`.
 Only the selected world's approved schema/contracts authorize its format; the bundled
-schema for protocols 1.0 through 1.5 is a compatibility reference, not authority to upgrade a world. Never
+schema for protocols 1.0 through 1.6 is a compatibility reference, not authority to upgrade a world. Never
 drop unsupported fields or invent their semantics. Explicit preflight, draft-only,
 submit-only, review-only, no-merge and other narrower instructions retain their limits.
 Verified live guidance may update operational details within these same intents;
