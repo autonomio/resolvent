@@ -207,7 +207,7 @@ def family(path: str) -> str:
     raise Invalid(f"Unexpected data path: {path}")
 
 
-EDITION_PROTOCOLS = ('1.4', '1.5')
+EDITION_PROTOCOLS = ('1.4', '1.5', '1.6')
 
 
 def keeps_editions(record: dict) -> bool:
@@ -402,7 +402,7 @@ def validate_submission(p: dict, existing: dict[str, dict], existing_sources: di
         check_temporal(c)
         no_duplicates(c["evidence_ids"], c["id"] + ".evidence_ids")
         fail(set(c["evidence_ids"]) <= local["evidence"], f"{c['id']}: unresolved evidence")
-        envelopes.check(c, local_studies.keys(), sources.keys())
+        envelopes.check(c, local_studies.keys(), sources.keys(), forms=envelopes.writes_forms(p))
         studies.check_low_basis(c, any(evidence[e]['independent'] for e in c['evidence_ids']),
                                 'low uncertainty requires independent inspected evidence in the contribution')
     for r in p["connectors"]:

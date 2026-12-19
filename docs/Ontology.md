@@ -223,7 +223,12 @@ Its parts are all optional:
   the start it is counted `from` (randomization, start or end of treatment, or
   another the study names), as in week 6 from the start of treatment. Each part
   may be unknown, unreported or not applicable, and a span may tie the value to the
-  statement. A time point the study gives in words only stays text.
+  statement. A time point the study gives in words only stays text. From schema
+  1.6 an outcome may list the `scale` ranges its statement states, each with a
+  `low` below its `high`, as numbers, and the scale's `name` when the statement
+  gives one: "an objective pain scale (0–10) or visual analogue scale (0–100)" is
+  two scales, 0 to 10 and 0 to 100. A scale is carried only when the statement
+  states it; an outcome without one states none.
 - `assertion`: the `relation` (causal, associative, descriptive, comparative,
   predictive or existential), the `value`, the statistical `uncertainty` and the
   statistical `test`.
@@ -247,6 +252,7 @@ A value has a `type`, and each type has one shape:
 | `boolean` | `present` | present |
 | `qualitative` | `text` | altered morphology |
 | `group_comparison` | `outcome_kind`, `groups`, `proportion_scale`, `estimate` | 27/35 versus 20/34, risk ratio 1.31 |
+| `reported_values` | `entries` | 24.0% printed beside a count of 75/314 that gives 23.9% |
 
 The assertion carries the numbers the statement states, and only those. A value
 the producer calculated from the statement's numbers, such as a risk ratio from two
@@ -277,6 +283,15 @@ ratio of 0.41 and an interval at level 98.6 from 0.23 to 0.71. The estimate is
 carried only when the statement states it; a comparison without one states no
 estimate, so it has no `unstated` form.
 
+From schema 1.6 a `reported_values` value records one quantity its sources report
+two or more ways, such as 40% in a trial's full results and 48% in its abstract.
+Each of its two or more `entries` has a `value`, a number, and where it was
+`reported_in`: the `abstract`, the `body`, a `table`, a `figure`, or `{"other":
+"<place as the claim names it>"}`. An entry may give its `unit` and its `basis`,
+`reported` when the source prints it or `calculated` when it is computed from the
+source's numbers, as 23.9% is from 75/314. The entries describe one quantity, so
+they are not groups set side by side.
+
 A `test` records a statistical test the statement reports: the `statistic`, which
 is `p` unless the statement names another, the `comparison`, the `value`, and the
 `test` used when the statement names it. The comparison is `=`, `<`, `>`, `≤` or
@@ -301,7 +316,8 @@ A number the statement writes with a power of ten, such as 5 × 10^9, is written
 out in full, 5000000000, and its span is the words that write it.
 
 Statistical uncertainty is typed as the source reports it: a `confidence_interval`
-with its `level`, `low` and `high`; a `standard_deviation` or `standard_error` with
+with its `level`, `low` and `high`, where from schema 1.6 the level may be a number
+with its span, as an estimate's interval level is, and a plain decimal stays valid; a `standard_deviation` or `standard_error` with
 one `number`; an `interquartile_range` with `low` and `high`; a `range` with the
 `minimum` and `maximum` the study reports, often given beside a median in small
 studies; or `other`, with one `text` holding the precision exactly as the study
@@ -326,6 +342,15 @@ the integer into groups of three digits after the first one to three digits.
 An ordinary space can separate two different numbers, so it does not count as
 a thousands separator.
 
+From schema 1.6 a span may also write the same value with the same sign but a
+leading point or trailing zeros: ".107" writes 0.107, "-.5" writes -0.5 and
+"995.20" writes 995.2, while "995.20" never writes 9952 or 99.52 and ".107"
+never writes -0.107. Contributions under 1.0 to 1.5 keep the exact rule. A
+canonical claim's spans are read under 1.6 only when a run that changed the
+claim, or whose support its `history` keeps, sent an edition under 1.6 up to the
+one recorded. A claim a 1.6 edition wrote keeps that reading when a later 1.4 or
+1.5 edition withdraws or replaces it.
+
 A power of ten is valid when its value equals the decimal exactly. The mantissa
 may carry a sign. It may be followed by ×, x or · and 10 with the exponent
 after ^ or in superscript. The form 5e9 is also valid. Both 5e9 and 5 × 10^9
@@ -337,8 +362,9 @@ standard deviation or error, a dose, duration, age or sample size, and a group's
 events, total, SD and size are never negative; a binary group's proportion lies
 within its `proportion_scale`, 0 to 1 or 0 to 100; a risk, odds or hazard ratio
 or a ratio of means, stated as an estimate, lies above 0 with its interval's
-bounds; and the groups of one comparison, like the groups of one study design,
-have distinct names.
+bounds; each scale an outcome is measured on runs from a low below its high; no
+scale or reported value is given twice, whatever its spans; and the groups of
+one comparison, like the groups of one study design, have distinct names.
 
 Partial specification has four states. An absent part or field was not recorded.
 A field set to `{"state": ...}` was checked. Its value may be `unknown`,
@@ -356,7 +382,11 @@ Schema 1.4 defines the envelope in `docs/schemas/submission.schema.json`, and
 earlier versions reject the field. Core 1.18.0 accepts version 1.4. Schema 1.5
 adds a group comparison's `estimate` and the comparisons `>`, `≤` and `≥`, which
 1.0 to 1.4 reject; core 1.20.0 accepts version 1.5, and a 1.5 contribution keeps
-envelopes, study records and editions as a 1.4 one does. Admission checks what the schema cannot: each
+envelopes, study records and editions as a 1.4 one does. Schema 1.6 adds an
+outcome's `scale`, a confidence level written as a number, the `reported_values`
+value and the span forms above, which 1.0 to 1.5 reject; core 1.25.0 accepts
+version 1.6, which keeps envelopes, study records and editions as 1.4 and 1.5
+do. Admission checks what the schema cannot: each
 span holds its text at its position in the statement and writes the decimal, a
 binary group's events are no more than its total, a ratio estimate and its bounds
 lie above 0, `design.study_ids` names study records in the same contribution, the
@@ -481,9 +511,10 @@ Each claim a 1.4 or later contribution creates or changes records that edition i
 support it had before that run joined. A run using an older protocol can add
 evidence without changing the last 1.4 or later edition recorded on the claim.
 
-The editions of one run may move between 1.4 and 1.5 in either direction: each
-edition is checked under its own version. An edition that only adds an estimate
-or a wider comparison changes the claim's envelope like any other envelope change:
+The editions of one run may move between 1.4, 1.5 and 1.6 in either direction:
+each edition is checked under its own version. An edition that only adds an
+estimate, a wider comparison, a scale, a level's span, reported values or a span
+in a 1.6 form changes the claim's envelope like any other envelope change:
 a claim held by this run alone keeps its ID and its earlier envelope in `history`;
 a claim other runs also support stays as they hold it, and this run moves to a new
 claim linked to it.

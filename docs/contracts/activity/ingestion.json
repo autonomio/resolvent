@@ -2,7 +2,7 @@
   "activity_type": "ingestion",
   "kind": "mutation_pathway",
   "purpose": "deterministic_normalized_input_to_world_model_transformation",
-  "version": "1.6",
+  "version": "1.7",
   "profile": "autonomio_resolvent_template",
   "schema": "docs/schemas/submission.schema.json",
   "required_context_paths": [
@@ -78,6 +78,16 @@
     "estimate": "a group comparison may carry the effect estimate its claim states: the measure (risk ratio, odds ratio, hazard ratio, risk difference, mean difference, standardized mean difference, ratio of means, or another named one), the value, and the interval with its level, low and high when stated; each number has its decimal and may have its span in the statement; it is absent when the claim states none",
     "test_comparisons": "a stated test compares its value with =, <, >, ≤ or ≥; 1.0 to 1.4 keep = and <",
     "editions": "1.5 keeps editions, studies and envelopes as 1.4 does; an edition that only adds an estimate or a comparison changes the claim's envelope like any other envelope change: the claim keeps its ID when this run alone holds it, and otherwise the run moves to a new linked claim; and the editions of one run may move between 1.4 and 1.5",
+    "review": "ordinary admission and independent review, or mechanical admission without review for a verified contribution where the world opts in"
+  },
+  "scales_levels_and_reported_values": {
+    "submission_protocol_version": "1.6",
+    "optional": true,
+    "scale": "an outcome may list each scale range its claim states, each with a low below its high as numbers with their spans and optionally the scale's name; it is absent when the claim states none",
+    "level": "a confidence interval's level may be a number with its decimal and span; a plain decimal and an unstated level stay valid",
+    "reported_values": "an assertion value may list two or more entries of one quantity reported in different ways, each with its value, where it was reported (abstract, body, table, figure or another place by name) and optionally its unit and whether it was reported or calculated",
+    "span_forms": "a span may write its decimal with a leading point or trailing zeros, keeping the sign and the value, as .107 for 0.107 or 995.20 for 995.2; 1.0 to 1.5 keep the exact rule, and a canonical claim's spans are read under 1.6 only when an edition sent under 1.6 changed it or its history keeps one",
+    "editions": "1.6 keeps editions, studies and envelopes as 1.4 and 1.5 do; an edition that only adds these changes the claim's envelope like any other envelope change, and the editions of one run may move between 1.4, 1.5 and 1.6",
     "review": "ordinary admission and independent review, or mechanical admission without review for a verified contribution where the world opts in"
   },
   "write_interface": {

@@ -28,11 +28,21 @@ POWER = re.compile('([+\\-\u2212]?[0-9]+(?:\\.[0-9]+)?)(?:\\s*[x\u00d7\u00b7]\\s
 
 
 GROUPED = re.compile(r'[+-]?[0-9]{1,3}(?P<sep>[,\u2009\u202f\u00a0])[0-9]{3}(?:(?P=sep)[0-9]{3})*(?:\.[0-9]+)?')
+FORM = re.compile(r'[+-]?(?:(?:0|[1-9][0-9]*)(?:\.[0-9]+)?|\.[0-9]+)')
+FORM_PROTOCOLS = ('1.6',)
 
 
-def states(text: str, decimal: str) -> bool:
+def writes_forms(record: dict) -> bool:
+    """Whether a contribution's protocol lets a span write its decimal with a leading point or trailing zeros: 1.6 and
+    every later version."""
+    return record.get('schema_version') in FORM_PROTOCOLS
+
+
+def states(text: str, decimal: str, *, forms: bool = False) -> bool:
     """Whether a span's text writes the decimal: the same sign, digits and point, allowing thousands separators, a
-    minus sign written as U+2212 and a leading plus, or a power of ten exactly equal to it."""
+    minus sign written as U+2212 and a leading plus, or a power of ten exactly equal to it. With `forms`, the text may
+    also write the same value with the same sign but a leading point or trailing zeros, as ".107" for 0.107 or
+    "995.20" for 995.2."""
     found = POWER.fullmatch(text)
     if found:
         power = found.group(2) or (found.group(3) or '').translate(SUPERSCRIPT) or found.group(4)
@@ -44,21 +54,26 @@ def states(text: str, decimal: str) -> bool:
     grouped = GROUPED.fullmatch(written)
     if grouped:
         written = written.replace(grouped['sep'], '')
-    return written == decimal or (not decimal.startswith('-') and written == '+' + decimal)
+    if written == decimal or (not decimal.startswith('-') and written == '+' + decimal):
+        return True
+    if not forms or not FORM.fullmatch(written) or written.startswith('-') != decimal.startswith('-'):
+        return False
+    return Decimal(written) == Decimal(decimal)
 
 
-def spans_fit(envelope: dict, statement: str) -> bool:
-    """Whether every span of the envelope holds its text in the statement and writes its decimal."""
+def spans_fit(envelope: dict, statement: str, *, forms: bool = False) -> bool:
+    """Whether every span of the envelope holds its text in the statement and writes its decimal, as `states` decides
+    with `forms`."""
     try:
-        check_spans({'id': '', 'statement': statement, 'envelope': envelope})
+        check_spans({'id': '', 'statement': statement, 'envelope': envelope}, forms=forms)
     except model.Invalid:
         return False
     return True
 
 
-def check_spans(claim: dict) -> None:
+def check_spans(claim: dict, *, forms: bool = False) -> None:
     """A span's text is in the statement at its position, counted in code points, and writes the decimal, as `states`
-    decides."""
+    decides with `forms`."""
     statement = claim['statement']
     for number in numbers(claim['envelope']):
         span = number.get('span')
@@ -66,7 +81,7 @@ def check_spans(claim: dict) -> None:
             continue
         model.fail(span['end'] <= len(statement) and statement[int(span['start']):int(span['end'])] == span['text'],
              f"{claim['id']}: span {span['start']}–{span['end']} does not hold {span['text']!r} in the statement")
-        model.fail(states(span['text'], number['decimal']),
+        model.fail(states(span['text'], number['decimal'], forms=forms),
              f"{claim['id']}: span {span['text']!r} does not write {number['decimal']}")
 
 
@@ -80,8 +95,8 @@ def _value(node: Any) -> Fraction | None:
 
 
 def _level(node: dict, kind: Any) -> str | None:
-    """The decimal of a stated confidence level: a 1.4 confidence interval writes it as a string, a 1.5 estimate's
-    interval as a number; None when unstated or absent."""
+    """The decimal of a stated confidence level: a confidence interval writes it as a string or, from 1.6, as a
+    number, and a 1.5 estimate's interval as a number; None when unstated or absent."""
     level = node.get('level')
     if kind == 'confidence_interval' and isinstance(level, str):
         return level
@@ -127,13 +142,44 @@ def _check_sample_sizes(claim: dict) -> None:
                 seen.add(key)
 
 
+def _spanless(node: Any) -> Any:
+    if isinstance(node, dict):
+        return {key: _spanless(value) for key, value in node.items() if key != 'span'}
+    if isinstance(node, list):
+        return [_spanless(value) for value in node]
+    return node
+
+
+def _distinct(items: list, claim_id: str, what: str) -> None:
+    seen = []
+    for item in items:
+        bare = _spanless(item)
+        model.fail(bare not in seen, f"{claim_id}: {what} is given twice")
+        seen.append(bare)
+
+
+def _check_scales(claim: dict) -> None:
+    outcome = claim['envelope'].get('outcome')
+    scales = outcome.get('scale', []) if isinstance(outcome, dict) else []
+    for scale in scales:
+        low, high = _value(scale.get('low')), _value(scale.get('high'))
+        if low is not None and high is not None:
+            model.fail(low < high, f"{claim['id']}: a scale from {scale['low']['decimal']} to "
+                                   f"{scale['high']['decimal']} does not run from a low below its high")
+    _distinct(scales, claim['id'], 'a scale')
+
+
 def check_numbers(claim: dict) -> None:
     """Every low is at most its high and every minimum at most its maximum; a confidence level lies above 0 and at
     most 100; a standard deviation or error, a dose, duration, age or sample size, and a group's events, total, SD and
-    size are never negative; a binary group's proportion lies within its scale; groups have distinct names; and a ratio estimate's value
-    and interval low, and so its high, are above 0."""
+    size are never negative; a binary group's proportion lies within its scale; groups have distinct names; a ratio estimate's value
+    and interval low, and so its high, are above 0; each scale an outcome is measured on runs from a low below its
+    high; and no scale or reported value is given twice, whatever its spans."""
     _ordered(claim['envelope'], claim['id'])
+    _check_scales(claim)
     value = (claim['envelope'].get('assertion') or {}).get('value')
+    if isinstance(value, dict) and value.get('type') == 'reported_values':
+        _distinct(value.get('entries', []), claim['id'], 'a reported value')
     if not isinstance(value, dict) or value.get('type') != 'group_comparison':
         return
     names = [group['name'] for group in value['groups'] if 'name' in group]
@@ -159,11 +205,11 @@ def check_numbers(claim: dict) -> None:
                        f"{claim['id']}: group {index} has {events} events of {total}")
 
 
-def check(claim: dict, studies: Set[str], sources: Set[str], *, canonical: bool = False) -> None:
-    """Check the claim’s number spans, study links and provenance."""
+def check(claim: dict, studies: Set[str], sources: Set[str], *, canonical: bool = False, forms: bool = False) -> None:
+    """Check the claim’s number spans, read as `states` reads them with `forms`, its study links and provenance."""
     if 'envelope' not in claim:
         return
-    check_spans(claim)
+    check_spans(claim, forms=forms)
     check_numbers(claim)
     _check_sample_sizes(claim)
     label, envelope = claim['id'], claim['envelope']
