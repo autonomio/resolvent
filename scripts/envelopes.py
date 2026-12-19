@@ -95,8 +95,8 @@ def _value(node: Any) -> Fraction | None:
 
 
 def _level(node: dict, kind: Any) -> str | None:
-    """The decimal of a stated confidence level: a 1.4 confidence interval writes it as a string, a 1.5 estimate's
-    interval as a number; None when unstated or absent."""
+    """The decimal of a stated confidence level: a confidence interval writes it as a string or, from 1.6, as a
+    number, and a 1.5 estimate's interval as a number; None when unstated or absent."""
     level = node.get('level')
     if kind == 'confidence_interval' and isinstance(level, str):
         return level
