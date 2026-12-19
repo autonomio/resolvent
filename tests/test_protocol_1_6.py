@@ -172,15 +172,14 @@ class LevelSpanTests(unittest.TestCase):
     def test_a_level_span_must_hold_and_write_its_decimal(self):
         for level, message in ((at('95', '90'), 'does not write 90'),
                                ({'decimal': '95', 'span': {'start': 0, 'end': 2, 'text': '95'}}, 'does not hold')):
-            with self.subTest(message=message):
-                with self.assertRaisesRegex(Invalid, message):
-                    validate_state(state_for(leveled(level)), ROOT)
+            with self.subTest(message=message), self.assertRaisesRegex(Invalid, message):
+                validate_state(state_for(leveled(level)), ROOT)
 
     def test_a_level_number_lies_above_0_and_at_most_100(self):
         for decimal in ('0', '150'):
-            with self.subTest(decimal=decimal):
-                with self.assertRaisesRegex(Invalid, f'a confidence level of {decimal} is outside 0 to 100'):
-                    validate_state(state_for(leveled({'decimal': decimal})), ROOT)
+            with (self.subTest(decimal=decimal),
+                  self.assertRaisesRegex(Invalid, f'a confidence level of {decimal} is outside 0 to 100')):
+                validate_state(state_for(leveled({'decimal': decimal})), ROOT)
 
     def test_1_5_and_earlier_refuse_a_level_number_and_keep_a_plain_level(self):
         for version in ('1.4', '1.5'):
