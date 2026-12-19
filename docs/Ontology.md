@@ -346,8 +346,10 @@ From schema 1.6 a span may also write the same value with the same sign but a
 leading point or trailing zeros: ".107" writes 0.107, "-.5" writes -0.5 and
 "995.20" writes 995.2, while "995.20" never writes 9952 or 99.52 and ".107"
 never writes -0.107. Contributions under 1.0 to 1.5 keep the exact rule. A
-canonical claim's spans are read under 1.6 only when an edition sent under 1.6
-changed the claim or its `history` keeps one.
+canonical claim's spans are read under 1.6 only when a run that changed the
+claim, or whose support its `history` keeps, sent an edition under 1.6 up to the
+one recorded. A claim a 1.6 edition wrote keeps that reading when a later 1.4 or
+1.5 edition withdraws or replaces it.
 
 A power of ten is valid when its value equals the decimal exactly. The mantissa
 may carry a sign. It may be followed by ×, x or · and 10 with the exponent
@@ -360,9 +362,9 @@ standard deviation or error, a dose, duration, age or sample size, and a group's
 events, total, SD and size are never negative; a binary group's proportion lies
 within its `proportion_scale`, 0 to 1 or 0 to 100; a risk, odds or hazard ratio
 or a ratio of means, stated as an estimate, lies above 0 with its interval's
-bounds; each scale an outcome is measured on runs from a low below its high; and
-the groups of one comparison, like the groups of one study design,
-have distinct names.
+bounds; each scale an outcome is measured on runs from a low below its high; no
+scale or reported value is given twice, whatever its spans; and the groups of
+one comparison, like the groups of one study design, have distinct names.
 
 Partial specification has four states. An absent part or field was not recorded.
 A field set to `{"state": ...}` was checked. Its value may be `unknown`,
