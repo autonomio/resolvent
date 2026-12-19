@@ -116,6 +116,9 @@ class ScaleTests(unittest.TestCase):
         self.assertTrue(errors(told(scales=[])))
         self.assertTrue(errors(told(scales=whole)))
 
+    def test_the_same_scale_named_twice_is_refused(self):
+        self.assertTrue(errors(told(scales=[scale('0', '10'), scale('0', '10')])))
+
     def test_a_scale_whose_low_is_not_below_its_high_is_refused(self):
         for low, high in (('10', '0'), ('10', '10')):
             with self.subTest(low=low, high=high):
@@ -238,6 +241,9 @@ class ReportedValuesTests(unittest.TestCase):
         for found in ([], entries()[:1]):
             with self.subTest(count=len(found)):
                 self.assertTrue(errors(reported(found)))
+
+    def test_the_same_entry_given_twice_is_refused(self):
+        self.assertTrue(errors(reported([entries()[0], entries()[0]])))
 
     def test_a_malformed_entry_is_refused(self):
         whole = entries()[0]

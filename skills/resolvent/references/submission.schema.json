@@ -1009,6 +1009,7 @@
           "description": "The range of the scale the outcome is measured on, as the claim's text states it, such as \"0–10\" for a visual analogue pain scale: one entry for each scale the claim names, each with its low and high end and, when the claim names it, the scale's name. Carried only when the claim's text states a range; absent, the claim states none.",
           "type": "array",
           "minItems": 1,
+          "uniqueItems": true,
           "items": {
             "type": "object",
             "properties": {
@@ -1303,6 +1304,7 @@
             "entries": {
               "type": "array",
               "minItems": 2,
+              "uniqueItems": true,
               "items": {
                 "type": "object",
                 "properties": {
