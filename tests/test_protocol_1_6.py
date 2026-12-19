@@ -2,6 +2,7 @@
 commonly writes."""
 from __future__ import annotations
 
+import copy
 import json
 import unittest
 
@@ -118,6 +119,24 @@ class ScaleTests(unittest.TestCase):
 
     def test_the_same_scale_named_twice_is_refused(self):
         self.assertTrue(errors(told(scales=[scale('0', '10'), scale('0', '10')])))
+
+    def test_the_same_scale_is_refused_though_only_one_copy_has_spans(self):
+        bare = {'low': {'decimal': '0'}, 'high': {'decimal': '10'}}
+        for scales in ([scale('0', '10'), bare], [bare, scale('0', '10')]):
+            with self.subTest(scales=scales):
+                p = told(scales=scales)
+                self.assertEqual(errors(p), [])
+                with self.assertRaisesRegex(Invalid, 'a scale is given twice'):
+                    validate_state(state_for(p), ROOT)
+        validate_state(state_for(told(scales=[scale('0', '10', 'visual analogue scale'), bare])), ROOT)
+
+    def test_a_canonical_claim_with_a_scale_repeated_is_refused(self):
+        s = admit({}, told(scales=[scale('0', '10')]))
+        [found] = records(s, 'claims')
+        [kept] = found['envelope']['outcome']['scale']
+        found['envelope']['outcome']['scale'].append({'low': {'decimal': '0'}, 'high': kept['high']})
+        with self.assertRaisesRegex(Invalid, f"{found['id']}: a scale is given twice"):
+            validate_state(s, ROOT, True)
 
     def test_a_scale_whose_low_is_not_below_its_high_is_refused(self):
         for low, high in (('10', '0'), ('10', '10')):
@@ -244,6 +263,12 @@ class ReportedValuesTests(unittest.TestCase):
 
     def test_the_same_entry_given_twice_is_refused(self):
         self.assertTrue(errors(reported([entries()[0], entries()[0]])))
+
+    def test_the_same_entry_is_refused_though_only_one_copy_has_a_span(self):
+        bare = dict(entries()[0], value={'decimal': '24.0'})
+        with self.assertRaisesRegex(Invalid, 'a reported value is given twice'):
+            validate_state(state_for(reported([entries()[0], bare])), ROOT)
+        validate_state(state_for(reported([entries()[0], dict(bare, reported_in='abstract')])), ROOT)
 
     def test_a_malformed_entry_is_refused(self):
         whole = entries()[0]
@@ -375,6 +400,60 @@ class SpanFormTests(unittest.TestCase):
         found['envelope']['assertion']['value']['number']['decimal'] = '1.2'
         with self.assertRaisesRegex(Invalid, f"{found['id']}: span '1.20' does not write 1.2"):
             validate_state(s, ROOT, True)
+
+    def test_a_1_6_claim_withdrawn_replaced_and_resent_by_later_1_4_or_1_5_editions_keeps_its_forms(self):
+        for version in ('1.4', '1.5'):
+            with self.subTest(version=version):
+                p = written()
+                other = dict(copy.deepcopy(p['claims'][0]), id='c2', statement='A second synthetic claim.')
+                del other['envelope']
+                p['claims'].append(other)
+                s = admit({}, p)
+                first = claim(s, p['id'], 'c1')['id']
+
+                def withdraw(q):
+                    q['schema_version'] = version
+                    q['claims'] = [c for c in q['claims'] if c['id'] != 'c1']
+
+                def still(q):
+                    q['schema_version'] = version
+                    q['claims'][0]['statement'] = 'A second synthetic claim, restated.'
+
+                def resend(q):
+                    q['schema_version'] = '1.6'
+                    q['claims'].insert(0, copy.deepcopy(p['claims'][0]))
+
+                q2 = following(p, withdraw)
+                admit(s, q2)
+                validate_state(s, ROOT, True)
+                self.assertEqual(s[f'claims/{first}.yaml']['state'], 'withdrawn')
+                self.assertEqual(s[f'claims/{first}.yaml']['edition']['number'], 2)
+                q3 = following(q2, still)
+                admit(s, q3)
+                validate_state(s, ROOT, True)
+                admit(s, following(q3, resend))
+                validate_state(s, ROOT, True)
+                withdrawn = s[f'claims/{first}.yaml']
+                withdrawn['envelope']['assertion']['test']['value']['decimal'] = '0.108'
+                with self.assertRaisesRegex(Invalid, f"{first}: span '.107' does not write 0.108"):
+                    validate_state(s, ROOT, True)
+
+    def test_a_1_6_claim_replaced_by_a_1_4_or_1_5_edition_keeps_its_forms(self):
+        for version in ('1.4', '1.5'):
+            with self.subTest(version=version):
+                p = written()
+                s = admit({}, p)
+                first = claim(s, p['id'], 'c1')['id']
+
+                def restate(q):
+                    q['schema_version'] = version
+                    q['claims'][0]['statement'] += ' Restated.'
+                    del q['claims'][0]['envelope']
+                admit(s, following(p, restate))
+                validate_state(s, ROOT, True)
+                old = s[f'claims/{first}.yaml']
+                self.assertEqual((old['state'], old['edition']['number']), ('withdrawn', 2))
+                self.assertIn('replaced_by', old)
 
     def test_an_incoming_envelope_fits_a_claim_as_its_own_protocol_reads_its_spans(self):
         sent = written()['claims'][0]

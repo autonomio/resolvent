@@ -138,11 +138,15 @@ def check_canonical(claims: dict[str, dict], studies: dict[str, dict], sources: 
 
 
 def reads_forms(claim: dict, sent: Callable[[str, int], dict | None]) -> bool:
-    """Whether an edition that changed the claim, or whose support its history keeps, was sent under a protocol whose
-    spans may write their decimals with a leading point or trailing zeros."""
-    stamps = [claim.get('edition'), *({'submission_id': entry['submission_id'], 'number': entry['edition']}
-                                      for entry in claim.get('history', []))]
-    return any(envelopes.writes_forms(sent(stamp['submission_id'], stamp['number']) or {}) for stamp in stamps if stamp)
+    """Whether a run that changed the claim, or whose support its history keeps, sent any edition up to the stamped
+    one under a protocol whose spans may write their decimals with a leading point or trailing zeros; a withdrawal,
+    replacement or reinstatement in a later edition keeps the protocol its envelope was written under."""
+    stamps = [claim.get('edition'),
+              *({'submission_id': entry['submission_id'], 'number': entry['edition']}
+                for entry in claim.get('history', [])),
+              *(entry['moved_in'] for entry in claim.get('history', []) if 'moved_in' in entry)]
+    return any(envelopes.writes_forms(sent(stamp['submission_id'], number) or {})
+               for stamp in stamps if stamp for number in range(1, stamp['number'] + 1))
 
 
 def canonical_record(record_id: str, study: dict, submission_id: str, edition: int) -> dict:

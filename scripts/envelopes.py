@@ -142,24 +142,44 @@ def _check_sample_sizes(claim: dict) -> None:
                 seen.add(key)
 
 
+def _spanless(node: Any) -> Any:
+    if isinstance(node, dict):
+        return {key: _spanless(value) for key, value in node.items() if key != 'span'}
+    if isinstance(node, list):
+        return [_spanless(value) for value in node]
+    return node
+
+
+def _distinct(items: list, claim_id: str, what: str) -> None:
+    seen = []
+    for item in items:
+        bare = _spanless(item)
+        model.fail(bare not in seen, f"{claim_id}: {what} is given twice")
+        seen.append(bare)
+
+
 def _check_scales(claim: dict) -> None:
     outcome = claim['envelope'].get('outcome')
-    for scale in outcome.get('scale', []) if isinstance(outcome, dict) else []:
+    scales = outcome.get('scale', []) if isinstance(outcome, dict) else []
+    for scale in scales:
         low, high = _value(scale.get('low')), _value(scale.get('high'))
         if low is not None and high is not None:
             model.fail(low < high, f"{claim['id']}: a scale from {scale['low']['decimal']} to "
                                    f"{scale['high']['decimal']} does not run from a low below its high")
+    _distinct(scales, claim['id'], 'a scale')
 
 
 def check_numbers(claim: dict) -> None:
     """Every low is at most its high and every minimum at most its maximum; a confidence level lies above 0 and at
     most 100; a standard deviation or error, a dose, duration, age or sample size, and a group's events, total, SD and
     size are never negative; a binary group's proportion lies within its scale; groups have distinct names; a ratio estimate's value
-    and interval low, and so its high, are above 0; and each scale an outcome is measured on runs from a low below its
-    high."""
+    and interval low, and so its high, are above 0; each scale an outcome is measured on runs from a low below its
+    high; and no scale or reported value is given twice, whatever its spans."""
     _ordered(claim['envelope'], claim['id'])
     _check_scales(claim)
     value = (claim['envelope'].get('assertion') or {}).get('value')
+    if isinstance(value, dict) and value.get('type') == 'reported_values':
+        _distinct(value.get('entries', []), claim['id'], 'a reported value')
     if not isinstance(value, dict) or value.get('type') != 'group_comparison':
         return
     names = [group['name'] for group in value['groups'] if 'name' in group]
