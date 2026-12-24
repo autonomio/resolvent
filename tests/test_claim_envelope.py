@@ -9,7 +9,7 @@ import unittest
 from jsonschema import Draft202012Validator
 
 from test_model import ROOT, contribution, state_for
-from scripts.model import Invalid, digest, validate_state
+from scripts.model import Invalid, digest, validate_state, validate_submission
 
 SCHEMA = json.loads((ROOT / 'docs/schemas/submission.schema.json').read_bytes())
 
@@ -89,6 +89,31 @@ class EnvelopeVersionTests(unittest.TestCase):
                 self.assertEqual(errors(p) == [], valid)
         p['parent_run_id'] = None
         self.assertTrue(errors(p))
+
+
+class WriterRuleTests(unittest.TestCase):
+    """Writers are told to give every claim a complete envelope; admission still takes a claim without one."""
+
+    def example(self):
+        return json.loads((ROOT / 'skills/resolvent/assets/envelope-example.json').read_bytes())
+
+    def test_every_claim_of_the_bundled_example_has_a_complete_envelope(self):
+        p = self.example()
+        self.assertEqual(errors(p), [])
+        validate_submission(p, {})
+        for claim in p['claims']:
+            self.assertEqual(set(claim['envelope']), {'scope', 'outcome', 'assertion', 'provenance'})
+
+    def test_a_missing_or_partial_envelope_is_still_accepted(self):
+        for kept in (None, (), ('assertion', 'provenance'), ('scope', 'assertion', 'provenance')):
+            p = self.example()
+            claim = p['claims'][0]
+            full = claim.pop('envelope')
+            if kept is not None:
+                claim['envelope'] = {part: full[part] for part in kept}
+            with self.subTest(kept=kept):
+                self.assertEqual(errors(p), [])
+                validate_submission(p, {})
 
 
 class EnvelopeShapeTests(unittest.TestCase):

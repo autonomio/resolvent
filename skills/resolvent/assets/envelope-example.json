@@ -1,0 +1,132 @@
+{
+  "schema_version": "1.6",
+  "id": "RUN-22222222222222222222222222222222",
+  "input_method": "source_material",
+  "created_at": "2026-01-01T12:00:00Z",
+  "researcher": "synthetic-example",
+  "title": "Synthetic example, not research",
+  "scope": "Shows one claim with a complete envelope",
+  "origin": {
+    "mode": "retrospective",
+    "coverage": "partial",
+    "limitations": [
+      "One tank."
+    ]
+  },
+  "parent_run_id": null,
+  "brief": null,
+  "result": {
+    "summary": "With the inlet shut, tank A lost 3600 L in 30 minutes, an average outflow of 2 L/s.",
+    "acceptance_outcomes": [],
+    "limitations": [
+      "One tank."
+    ],
+    "artifacts": []
+  },
+  "sources": [
+    {
+      "id": "s1",
+      "kind": "reasoning",
+      "title": "Calculation from the level log of tank A",
+      "uri": null,
+      "date": null,
+      "locator": "logs/tank-a.csv, rows 1 to 31",
+      "excerpt": "Level fell from 9000 L to 5400 L.",
+      "access": "inspected"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "e1",
+      "kind": "derivation",
+      "summary": "3600 L over 1800 s is 2 L/s.",
+      "source_ids": [
+        "s1"
+      ],
+      "independent": false,
+      "limitations": [
+        "One tank."
+      ],
+      "premise_claim_ids": []
+    }
+  ],
+  "claims": [
+    {
+      "id": "c1",
+      "class": "derived_inference",
+      "statement": "With the inlet shut, tank A lost 3600 L in 30 minutes, an average outflow of 2 L/s.",
+      "uncertainty": "medium",
+      "evidence_ids": [
+        "e1"
+      ],
+      "envelope": {
+        "scope": {
+          "asserted": {
+            "setting": "Tank A",
+            "conditions": [
+              "inlet shut"
+            ],
+            "time": "30 minutes"
+          },
+          "observed": {
+            "setting": "Tank A",
+            "conditions": [
+              "inlet shut"
+            ],
+            "time": "30 minutes"
+          }
+        },
+        "outcome": {
+          "name": "average outflow",
+          "unit": "L/s"
+        },
+        "assertion": {
+          "relation": "descriptive",
+          "value": {
+            "type": "quantitative",
+            "number": {
+              "decimal": "2",
+              "span": {
+                "start": 77,
+                "end": 78,
+                "text": "2"
+              }
+            }
+          }
+        },
+        "provenance": {
+          "evidence_ids": [
+            "e1"
+          ],
+          "source_ids": [
+            "s1"
+          ],
+          "derivation": {
+            "kind": "calculated",
+            "method": "volume lost divided by time",
+            "inputs": [
+              "3600 L",
+              "30 minutes"
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "connectors": [],
+  "questions": [
+    {
+      "id": "q1",
+      "question": "Does the outflow stay constant as the level falls?",
+      "claim_ids": [
+        "c1"
+      ]
+    }
+  ],
+  "handoff": {
+    "summary": "With the inlet shut, tank A lost 3600 L in 30 minutes, an average outflow of 2 L/s.",
+    "no_claims_reason": null,
+    "suggested_follow_up": []
+  },
+  "method_metadata": {}
+}
