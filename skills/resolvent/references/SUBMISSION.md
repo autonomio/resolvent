@@ -53,8 +53,8 @@ one quantity reported in different ways, each with its `value`, where it was
 optionally its `unit` and a `basis` of `reported` or `calculated`. And a span may
 write its decimal with a leading point or trailing zeros, as ".107" for 0.107 or
 "995.20" for 995.2, keeping the sign and the value; 1.0 to 1.5 keep the exact rule.
-An envelope is optional. A low-uncertainty claim whose envelope names its
-studies needs a study worth of at least 1.8, computed from the count each pair
+Every claim you write carries an envelope; see "Claim envelopes are mandatory"
+below. A low-uncertainty claim whose envelope names its studies needs a study worth of at least 1.8, computed from the count each pair
 of studies shares and both studies' sizes; one whose studies are unstated
 cannot be low.
 Never silently omit a requested extension on an older world. Run the authoritative
@@ -75,6 +75,34 @@ adds fields. A field is deprecated before it is removed, is removed only in 2.0,
 and is never renamed or reused for another meaning. Earlier versions stay valid,
 and a contribution uses a version only once the selected world's governance
 accepts it.
+
+## Claim envelopes are mandatory (1.4 or later)
+
+Give every claim in a new contribution an `envelope`, whatever the input method.
+That includes your own calculations and what was decided in a chat. If the selected
+world accepts 1.4 or later, use such a version. An older world has no place for an
+envelope; say so in the handoff.
+
+A complete envelope has four parts:
+
+- `scope`: `asserted` is where the claim applies, and `observed` is where its
+  evidence was gathered. Give the population, setting, conditions and time that
+  apply to each.
+- `outcome`: the `name` of what the claim is about, and its `unit` if it has one.
+- `assertion`: the `relation` and the `value`. When the claim's finding is a number,
+  give that number as the value; do not copy the statement in as text.
+- `provenance`: the claim's own `evidence_ids` and `source_ids`, and a `derivation`
+  that says whether the value was `reported` or `calculated`, and how.
+
+Add `design` only when the claim rests on studies, and `assessments` only when they
+were made. Write `{"state": "unknown"}`, `"unreported"` or `"not_applicable"` for a
+field you checked and cannot fill; never guess it. A number's `span` is optional,
+but a wrong span is refused.
+
+This rule is for whoever writes the contribution. The schema keeps the field
+optional, so earlier contributions and producers that cannot send an envelope stay
+valid. Admission and review do not refuse, hold or rewrite a contribution because a
+claim has no envelope or an incomplete one.
 
 ## Optional valid time (1.1)
 
@@ -125,9 +153,11 @@ resolve uniquely in the frozen version. Keep the original wording and records.
 The new correction requires ordinary admission and independent review, including
 if it carries a producer verification receipt or adds zero claims.
 
-Use the JSON example in `assets/conversation-example.json` for field structure,
-replacing every illustrative value with actual selected material. It is a synthetic
-example, never a seed claim to submit. Do not submit placeholder evidence.
+Use the JSON example in `assets/envelope-example.json` for field structure,
+replacing every illustrative value with actual selected material. It holds one claim
+with a complete envelope. `assets/conversation-example.json` shows the older 1.0
+form without one. Both are synthetic
+examples, never seed claims to submit. Do not submit placeholder evidence.
 
 File size limit: 10 MiB per data file on updated core. Older worlds retain their
 approved repository limit until core adoption. Keep excerpts focused; store links/anchors rather than entire
