@@ -48,7 +48,9 @@ report passage target requires 1.3 or later, and claim envelopes, study records
 and editions require 1.4 or later, and a group comparison's stated estimate and
 a test compared with >, ≤ or ≥ require 1.5, and an outcome's scale range, a
 confidence level with its span, reported values and spans that write a decimal
-with a leading point or trailing zeros require 1.6. A low-uncertainty claim whose
+with a leading point or trailing zeros require 1.6. Where the world accepts 1.4 or
+later, every claim you write carries a complete envelope, as `SUBMISSION.md`
+describes. A low-uncertainty claim whose
 envelope names its studies needs a study worth of at least 1.8.
 The selected repository's approved contracts are authoritative, subject to host and user instructions.
 

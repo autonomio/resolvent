@@ -3,7 +3,7 @@ name: resolvent
 description: Research and refine questions, distill selected discussion, read your Resolvent world model, or explicitly add findings and questions through your authorized GitHub connection.
 metadata:
   author: Autonomio
-  version: "1.11.0"
+  version: "1.12.0"
 ---
 
 # Resolvent
@@ -140,6 +140,8 @@ uncertainty, access, lifecycle, temporal unknowns and gaps; separate new analysi
 recorded knowledge. A bounded search does not prove completeness or truth.
 
 For contributions, use the verified workflow and bundled `references/CONTRIBUTION.md`.
+Where the world accepts protocol 1.4 or later, every claim you write carries a complete
+envelope, as `references/SUBMISSION.md` describes.
 Only the selected world's approved schema/contracts authorize its format; the bundled
 schema for protocols 1.0 through 1.6 is a compatibility reference, not authority to upgrade a world. Never
 drop unsupported fields or invent their semantics. Explicit preflight, draft-only,

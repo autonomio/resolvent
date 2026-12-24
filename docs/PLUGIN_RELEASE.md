@@ -1,6 +1,6 @@
 # Resolvent plugin releases
 
-Resolvent 1.11.0 is the generic Autonomio plugin. The developer and website are
+Resolvent 1.12.0 is the generic Autonomio plugin. The developer and website are
 Autonomio and https://autonom.io. Its description identifies the supported task:
 update a Resolvent world model in a GitHub repository the user can access from
 the chat where the plugin is invoked.
@@ -51,7 +51,7 @@ repository operations remain in the invoking host or local session.
 - `.claude-plugin/marketplace.json`: local Claude catalog.
 - `assets/resolvent.svg` and `assets/resolvent.png`: original icon and directory PNG.
 - `docs/PLUGIN_README.md`: standalone README included in each plugin package.
-- `dist/chatgpt/resolvent-1.11.0.zip` and `dist/claude/resolvent-1.11.0.zip`: identical
+- `dist/chatgpt/resolvent-1.12.0.zip` and `dist/claude/resolvent-1.12.0.zip`: identical
   self-contained plugin distributions, with both host manifests.
 - `dist/plugin/resolvent/`: standalone local catalog source, generated from the same files.
 - `dist/resolvent.zip`: optional standalone Claude skill compatibility artifact.
@@ -686,3 +686,17 @@ names 1.6 in its submission and contribution guidance and rebuilds both host
 packages. A world accepts 1.6 when it adopts this core; to pick up a later 1.6
 edition, a knowledge repository updates its installed controller as described
 for plugin 1.9.0. The fixed client protocol and live workflow are unchanged.
+
+## Envelopes are mandatory for writers (core 1.25.1)
+
+Plugin 1.12.0 and live workflow 1.0.4 tell whoever writes a contribution to give
+every claim a complete envelope, with its `scope`, `outcome`, `assertion` and
+`provenance`, on a world that accepts 1.4 or later. Plugin 1.12.0 adds
+`assets/envelope-example.json`, one claim with a complete envelope. Until now the
+submission reference called the envelope optional and its only example had none.
+
+Nothing is refused that was accepted before. Core 1.25.1 changes no schema, script,
+contract or admission rule. A claim without an envelope, or with a partial one, still
+validates and is still admitted, and earlier contributions need no change. Admission
+and review do not hold a contribution for this. The fixed client protocol is
+unchanged, and a knowledge repository's installed GitHub controller needs no update.

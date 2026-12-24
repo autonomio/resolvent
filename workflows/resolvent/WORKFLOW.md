@@ -56,6 +56,21 @@ The bundled contribution procedure applies only to an authorized write. Its phra
 alone is not “research and add X”. A later addition may reuse inspected sources; do
 not mislabel retrospective work as prospectively designed research.
 
+## Give every claim an envelope when supported
+
+On a world that accepts contribution protocol 1.4 or later, every claim you write
+carries a complete `envelope`, whether it comes from research, a calculation or this
+chat. It holds the claim's `scope`, its `outcome`, its `assertion` with the finding as
+a typed value, and its `provenance`. This is mandatory for the writer, even where an
+installed reference still calls the envelope optional. Write a field you checked and
+cannot fill as `{"state": "unknown"}`, `"unreported"` or `"not_applicable"`; never
+guess it. Add `design` only when the claim rests on studies. An older world has no
+place for an envelope; leave it out and say so.
+
+The schema keeps the field optional, so earlier contributions and other producers'
+claims stay valid. Never refuse, hold or rewrite one because its envelope is missing
+or incomplete.
+
 ## Preserve source ancestry when supported
 
 On a world that has adopted contribution protocol 1.2, sources may include optional
