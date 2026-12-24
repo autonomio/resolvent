@@ -1,9 +1,9 @@
 {
   "format_version": "1.0",
   "client_protocol": "1.0",
-  "workflow_version": "1.0.3",
+  "workflow_version": "1.0.4",
   "entrypoint": "WORKFLOW.md",
-  "source_commit": "f87165009edb8d3540091ae77f2e463fa3b4dbed",
+  "source_commit": "a1fb702836a5b67a9bfeb7b15c90d0204a0f7ca2",
   "files": {
     "LICENSE.md": {
       "size": 1752,
@@ -16,9 +16,9 @@
       "git_blob_sha1": "34dcb4c5304c13cf4b1a80050ca98b82d01dfcae"
     },
     "WORKFLOW.md": {
-      "size": 6972,
-      "sha256": "b6563afd4e58fd18b9be17b0b6e77a3ca31bd2d6e46cc8601dd49664361c275b",
-      "git_blob_sha1": "d0123c8e78e76243c1d2aed2764e70ddef863790"
+      "size": 7843,
+      "sha256": "63c518583ef7b5a20a62c8252893cc5507d8eee331a3983ad2f1d9703594ed7d",
+      "git_blob_sha1": "a92cebe378226d4fac633b2c47a0d59e60db00c7"
     },
     "reformulation-operators.md": {
       "size": 4499,
